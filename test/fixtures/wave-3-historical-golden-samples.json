@@ -1,0 +1,405 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "type": "read_only_historical_capture",
+    "sourceSystem": "live-workbench",
+    "deidentification": "主播、账号、直播间、数据单与排班 ID 均已替换；保留真实日期、时段连续性、状态和 finalMetrics 数值。"
+  },
+  "samples": [
+    {
+      "sampleId": "W3-HIST-01",
+      "source": "live",
+      "historicalDate": "2026-08-01",
+      "sourceSheets": [
+        {
+          "id": 10001,
+          "scheduleEntryId": 20001,
+          "businessDate": "2026-08-01",
+          "roomId": 1,
+          "roomName": "直播间 A",
+          "accountName": "账号 A",
+          "hostName": "主播A",
+          "streamerId": 30001,
+          "startMinute": 480,
+          "endMinute": 600,
+          "predecessorSheetId": null,
+          "status": "completed",
+          "finalMetrics": {
+            "liveRevenue": {
+              "value": 1902
+            },
+            "refundAmount": {
+              "value": 0
+            },
+            "dealPeople": {
+              "value": 4
+            },
+            "dealItems": {
+              "value": 5
+            },
+            "cumulativeViewers": {
+              "value": 4578
+            },
+            "exposureCount": {
+              "value": 18200
+            },
+            "onlineViewers": {
+              "value": 35
+            }
+          }
+        },
+        {
+          "id": 10002,
+          "scheduleEntryId": 20002,
+          "businessDate": "2026-08-01",
+          "roomId": 1,
+          "roomName": "直播间 A",
+          "accountName": "账号 A",
+          "hostName": "主播B",
+          "streamerId": 30002,
+          "startMinute": 600,
+          "endMinute": 720,
+          "predecessorSheetId": 10001,
+          "status": "completed",
+          "finalMetrics": {
+            "liveRevenue": {
+              "value": 4190
+            },
+            "refundAmount": {
+              "value": 0
+            },
+            "dealPeople": {
+              "value": 9
+            },
+            "dealItems": {
+              "value": 11
+            },
+            "cumulativeViewers": {
+              "value": 5522
+            },
+            "exposureCount": {
+              "value": 24300
+            },
+            "onlineViewers": {
+              "value": 30
+            }
+          }
+        },
+        {
+          "id": 10003,
+          "scheduleEntryId": 20003,
+          "businessDate": "2026-08-01",
+          "roomId": 1,
+          "roomName": "直播间 A",
+          "accountName": "账号 A",
+          "hostName": "主播A",
+          "streamerId": 30001,
+          "startMinute": 720,
+          "endMinute": 840,
+          "predecessorSheetId": 10002,
+          "status": "completed",
+          "finalMetrics": {
+            "liveRevenue": {
+              "value": 4220
+            },
+            "refundAmount": {
+              "value": 256
+            },
+            "dealPeople": {
+              "value": 12
+            },
+            "dealItems": {
+              "value": 18
+            },
+            "cumulativeViewers": {
+              "value": 4500
+            },
+            "exposureCount": {
+              "value": 24200
+            },
+            "onlineViewers": {
+              "value": 43
+            }
+          }
+        },
+        {
+          "id": 10004,
+          "scheduleEntryId": 20004,
+          "businessDate": "2026-08-01",
+          "roomId": 1,
+          "roomName": "直播间 A",
+          "accountName": "账号 A",
+          "hostName": "主播B",
+          "streamerId": 30002,
+          "startMinute": 840,
+          "endMinute": 960,
+          "predecessorSheetId": 10003,
+          "status": "completed",
+          "finalMetrics": {
+            "liveRevenue": {
+              "value": 4763
+            },
+            "refundAmount": {
+              "value": 338
+            },
+            "dealPeople": {
+              "value": 10
+            },
+            "dealItems": {
+              "value": 14
+            },
+            "cumulativeViewers": {
+              "value": 3400
+            },
+            "exposureCount": {
+              "value": 22100
+            },
+            "onlineViewers": {
+              "value": 0
+            }
+          }
+        }
+      ],
+      "scheduleEntries": [
+        {
+          "id": 20001,
+          "schedule_date": "2026-08-01",
+          "room_id": 1,
+          "room_name": "直播间 A",
+          "account_name": "账号 A",
+          "host_name_snapshot": "主播A",
+          "streamer_id": 30001,
+          "start_minute": 480,
+          "end_minute": 600
+        },
+        {
+          "id": 20002,
+          "schedule_date": "2026-08-01",
+          "room_id": 1,
+          "room_name": "直播间 A",
+          "account_name": "账号 A",
+          "host_name_snapshot": "主播B",
+          "streamer_id": 30002,
+          "start_minute": 600,
+          "end_minute": 720
+        },
+        {
+          "id": 20003,
+          "schedule_date": "2026-08-01",
+          "room_id": 1,
+          "room_name": "直播间 A",
+          "account_name": "账号 A",
+          "host_name_snapshot": "主播A",
+          "streamer_id": 30001,
+          "start_minute": 720,
+          "end_minute": 840
+        },
+        {
+          "id": 20004,
+          "schedule_date": "2026-08-01",
+          "room_id": 1,
+          "room_name": "直播间 A",
+          "account_name": "账号 A",
+          "host_name_snapshot": "主播B",
+          "streamer_id": 30002,
+          "start_minute": 840,
+          "end_minute": 960
+        }
+      ],
+      "pairedLiveStatuses": null,
+      "expectedCoverage": {
+        "included": 4,
+        "pending": 0,
+        "needs_review": 0,
+        "missing_source": 0,
+        "identity_unresolved": 0
+      }
+    },
+    {
+      "sampleId": "W3-HIST-02",
+      "source": "live",
+      "historicalDate": "2026-08-01",
+      "sourceSheets": [
+        {
+          "id": 10001,
+          "scheduleEntryId": 20001,
+          "businessDate": "2026-08-01",
+          "roomId": 1,
+          "roomName": "直播间 A",
+          "accountName": "账号 B",
+          "hostName": "主播A",
+          "streamerId": 30001,
+          "startMinute": 960,
+          "endMinute": 1067,
+          "predecessorSheetId": null,
+          "status": "completed",
+          "finalMetrics": {
+            "liveRevenue": {
+              "value": 4287
+            },
+            "refundAmount": {
+              "value": 119
+            },
+            "dealPeople": {
+              "value": 11
+            },
+            "dealItems": {
+              "value": 13
+            },
+            "cumulativeViewers": {
+              "value": 5264
+            },
+            "exposureCount": {
+              "value": 32200
+            },
+            "onlineViewers": {
+              "value": 61
+            }
+          }
+        },
+        {
+          "id": 10002,
+          "scheduleEntryId": 20002,
+          "businessDate": "2026-08-01",
+          "roomId": 1,
+          "roomName": "直播间 A",
+          "accountName": "账号 B",
+          "hostName": "主播B",
+          "streamerId": 30002,
+          "startMinute": 1200,
+          "endMinute": 1440,
+          "predecessorSheetId": null,
+          "status": "completed",
+          "finalMetrics": {
+            "liveRevenue": {
+              "value": 12136
+            },
+            "refundAmount": {
+              "value": 338
+            },
+            "dealPeople": {
+              "value": 29
+            },
+            "dealItems": {
+              "value": 36
+            },
+            "cumulativeViewers": {
+              "value": 19400
+            },
+            "exposureCount": {
+              "value": 81700
+            },
+            "onlineViewers": {
+              "value": 0
+            }
+          }
+        }
+      ],
+      "scheduleEntries": [
+        {
+          "id": 20001,
+          "schedule_date": "2026-08-01",
+          "room_id": 1,
+          "room_name": "直播间 A",
+          "account_name": "账号 B",
+          "host_name_snapshot": "主播A",
+          "streamer_id": 30001,
+          "start_minute": 960,
+          "end_minute": 1067
+        },
+        {
+          "id": 20002,
+          "schedule_date": "2026-08-01",
+          "room_id": 1,
+          "room_name": "直播间 A",
+          "account_name": "账号 B",
+          "host_name_snapshot": "主播B",
+          "streamer_id": 30002,
+          "start_minute": 1200,
+          "end_minute": 1440
+        }
+      ],
+      "pairedLiveStatuses": null,
+      "expectedCoverage": {
+        "included": 2,
+        "pending": 0,
+        "needs_review": 0,
+        "missing_source": 0,
+        "identity_unresolved": 0
+      }
+    },
+    {
+      "sampleId": "W3-HIST-03",
+      "source": "qianchuan",
+      "historicalDate": "2026-06-30",
+      "topologyLiveSheets": [
+        {
+          "id": 10001,
+          "scheduleEntryId": 20001,
+          "businessDate": "2026-06-30",
+          "roomId": 1,
+          "roomName": "直播间 A",
+          "accountName": "账号 A",
+          "hostName": "主播A",
+          "streamerId": 30001,
+          "startMinute": 480,
+          "endMinute": 720,
+          "predecessorSheetId": null,
+          "status": "completed",
+          "finalMetrics": {}
+        },
+        {
+          "id": 10002,
+          "scheduleEntryId": 20002,
+          "businessDate": "2026-06-30",
+          "roomId": 1,
+          "roomName": "直播间 A",
+          "accountName": "账号 A",
+          "hostName": "主播B",
+          "streamerId": 30002,
+          "startMinute": 720,
+          "endMinute": 960,
+          "predecessorSheetId": null,
+          "status": "completed",
+          "finalMetrics": {}
+        }
+      ],
+      "sourceSheets": [],
+      "scheduleEntries": [
+        {
+          "id": 20001,
+          "schedule_date": "2026-06-30",
+          "room_id": 1,
+          "room_name": "直播间 A",
+          "account_name": "账号 A",
+          "host_name_snapshot": "主播A",
+          "streamer_id": 30001,
+          "start_minute": 480,
+          "end_minute": 720
+        },
+        {
+          "id": 20002,
+          "schedule_date": "2026-06-30",
+          "room_id": 1,
+          "room_name": "直播间 A",
+          "account_name": "账号 A",
+          "host_name_snapshot": "主播B",
+          "streamer_id": 30002,
+          "start_minute": 720,
+          "end_minute": 960
+        }
+      ],
+      "pairedLiveStatuses": [
+        "completed",
+        "completed"
+      ],
+      "expectedCoverage": {
+        "included": 0,
+        "pending": 0,
+        "needs_review": 0,
+        "missing_source": 2,
+        "identity_unresolved": 0
+      }
+    }
+  ]
+}

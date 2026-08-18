@@ -1,483 +1,270 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@tremor/react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
-import {
-  loadLiveComparisonData,
-  loadQianchuanComparisonData,
-  loadSessionDetailData,
-} from "./dataLoaders";
-import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
+import { RefreshCw } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { api } from "@/api";
+import { fetchComparisonChains, fetchStreamerComparisonSessions } from "./chainsApi";
+import { normalizeComparisonChains } from "./chainsModel";
+import { resolveDateRange } from "./dateRange";
 import DateRangeFilter, { buildDateRangeParams } from "./components/DateRangeFilter";
-import CombinedComparisonView from "./views/CombinedComparisonView";
-import QianchuanComparisonView from "./views/QianchuanComparisonView";
-import SessionDetailView from "./views/SessionDetailView";
-import {
-  buildComparisonNavigationContext,
-  createComparisonCacheKey,
-  failComparisonEntry,
-  isComparisonInitialLoading,
-  isCurrentComparisonRequest,
-  nextComparisonRequestToken,
-  startComparisonEntry,
-  succeedComparisonEntry,
-  updateComparisonEntryMap,
-  hasComparisonSessions,
-  readComparisonSource,
-  shouldForceComparisonRefresh,
-  writeComparisonSearch,
-} from "./comparisonState";
-import { cleanupComparisonRequest, getComparisonNavigationState, getOrStartComparisonRequest, mergeComparisonNavigationMap, readComparisonScrollTop, restoreComparisonScrollTop, shouldRestoreComparisonScroll, updateComparisonNavigationMap } from "./comparisonState";
-import {
-  restoreComparisonNavigationState,
-  serializeComparisonNavigationState,
-} from "./navigationState";
-import {
-  buildSessionReturnTarget,
-  resolveSessionDetailBranch,
-} from "./sessionDetailState";
-
-function formatTime(timestamp) {
-  if (!timestamp) return "";
-  return new Date(timestamp).toLocaleTimeString("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
-}
+import { LiveChainTreeTable } from "./components/LiveChainTreeTable";
 
 const DATA_SOURCES = [
-  {
-    id: "live",
-    label: "直播数据",
-    eyebrow: "直播数据源",
-    description: "只读取直播数据单；直播来源独立展示。",
-  },
-  {
-    id: "qianchuan",
-    label: "千川数据（实验）",
-    eyebrow: "千川数据源",
-    description: "只展示已匹配千川数据单的场次；千川来源独立展示。",
-  },
+  { id: "live", label: "直播数据", note: "按账号、日期和连续开播链核对直播来源。" },
+  { id: "qianchuan", label: "千川数据", note: "独立读取千川数据单，不回填直播数据。" },
 ];
 
-function ComparisonSkeleton() {
+const COVERAGE_LABELS = {
+  included: "已纳入",
+  pending: "待补录",
+  needs_review: "待核对",
+  missing_source: "缺少来源",
+  identity_unresolved: "身份待确认",
+};
+
+function roomIdOf(room) {
+  const value = Number(room?.slotIndex ?? room?.slot_index);
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+function formatUpdatedAt(timestamp) {
+  if (!timestamp) return "";
+  return new Intl.DateTimeFormat("zh-CN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(timestamp);
+}
+
+function CoverageLine({ coverage }) {
+  const items = Object.entries(coverage || {}).filter(([, count]) => Number(count) > 0);
+  if (!items.length) return null;
   return (
-    <div className="space-y-5" aria-busy="true" aria-label="对比数据首次加载中">
-      <div
-        data-testid="comparison-room-skeleton"
-        className="h-14 animate-pulse rounded-xl border border-ed-border bg-ed-surface"
-      />
-      <div
-        data-testid="comparison-summary-skeleton"
-        className="h-44 animate-pulse rounded-xl border border-ed-border bg-ed-surface"
-      />
-      <div
-        data-testid="comparison-table-skeleton"
-        className="h-64 animate-pulse rounded-xl border border-ed-border bg-ed-surface"
-      />
+    <p className="text-xs text-ed-muted" aria-live="polite">
+      {items.map(([status, count]) => `${COVERAGE_LABELS[status] || status} ${count}`).join(" · ")}
+    </p>
+  );
+}
+
+function LoadingState() {
+  return (
+    <div className="space-y-3" aria-busy="true" aria-label="正在读取场次对比">
+      {["h-12", "h-28", "h-48"].map((height) => (
+        <div key={height} className={`${height} animate-pulse border border-ed-border bg-ed-surface`} />
+      ))}
     </div>
   );
 }
 
-function ComparisonEmptyState({ rangeRef }) {
+function EmptyState({ source }) {
   return (
-    <section className="rounded-xl border border-ed-border bg-ed-surface p-6 text-center">
-      <h2 className="text-base font-semibold text-ed-ink">当前范围没有可比较场次</h2>
-      <p className="mt-1 text-sm text-ed-muted">当前来源在这个日期范围内没有可展示的数据。</p>
-      <button
-        type="button"
-        className="mt-4 rounded-lg border border-ed-border px-3 py-2 text-sm font-medium text-ed-ink-soft hover:bg-ed-surface-soft"
-        onClick={() => {
-          rangeRef.current?.focus();
-          rangeRef.current?.scrollIntoView?.({ block: "nearest" });
-        }}
-      >
-        调整范围
-      </button>
+    <section className="border border-dashed border-ed-border bg-ed-surface px-4 py-10 text-center">
+      <h2 className="font-semibold text-ed-ink">当前范围没有可对比场次</h2>
+      <p className="mt-1 text-sm text-ed-muted">
+        {source === "qianchuan" ? "这个日期和直播间还没有千川来源数据。" : "调整日期或直播间后再查看。"}
+      </p>
     </section>
   );
 }
 
-function ComparisonError({ sourceLabel, message, hasValue, onRetry }) {
-  return (
-    <div
-      className="mb-5 flex flex-col gap-2 rounded-lg border border-ed-danger bg-ed-danger-soft px-4 py-3 text-sm text-ed-danger sm:flex-row sm:items-center sm:justify-between"
-      role="alert"
-    >
-      <span>
-        {sourceLabel}：{hasValue ? "刷新失败，继续显示最近一次成功内容。" : "读取失败。"} {message}
-      </span>
-      <Button
-        variant="secondary"
-        onClick={onRetry}
-        className="border-ed-danger bg-ed-surface text-ed-danger hover:bg-ed-surface-soft"
-      >
-        重试
-      </Button>
-    </div>
-  );
-}
-
-export default function App({ scrollContainerRef }) {
-  const navigate = useNavigate();
+/**
+ * 数据对比首页：只读取一个来源的账号→日期→连续开播链。
+ * 不保留前端指标缓存，也不混入解释、评分或跨来源补值。
+ */
+export default function ComparisonApp({
+  streamerId = null,
+  pageTitle = "",
+  eyebrow = "",
+  description = "",
+  onBack = null,
+}) {
   const location = useLocation();
-  const { sheetId = "" } = useParams();
-  const rangeRef = useRef(null);
-  const params = useMemo(() => buildDateRangeParams(new URLSearchParams(location.search || "")), [location.search]);
-  const dataSource = useMemo(() => readComparisonSource(location.search || ""), [location.search]);
-  const [comparisonEntries, setComparisonEntries] = useState(() => new Map());
-  const comparisonEntriesRef = useRef(comparisonEntries);
-  const [sessionEntries, setSessionEntries] = useState(() => new Map());
-  const sessionEntriesRef = useRef(sessionEntries);
-  const requestTokensRef = useRef(new Map());
-  const inFlightRequestsRef = useRef(new Map());
-  const [comparisonNavigationBySource, setComparisonNavigationBySource] = useState(() => new Map());
-  const comparisonNavigationBySourceRef = useRef(comparisonNavigationBySource);
-  const restoreOnceRef = useRef("");
-  const restoredNavigationKeyRef = useRef("");
+  const navigate = useNavigate();
+  const requestIdRef = useRef(0);
+  const [rooms, setRooms] = useState([]);
+  const [roomsError, setRoomsError] = useState("");
+  const [state, setState] = useState({ key: "", data: null, loading: true, error: "", updatedAt: 0 });
 
-  const currentKey = useMemo(
-    () => createComparisonCacheKey(dataSource, params),
-    [dataSource, params]
-  );
-  const currentEntry = comparisonEntries.get(currentKey) || null;
-  const sessionKey = sheetId ? `session:${String(sheetId)}` : "";
-  const sessionEntry = sessionKey ? sessionEntries.get(sessionKey) || null : null;
-  const isSessionDetail = Boolean(sheetId);
-  const activeSource = DATA_SOURCES.find((source) => source.id === dataSource) || DATA_SOURCES[0];
-  const restoredNavigation = useMemo(() => {
-    const raw = location.state?.restoreState;
-    return raw ? restoreComparisonNavigationState(raw) : null;
-  }, [location.state]);
-  const restoredSourceNavigation = restoredNavigation?.source === dataSource ? restoredNavigation : null;
-  const restoreKey = location.key || "default";
-  const mergedRestoredNavigation = restoredSourceNavigation && restoredNavigationKeyRef.current !== restoreKey
-    ? mergeComparisonNavigationMap(comparisonNavigationBySource, dataSource, restoredSourceNavigation).get(dataSource)
-    : null;
-  const activeNavigationState = mergedRestoredNavigation || getComparisonNavigationState(comparisonNavigationBySource, dataSource);
-  const updateNavigationForSource = useCallback((source, navigation) => {
-    const nextMap = updateComparisonNavigationMap(comparisonNavigationBySourceRef.current, source, navigation);
-    comparisonNavigationBySourceRef.current = nextMap;
-    setComparisonNavigationBySource(nextMap);
-  }, []);
-  const handleNavigationStateChange = useCallback((navigation) => {
-    updateNavigationForSource(dataSource, navigation);
-  }, [dataSource, updateNavigationForSource]);
+  const search = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const rangeParams = useMemo(() => buildDateRangeParams(search), [search]);
+  const source = search.get("source") === "qianchuan" ? "qianchuan" : "live";
+  const stableStreamerId = Number(streamerId);
+  const isStreamerDetail = Number.isInteger(stableStreamerId) && stableStreamerId > 0;
+  const selectedRoomId = Number(search.get("roomId"));
+  const dateRange = useMemo(() => resolveDateRange(rangeParams), [rangeParams]);
+  const currentRoom = rooms.find((room) => roomIdOf(room) === selectedRoomId) || null;
+  const requestKey = `${source}:${selectedRoomId}:${dateRange.startDate}:${dateRange.endDate}:${isStreamerDetail ? stableStreamerId : "all"}`;
+  const activeSource = DATA_SOURCES.find((item) => item.id === source) || DATA_SOURCES[0];
 
-  useEffect(() => {
-    const navigationKey = location.key || "default";
-    if (!restoredSourceNavigation || restoredNavigationKeyRef.current === navigationKey) return;
-    restoredNavigationKeyRef.current = navigationKey;
-    updateNavigationForSource(dataSource, restoredSourceNavigation);
-  }, [dataSource, location.key, restoredSourceNavigation, updateNavigationForSource]);
-
-  const updateEntry = useCallback((key, patch) => {
-    const entries = updateComparisonEntryMap(comparisonEntriesRef.current, key, patch);
-    comparisonEntriesRef.current = entries;
-    setComparisonEntries(entries);
-  }, []);
-
-  const updateSessionEntry = useCallback((key, patch) => {
-    const entries = updateComparisonEntryMap(sessionEntriesRef.current, key, patch);
-    sessionEntriesRef.current = entries;
-    setSessionEntries(entries);
-  }, []);
-
-  const nextRequestToken = useCallback((key) => {
-    return nextComparisonRequestToken(requestTokensRef.current, key);
-  }, []);
-
-  const isCurrentRequest = useCallback(
-    (key, token) => isCurrentComparisonRequest(requestTokensRef.current, key, token),
-    []
-  );
-
-  const loadComparison = useCallback(
-    (source, nextParams, force = false) => {
-      const key = createComparisonCacheKey(source, nextParams);
-      const request = getOrStartComparisonRequest(inFlightRequestsRef.current, key, force, () => {
-        const cached = comparisonEntriesRef.current.get(key);
-        if (!force && cached?.value) {
-          updateEntry(key, { status: "ready", error: "" });
-          return Promise.resolve(cached.value);
-        }
-        const token = nextRequestToken(key);
-        updateEntry(key, startComparisonEntry(cached));
-        return (async () => {
-          try {
-            const value = source === "qianchuan"
-              ? await loadQianchuanComparisonData(nextParams)
-              : await loadLiveComparisonData(nextParams);
-            if (!isCurrentRequest(key, token)) return;
-            updateEntry(key, succeedComparisonEntry(comparisonEntriesRef.current.get(key), value, Date.now()));
-          } catch (error) {
-            if (!isCurrentRequest(key, token)) return;
-            updateEntry(key, failComparisonEntry(comparisonEntriesRef.current.get(key), error));
-          }
-        })();
-      });
-      request.promise.then(
-        () => cleanupComparisonRequest(inFlightRequestsRef.current, key, request.promise),
-        () => cleanupComparisonRequest(inFlightRequestsRef.current, key, request.promise)
-      );
-      return request.promise;
-    },
-    [isCurrentRequest, nextRequestToken, updateEntry]
-  );
-
-  const loadSession = useCallback(
-    (nextSheetId, force = false) => {
-      const key = `session:${String(nextSheetId)}`;
-      const request = getOrStartComparisonRequest(inFlightRequestsRef.current, key, force, () => {
-        const cached = sessionEntriesRef.current.get(key);
-        if (!force && cached?.value) {
-          updateSessionEntry(key, { status: "ready", error: "" });
-          return Promise.resolve(cached.value);
-        }
-        const token = nextRequestToken(key);
-        updateSessionEntry(key, startComparisonEntry(cached));
-        return (async () => {
-          try {
-            const value = await loadSessionDetailData(nextSheetId);
-            if (!isCurrentRequest(key, token)) return;
-            updateSessionEntry(key, succeedComparisonEntry(sessionEntriesRef.current.get(key), value, Date.now()));
-          } catch (error) {
-            if (!isCurrentRequest(key, token)) return;
-            updateSessionEntry(key, failComparisonEntry(sessionEntriesRef.current.get(key), error));
-          }
-        })();
-      });
-      request.promise.then(
-        () => cleanupComparisonRequest(inFlightRequestsRef.current, key, request.promise),
-        () => cleanupComparisonRequest(inFlightRequestsRef.current, key, request.promise)
-      );
-      return request.promise;
-    },
-    [isCurrentRequest, nextRequestToken, updateSessionEntry]
-  );
-  useEffect(() => {
-    if (isSessionDetail) return;
-    loadComparison(dataSource, params, false);
-  }, [dataSource, isSessionDetail, loadComparison, params]);
-
-  useEffect(() => {
-    if (!isSessionDetail) return;
-    loadSession(sheetId, false);
-  }, [isSessionDetail, loadSession, sheetId]);
-
-  useEffect(() => {
-    if (isSessionDetail || !restoredNavigation || !currentEntry?.value) return;
-    const navigationKey = location.key || "default";
-    if (!shouldRestoreComparisonScroll(navigationKey, restoreOnceRef.current)) return;
-    restoreOnceRef.current = navigationKey;
-    restoreComparisonScrollTop(scrollContainerRef?.current, restoredNavigation.scrollTop);
-  }, [currentEntry?.value, isSessionDetail, location.key, restoredNavigation, scrollContainerRef]);
-
-  const handleDateRangeChange = useCallback(
-    (nextParams) => {
-      navigate(
-        { pathname: location.pathname, search: writeComparisonSearch(location.search, { source: dataSource, params: nextParams }) },
-        { replace: true }
-      );
-    },
-    [dataSource, location.pathname, location.search, navigate]
-  );
-
-  const handleDataSourceChange = useCallback(
-    (nextSource) => {
-      if (!DATA_SOURCES.some((source) => source.id === nextSource)) return;
-      navigate(
-        { pathname: location.pathname, search: writeComparisonSearch(location.search, { source: nextSource, params }) },
-        { replace: true }
-      );
-    },
-    [location.pathname, location.search, navigate, params]
-  );
-
-  const handleRefresh = useCallback(() => {
-    if (isSessionDetail) return loadSession(sheetId, shouldForceComparisonRefresh(true));
-    return loadComparison(dataSource, params, shouldForceComparisonRefresh(true));
-  }, [dataSource, isSessionDetail, loadComparison, loadSession, params, sheetId]);
-
-  const refreshFromRealtime = useCallback(() => handleRefresh(), [handleRefresh]);
-  useRealtimeRefresh({
-    topics: ["live-data", "qianchuan-data", "qianchuan-materials", "schedule", "streamers", "comparison"],
-    refresh: refreshFromRealtime,
-  });
-
-  const handleOpenSession = useCallback(
-    (nextSheetId, navigationContext = {}) => {
-      if (!nextSheetId) return;
-      const returnNavigation = buildComparisonNavigationContext({
-        ...navigationContext,
-        source: navigationContext.source || dataSource,
-        scrollTop: readComparisonScrollTop(scrollContainerRef?.current),
-      });
-      updateNavigationForSource(dataSource, returnNavigation);
-      navigate(
-        {
-          pathname: `/live-comparison/session/${nextSheetId}`,
-          search: location.search,
-        },
-        {
-          state: {
-            returnState: {
-              search: location.search,
-              navigation: serializeComparisonNavigationState(returnNavigation),
-            },
-          },
-        }
-      );
-    },
-    [dataSource, location.search, navigate, scrollContainerRef, updateNavigationForSource]
-  );
-
-  const handleBack = useCallback(() => {
-    const target = buildSessionReturnTarget({
-      returnState: location.state?.returnState,
-      currentSearch: location.search,
-      restoreNavigation: restoreComparisonNavigationState,
+  const updateSearch = useCallback((patch) => {
+    const next = new URLSearchParams(location.search);
+    Object.entries(patch).forEach(([key, value]) => {
+      if (value === undefined || value === null || value === "") next.delete(key);
+      else next.set(key, String(value));
     });
-    navigate(target.to, target.options);
-  }, [location.search, location.state, navigate]);
+    navigate({ pathname: location.pathname, search: `?${next.toString()}` }, { replace: true });
+  }, [location.pathname, location.search, navigate]);
 
-  const currentValue = currentEntry?.value || null;
-  const currentError = isSessionDetail ? sessionEntry?.error : currentEntry?.error;
-  const initialLoading = isSessionDetail
-    ? isComparisonInitialLoading(sessionEntry)
-    : isComparisonInitialLoading(currentEntry);
-  const refreshing = isSessionDetail
-    ? sessionEntry?.status === "refreshing" || initialLoading
-    : currentEntry?.status === "refreshing" || initialLoading;
-  const hasCurrentValue = isSessionDetail ? Boolean(sessionEntry?.value) : Boolean(currentValue);
-  const isEmpty = !isSessionDetail && currentEntry?.status === "ready" && !hasComparisonSessions(currentValue);
-  const sessionBranch = resolveSessionDetailBranch({
-    value: sessionEntry?.value,
-    initialLoading,
-    error: currentError,
-  });
+  const loadRooms = useCallback(async () => {
+    setRoomsError("");
+    try {
+      const response = await api.get("/api/schedules/rooms");
+      setRooms(response.data || []);
+    } catch (error) {
+      setRoomsError(error.message || "读取直播间失败");
+    }
+  }, []);
+
+  useEffect(() => {
+    loadRooms();
+  }, [loadRooms]);
+
+  useEffect(() => {
+    if (selectedRoomId || !rooms.length) return;
+    const fallbackRoomId = rooms.map(roomIdOf).find((roomId) => roomId !== null);
+    if (fallbackRoomId) updateSearch({ roomId: fallbackRoomId });
+  }, [rooms, selectedRoomId, updateSearch]);
+
+  const loadChains = useCallback(async ({ refresh = false } = {}) => {
+    if (!Number.isInteger(selectedRoomId) || selectedRoomId < 1) return;
+    const requestId = requestIdRef.current + 1;
+    requestIdRef.current = requestId;
+    setState((current) => ({
+      key: requestKey,
+      data: refresh && current.key === requestKey ? current.data : null,
+      loading: true,
+      error: "",
+      updatedAt: current.updatedAt,
+    }));
+    try {
+      const request = {
+        source,
+        startDate: dateRange.startDate,
+        endDate: dateRange.endDate,
+        roomId: selectedRoomId,
+      };
+      const response = isStreamerDetail
+        ? await fetchStreamerComparisonSessions(stableStreamerId, request)
+        : await fetchComparisonChains(request);
+      if (requestId !== requestIdRef.current) return;
+      setState({
+        key: requestKey,
+        data: normalizeComparisonChains(response.data || response),
+        loading: false,
+        error: "",
+        updatedAt: Date.now(),
+      });
+    } catch (error) {
+      if (requestId !== requestIdRef.current) return;
+      setState((current) => ({
+        key: requestKey,
+        data: current.key === requestKey ? current.data : null,
+        loading: false,
+        error: error.message || "读取对比数据失败",
+        updatedAt: current.updatedAt,
+      }));
+    }
+  }, [dateRange.endDate, dateRange.startDate, isStreamerDetail, requestKey, selectedRoomId, source, stableStreamerId]);
+
+  useEffect(() => {
+    loadChains();
+  }, [loadChains]);
+
+  const handleRangeChange = useCallback((nextParams) => updateSearch(nextParams), [updateSearch]);
+  const handleSourceChange = useCallback((nextSource) => updateSearch({ source: nextSource }), [updateSearch]);
+  const handleRoomChange = useCallback((event) => updateSearch({ roomId: event.target.value }), [updateSearch]);
+  const hasData = Boolean(state.data?.accounts?.length);
+  const isFirstLoad = state.loading && !state.data;
 
   return (
-    <div className="flex h-full min-h-0 flex-col" aria-busy={refreshing}>
-      <header className="mb-4 space-y-3 md:mb-6 md:space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+    <div className="mx-auto flex min-h-full max-w-[1680px] flex-col gap-4 pb-8">
+      <header className="border-b border-ed-border pb-4">
+        <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-end">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wider text-ed-muted">
-              {isSessionDetail ? "单场数据详情" : activeSource.eyebrow}
-            </p>
-            <h1 className="mt-1 text-xl font-semibold text-ed-ink md:text-2xl">
-              {isSessionDetail ? "单场直播详情" : `${activeSource.label}对比`}
-            </h1>
-            {!isSessionDetail ? <p className="mt-1 text-xs text-ed-muted">{activeSource.description}</p> : null}
+            <p className="text-xs font-semibold text-ed-muted">{eyebrow || "数据中心 · 场次对比"}</p>
+            <h1 className="mt-1 text-2xl font-bold text-ed-ink">{pageTitle || `${activeSource.label}对比`}</h1>
+            <p className="mt-1 text-sm text-ed-muted">{description || activeSource.note}</p>
           </div>
-          <div className="flex flex-col items-stretch gap-2 sm:items-end">
-            <div className="flex items-center gap-2">
-              {isSessionDetail ? (
-                <Button variant="secondary" onClick={handleBack} className="border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft">
-                  返回
-                </Button>
-              ) : null}
-              <Button
-                variant="secondary"
-                loading={refreshing}
-                onClick={handleRefresh}
-                className="border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft"
+          <div className="flex flex-wrap items-end gap-2">
+            {onBack ? (
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex h-9 items-center rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink transition hover:bg-ed-surface-soft"
               >
-                刷新数据
-              </Button>
-            </div>
-            {(isSessionDetail ? sessionEntry?.updatedAt : currentEntry?.updatedAt) ? (
-              <span className="text-right text-[11px] text-ed-muted">更新于 {formatTime(isSessionDetail ? sessionEntry.updatedAt : currentEntry.updatedAt)}</span>
+                返回主播列表
+              </button>
             ) : null}
+            <label className="grid gap-1 text-xs font-medium text-ed-muted">
+              直播间
+              <select
+                value={Number.isInteger(selectedRoomId) ? selectedRoomId : ""}
+                onChange={handleRoomChange}
+                disabled={!rooms.length}
+                className="h-9 min-w-44 rounded-md border border-ed-border bg-ed-surface px-2 text-sm font-medium text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/15 disabled:cursor-not-allowed disabled:text-ed-muted"
+              >
+                {!currentRoom ? <option value="">选择直播间</option> : null}
+                {rooms.map((room) => {
+                  const roomId = roomIdOf(room);
+                  return roomId ? <option key={roomId} value={roomId}>{room.name || `直播间 ${roomId}`}</option> : null;
+                })}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => loadChains({ refresh: true })}
+              disabled={state.loading || !Number.isInteger(selectedRoomId)}
+              className="inline-flex h-9 items-center gap-2 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink transition hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted"
+            >
+              <RefreshCw className={`h-4 w-4 ${state.loading ? "animate-spin" : ""}`} />
+              刷新
+            </button>
           </div>
         </div>
-
-        {!isSessionDetail ? (
-          <div className="space-y-3">
-            <div className="flex flex-col gap-2 rounded-lg border border-ed-border bg-ed-surface p-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="px-1">
-                <div className="text-xs font-medium text-ed-muted">数据来源</div>
-                <div className="text-[11px] text-ed-muted">来源独立读取、独立缓存和独立报错。</div>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {DATA_SOURCES.map((source) => (
-                  <button
-                    key={source.id}
-                    type="button"
-                    aria-pressed={dataSource === source.id}
-                    onClick={() => handleDataSourceChange(source.id)}
-                    className={[
-                      "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-                      dataSource === source.id ? "bg-ed-primary text-ed-background" : "text-ed-ink-soft hover:bg-ed-surface-soft",
-                    ].join(" ")}
-                  >
-                    {source.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div ref={rangeRef} tabIndex={-1} className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ed-focus">
-              <DateRangeFilter params={params} onChange={handleDateRangeChange} />
-            </div>
-          </div>
-        ) : null}
       </header>
 
-      {currentError ? (
-        <ComparisonError
-          sourceLabel={isSessionDetail ? "单场数据" : activeSource.label}
-          message={currentError}
-          hasValue={hasCurrentValue}
-          onRetry={handleRefresh}
-        />
+      <section className="space-y-3" aria-label="对比范围">
+        <div className="flex flex-wrap gap-1 border border-ed-border bg-ed-surface p-1" role="tablist" aria-label="数据来源">
+          {DATA_SOURCES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={source === item.id}
+              onClick={() => handleSourceChange(item.id)}
+              className={[
+                "rounded px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus",
+                source === item.id ? "bg-ed-ink text-ed-surface" : "text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink",
+              ].join(" ")}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <DateRangeFilter params={rangeParams} onChange={handleRangeChange} />
+      </section>
+
+      {roomsError ? (
+        <section role="alert" className="flex flex-wrap items-center justify-between gap-2 border border-ed-danger/40 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
+          <span>直播间读取失败：{roomsError}</span>
+          <button type="button" className="font-semibold underline" onClick={loadRooms}>重新读取</button>
+        </section>
+      ) : null}
+      {state.error ? (
+        <section role="alert" className="flex flex-wrap items-center justify-between gap-2 border border-ed-danger/40 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
+          <span>{state.error}{hasData ? "，保留上次成功数据。" : ""}</span>
+          <button type="button" className="font-semibold underline" onClick={() => loadChains({ refresh: hasData })}>重试</button>
+        </section>
       ) : null}
 
-      {isSessionDetail ? (
-        sessionBranch === "content" ? (
-          <SessionDetailView data={sessionEntry.value} />
-        ) : sessionBranch === "loading" ? (
-          <ComparisonSkeleton />
-        ) : sessionBranch === "not-found" ? (
-          <div className="rounded-lg border border-ed-border bg-ed-surface px-4 py-8 text-center">
-            <h2 className="text-base font-semibold text-ed-ink">场次不存在或无权限</h2>
-            <p className="mt-1 text-sm text-ed-muted">
-              这场直播可能已删除，或当前账号无法读取对应数据单。
-            </p>
-            <Button
-              variant="secondary"
-              onClick={handleBack}
-              className="mt-4 border-ed-border bg-ed-surface text-ed-ink hover:bg-ed-surface-soft"
-            >
-              返回数据对比
-            </Button>
-          </div>
-        ) : null
-      ) : initialLoading ? (
-        <ComparisonSkeleton />
-      ) : isEmpty ? (
-        <ComparisonEmptyState rangeRef={rangeRef} />
-      ) : currentValue ? (
-        <div className="relative">
-          {refreshing ? <span className="absolute right-0 top-0 text-xs text-ed-muted" aria-live="polite">正在刷新 {activeSource.label}…</span> : null}
-          {dataSource === "live" ? (
-            <CombinedComparisonView
-              data={currentValue}
-              source={dataSource}
-              navigationState={activeNavigationState}
-               onNavigationStateChange={handleNavigationStateChange}
-              onOpenSession={handleOpenSession}
-            />
-          ) : (
-            <QianchuanComparisonView
-              data={currentValue}
-              source={dataSource}
-              navigationState={activeNavigationState}
-               onNavigationStateChange={handleNavigationStateChange}
-              onOpenSession={handleOpenSession}
-            />
-          )}
-        </div>
+      {state.data ? (
+        <section className="flex flex-wrap items-center justify-between gap-2 border border-ed-border bg-ed-surface px-3 py-2">
+          <CoverageLine coverage={state.data.coverage} />
+          <span className="text-xs text-ed-muted">
+            {state.loading ? "正在刷新…" : state.updatedAt ? `更新于 ${formatUpdatedAt(state.updatedAt)}` : ""}
+          </span>
+        </section>
       ) : null}
+
+      {isFirstLoad ? <LoadingState /> : hasData ? <LiveChainTreeTable data={state.data} /> : !state.loading ? <EmptyState source={source} /> : null}
     </div>
   );
 }

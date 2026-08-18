@@ -1,204 +1,64 @@
 # 数据对比与主播详情模块
 
-更新日期：2026-07-08
+更新日期：2026-08-18
+状态：Wave 3 Delivery 进行中，未部署
 
-## 1. 模块职责
+## 1. 模块目的
 
-数据对比模块负责把已确认的数据单整理成经营视图：整体汇总、账号拆分、主播表现、每小时效率、异常核对和单场证据。
+数据对比是只读核对工具：按日期范围和直播间，展示每个账号从开播到下播的连续直播链，并保留每一段主播场次和对应来源数据单。它提供对比与证据，不提供自动评价。
 
-只负责：
+```text
+source + 日期范围 + roomId
+  -> 账号
+    -> 日期
+      -> 连续开播链（下播后再次开播即为另一条）
+        -> 主播场次（连续接播保留在同一链）
+          -> 来源数据单 -> 按需审计版本
+```
 
-- 按日期、直播间、账号、主播等维度做汇总。
-- 区分直播数据源和千川数据源。
-- 展示整体 / 大号 / 小号拆分。
-- 展示主播详情中的直播天数、场数、直播时长和所有历史场次。
-- 标记异常并高亮异常字段。
-- 提供单场详情入口。
+## 2. 已冻结的边界
 
-不负责：
-
-- 修改原始数据单。
-- 用千川数据补直播数据。
-- 用直播数据兜底千川数据。
-- 承载所有核对明细；核对应回到数据单或单场详情。
-
-## 2. 用户与入口
-
-| 项 | 内容 |
+| 范围 | 约束 |
 | --- | --- |
-| 主要用户 | 管理者 / 运营 / 主播 |
-| 页面入口 | `/live-comparison`、`/streamers/:hostName`、`/live-comparison/session/:sheetId` |
-| API 前缀 | `/api/live-comparison` |
-| Primary action | 看清当前范围表现、异常和可追溯单场证据 |
+| 直播与千川 | 各自只读自己的数据单与 metric contract；同名字段不 fallback、不拼接。 |
+| 指标计算 | 服务端负责派生、汇总与缺失语义；浏览器只格式化和渲染。 |
+| 连续直播 | 仅直播数据单有效 `predecessorSheetId` 前序边可合为一条链；时间只用于定位。时间相接但无前序必拆，有空档但有效前序仍同链。 |
+| 主播身份 | 路由与归集仅使用 `streamerId`；名称是展示快照。身份未确认行保留为证据，不进入主播详情汇总。 |
+| 审计 | 每个来源数据单显示状态和前序数据单；展开时才从所属数据单模块读取版本、OCR 修正或接播扣减审计。 |
+| 不做 | 自动异常解释、评分、均值/排名、阈值和可执行建议不属于 Wave 3。 |
 
-## 3. 数据来源
+数据单的插件上传、OCR 补录、人工字段修正、历史恢复和“整链重开”仍由数据单模块负责；对比页不得反向写入或复制这些流程。
 
-| 数据 | 来源 | 说明 |
+## 3. 接口与前端
+
+| 层级 | 实现 | 职责 |
 | --- | --- | --- |
-| 直播数据对比 | 直播数据单 `finalMetrics` | 默认主口径 |
-| 千川数据对比 | 千川数据单 `finalMetrics` | 实验数据源，必须隔离 |
-| 主播详情 | 直播数据单 + 排班上下文 | 当前先以直播数据为主 |
-| 异常规则 | 前端/领域 model | 规则清单必须和数据契约一致 |
+| route | `src/routes/live-comparison.js` | 只接收 `source`、日期、`roomId` 和可选 `streamerId` 路径参数。 |
+| service | `src/services/live-comparison-chains-service.js` | 数据库范围查询、缺失来源补位、链级覆盖状态。 |
+| domain | `src/domain/comparison/source-metric-contracts.js`、`src/services/comparison/live-chain-model.js` | 来源字段合同和无 I/O 的连续链聚合。 |
+| shell | `frontend/dashboard/src/comparison/App.jsx` | 来源切换、范围选择和手动刷新；没有浏览器端公式或 payload 缓存。 |
+| 树表 | `frontend/dashboard/src/comparison/components/LiveChainTreeTable.jsx` | 专用于真实层级，不复用旧 `DataTable`。 |
+| 审计读取 | `frontend/dashboard/src/comparison/sheetReviewApi.js` | 展开具体来源单后读取各自 `/review`，无跨源读取。 |
+| 主播详情 | `frontend/dashboard/src/views/StreamerDetailView.jsx` | `/streamers/:streamerId` 复用同一只读树，只请求该稳定身份。 |
 
-## 4. 核心规则
+接口为：
 
-### 数据源隔离
+- `GET /api/live-comparison/chains?source&startDate&endDate&roomId`
+- `GET /api/live-comparison/streamers/:streamerId/sessions?source&startDate&endDate&roomId`
 
-- 直播数据对比只读直播数据单。
-- 千川数据对比只读千川数据单。
-- 临时切换按钮只切换对比来源，不改变原直播数据对比页。
-- 千川某直播间没有数据时显示无数据，不展示直播数据。
+旧 `/share`、`/interpret`、`/hosts/:hostName/sessions` 和 `/live-comparison/session/:sheetId` 已删除，不保留兼容层。
 
-### 汇总层级
+## 4. 状态与证据
 
-推荐顺序：
+链及数据单可显示 `included`、`pending`、`needs_review`、`missing_source`、`identity_unresolved`。未完成、缺来源和身份未确认都不能静默丢弃。
 
-1. 整个直播间。
-2. 大号。
-3. 小号。
-4. 主播表 / 每小时效率表。
-5. 单场证据。
+接播在审计中显示“本场累计值 → 前序值 → 系统计算值”。历史 OCR 修正显示“OCR 原值 → 修正值 → 前序值 → 系统计算值”。审计版本属于原来源数据单，只在展开时加载，避免范围查询携带全量版本载荷。
 
-整体汇总必须先看完整直播间，再看账号拆分。
-
-### 异常
-
-当前异常规则见 [数据口径契约](../data-contract.md#8-异常规则)。
-
-异常展示要求：
-
-- 行上有异常标签。
-- 异常字段本身标红。
-- 有异常的数据默认仍可展开查看，不直接隐藏。
-- 有效汇总需要排除哪些异常，必须在模型层统一处理。
-
-### 主播详情
-
-主播详情需要展示：
-
-- 直播天数。
-- 直播场数。
-- 直播时长。
-- 有效汇总。
-- 账号拆分。
-- 所有详细场次表格。
-
-日期筛选复用数据对比组件。
-
-## 5. 模块边界
-
-| 层 | 文件 | 职责 |
-| --- | --- | --- |
-| 页面 | `frontend/dashboard/src/views/ComparisonView.jsx` | 页面布局 |
-| 对比前端 | `frontend/dashboard/src/comparison/*` | 汇总视图、主播详情、异常标记 |
-| 通用汇总卡 | `frontend/dashboard/src/comparison/components/AccountSummary.jsx` | 直播/千川汇总卡统一组件 |
-| 前端模型 | `frontend/dashboard/src/comparison/hostDetailModel.js` | 主播详情行、活动统计、有效汇总 |
-| 异常规则 | `frontend/dashboard/src/comparison/anomalyRules.js` | 异常清单和字段标记 |
-| route | `src/routes/live-comparison.js` | 分享、解释、主播场次 API |
-| service | `src/services/live-comparison-interpret-service.js` | 解释模板和数据组织 |
-| 千川汇总 | `src/services/comparison/qianchuan-operator-metrics.js` | 千川数据对比指标聚合 |
-| 指标 schema | `src/domain/comparison-metric-schema.js` | 对比字段名称、说明和可见性 |
-
-## 6. API
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| POST | `/api/live-comparison/share` | 生成或分享日报图 |
-| POST | `/api/live-comparison/interpret` | 按模板返回对比数据 |
-| GET | `/api/live-comparison/hosts/:hostName/sessions` | 查询主播历史直播场次 |
-
-常用 interpret 模板：
-
-- `daily`：直播数据日报。
-- `qianchuanOperator`：千川数据对比。
-- `hostRace`：主播对比。
-- `accountRace`：账号对比。
-- `weekOverWeek`：周期对比。
-
-## 7. 前端展示
-
-- 数据源切换要明确标注当前来源。
-- 直播数据源和千川数据源可以复用组件，但 model 和字段配置必须隔离。
-- 表格优先使用可展开父子行，保留单场详情入口。
-- 指标卡只放决策有用的字段，避免把所有字段堆到首屏。
-- 空状态要说明是“暂无直播数据”还是“暂无千川数据”。
-
-## 8. 测试
-
-修改本模块后优先运行：
+## 5. 验收
 
 ```powershell
-node --test test\comparison-frontend-contract.test.js test\host-detail-model.test.js
-node --test test\live-comparison-interpret.test.js test\live-comparison-route.test.js
-node --test test\qianchuan-operator-metrics.test.js
+node --test test\comparison-chains-frontend-model.test.js test\comparison-frontend-contract.test.js test\comparison-source-contracts.test.js test\live-comparison-chains-service.test.js test\live-comparison-route.test.js
+npm run build:dashboard
 ```
 
-涉及直播数据单字段时加跑：
-
-```powershell
-node --test test\live-data-sheet-metrics.test.js test\live-data-sheet-service.test.js
-```
-
-涉及千川字段时加跑：
-
-```powershell
-node --test test\qianchuan-sheet-metrics.test.js test\qianchuan-data-sheet-service.test.js
-```
-
-## 9. 新功能添加指南
-
-新增对比字段：
-
-1. 更新 `data-contract.md`。
-2. 更新 `comparison-metric-schema.js`。
-3. 确认直播和千川是否都支持；不支持就不要展示空列。
-4. 更新对应 model 和前端契约测试。
-
-新增异常规则：
-
-1. 先确认业务含义。
-2. 更新 `data-contract.md`。
-3. 在异常 model 中返回异常字段 key。
-4. 表格标签和字段标红一起测试。
-
-## 10. 已知风险
-
-- 直播和千川字段同名但口径不同，最容易混用。
-- 主播重名、历史别名和试播后改名需要归一，但原始记录要可追溯。
-- 有效汇总排除异常时，必须保证表格仍能看到被排除的证据。
-
-## 11. 设计评审纪要（2026-07-08）
-
-### 当前前端实现
-
-`/live-comparison` 当前架构：
-
-- 顶部数据来源切换：[直播数据] / [千川数据（实验）]
-- 直播数据：`CombinedComparisonView`（汇总卡 + 主播对比表 + 每小时效率表）
-- 千川数据：`QianchuanComparisonView`（见 `qianchuan-comparison.md`）
-- 主播视角：`HostView`（主播详情页，含 KPI、账号占比、趋势、场次明细）
-- 单场详情：`SessionDetailView`（直播指标 + 千川指标 + 预留素材位）
-
-旧有的「老板 / 运营 / 主播」角色视图已不存在；`BossView.jsx`、`OperatorView.jsx`、`ModuleComparisonView.jsx`、`HostView.jsx` 等残留文件已清理。
-
-### 优点
-
-- 直播与千川数据源明确隔离，顶部切换有清晰文案说明。
-- 汇总层级符合设计预期：整个直播间 → 大号/小号 → 主播表 → 单场证据。
-- `DataTable` 统一处理排序、固定列、列设置、父子行展开、异常标红。
-- `SessionDetailView` 单场详情把直播指标和千川指标分区展示，避免口径混用。
-- `HostView` 给主播提供了自我复盘视图（GMV、ROI、退款率、场次明细）。
-
-### 待补齐的设计缺口
-
-| 缺口 | 当前表现 | 建议 |
-| --- | --- | --- |
-| 残留旧视图文件 | ✅ 已清理 `BossView.jsx`、`OperatorView.jsx`、`ModuleComparisonView.jsx`、`HostView.jsx` |
-| 数据来源切换反馈 | ✅ 切换按钮增加 `aria-pressed`；数据加载中显示来源级骨架屏；顶部显示「更新于 HH:MM:SS」 |
-| 空状态 | 数据为空时显示「暂无汇总数据」纯文本 | 区分无排班/无数据单/无 completed 数据单 |
-| 主播详情入口 | 主播详情入口为 `/streamers/:hostName`（`StreamerDetailView.jsx`），与 `/live-comparison` 通过单场详情链接回跳 |
-| 异常汇总 | 汇总卡显示异常数量，但无异常下钻 | 点击异常数量可展开或过滤异常场次 |
-
-### 结论
-
-`live-comparison` 当前架构合理，数据源隔离和证据追溯都到位。主要工作是清理残留旧视图文件和补状态反馈。
+发布前还需：三条脱敏历史黄金样本（连续接播、同日下播再开播、缺千川或身份未确认）、桌面/窄屏/移动端及 Light/Dark 主题实测。未完成这些 gate 前不得部署。

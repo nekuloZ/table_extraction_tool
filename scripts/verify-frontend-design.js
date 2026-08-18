@@ -46,11 +46,6 @@ const MODULE_CASES = [
     route: "/live-comparison",
     target: "comparison",
   },
-  {
-    id: "live-comparison-session",
-    route: "/live-comparison/session/1",
-    target: "comparison",
-  },
   { id: "competitors", route: "/competitors", target: "competitors" },
   {
     id: "browser-sessions",
@@ -62,7 +57,7 @@ const MODULE_CASES = [
 const DETAIL_CASES = [
   {
     id: "streamer-detail",
-    route: `/streamers/${encodeURIComponent("林小夕")}`,
+    route: "/streamers/1",
     target: "streamers",
   },
   {
@@ -89,7 +84,6 @@ const CORRECTION_CASES = [
   MODULE_CASES.find((item) => item.id === "streamers"),
   MODULE_CASES.find((item) => item.id === "qianchuan-materials"),
   MODULE_CASES.find((item) => item.id === "live-comparison"),
-  MODULE_CASES.find((item) => item.id === "live-comparison-session"),
   MODULE_CASES.find((item) => item.id === "competitors"),
   MODULE_CASES.find((item) => item.id === "browser-sessions"),
 ];

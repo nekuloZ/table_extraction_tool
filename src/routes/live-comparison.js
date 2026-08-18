@@ -1,35 +1,18 @@
 const express = require("express");
 
-function createLiveComparisonRouter({ service, interpretService, liveDataSheetService }) {
+function createLiveComparisonRouter({ chainsService }) {
   const router = express.Router();
 
-  router.post("/share", async (req, res, next) => {
+  router.get("/chains", async (req, res, next) => {
     try {
-      const { template, params, target } = req.body || {};
-      if (!template) {
-        return res.status(400).json({ error: "缺少 template" });
+      if (!chainsService) {
+        return res.status(503).json({ error: "chains 服务未配置" });
       }
-      if (!params || typeof params !== "object") {
-        return res.status(400).json({ error: "缺少 params" });
-      }
-      const data = await service.share({ template, params, target });
-      res.json({ data });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.post("/interpret", async (req, res, next) => {
-    try {
-      const { template, params, audience, options } = req.body || {};
-      if (!interpretService) {
-        return res.status(503).json({ error: "interpret 服务未配置" });
-      }
-      const data = await interpretService.interpret({
-        template,
-        params,
-        audience,
-        options,
+      const data = await chainsService.getChains({
+        source: req.query.source,
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+        roomId: req.query.roomId,
       });
       res.json({ data });
     } catch (error) {
@@ -37,18 +20,17 @@ function createLiveComparisonRouter({ service, interpretService, liveDataSheetSe
     }
   });
 
-  router.get("/hosts/:hostName/sessions", async (req, res, next) => {
+  router.get("/streamers/:streamerId/sessions", async (req, res, next) => {
     try {
-      if (!liveDataSheetService) {
-        return res.status(503).json({ error: "直播数据单服务未配置" });
+      if (!chainsService) {
+        return res.status(503).json({ error: "chains 服务未配置" });
       }
-      const data = await liveDataSheetService.listByHostName(
-        req.params.hostName,
-        {
-          startDate: req.query.startDate,
-          endDate: req.query.endDate,
-        }
-      );
+      const data = await chainsService.getStreamerSessions(req.params.streamerId, {
+        source: req.query.source,
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+        roomId: req.query.roomId,
+      });
       res.json({ data });
     } catch (error) {
       next(error);

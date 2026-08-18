@@ -87,13 +87,12 @@ const {
   createControlShiftService,
 } = require("./src/services/control-shift-service");
 const { createSnapshotService } = require("./src/services/snapshot-service");
-const { createLiveComparisonService } = require("./src/services/live-comparison-service");
 const {
   createLarkOpenApiService,
 } = require("./src/services/lark-openapi-service");
 const {
-  createLiveComparisonInterpretService,
-} = require("./src/services/live-comparison-interpret-service");
+  createLiveComparisonChainsService,
+} = require("./src/services/live-comparison-chains-service");
 const {
   createCompetitorService,
 } = require("./src/services/competitor-service");
@@ -293,14 +292,10 @@ async function start() {
   const browserSessionContainerRouter = createBrowserSessionContainersRouter({
     service: browserSessionContainerService,
   });
-  const liveComparisonService = createLiveComparisonService({
-    port: config.port,
-    publicDir: path.resolve(__dirname, "public"),
-  });
-  const liveComparisonInterpretService = createLiveComparisonInterpretService({
+  const liveComparisonChainsService = createLiveComparisonChainsService({
     liveRepository: database.liveDataSheetRepository,
     qianchuanRepository: database.qianchuanDataSheetRepository,
-    config,
+    scheduleRepository: database.scheduleRepository,
   });
   const competitorService = createCompetitorService({
     repository: database.competitorRepository,
@@ -332,9 +327,7 @@ async function start() {
     service: quickReplyService,
   });
   const liveComparisonRouter = createLiveComparisonRouter({
-    service: liveComparisonService,
-    interpretService: liveComparisonInterpretService,
-    liveDataSheetService,
+    chainsService: liveComparisonChainsService,
   });
   const app = createApp({
     config,

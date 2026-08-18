@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { shanghaiDate } from "../utils";
-import { resolveDateRange } from "../dataLoaders";
+import { resolveDateRange } from "../dateRange";
 import SingleMonthCalendar from "./SingleMonthCalendar";
 import MoreRangePanel from "./MoreRangePanel";
 

@@ -60,6 +60,27 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows;
     },
 
+    async listComparisonRange({ startDate, endDate, roomId, streamerId = null }) {
+      const result = await pool.query(
+        `
+          SELECT
+            sheet.*,
+            entry.streamer_id,
+            entry.host_name_snapshot AS schedule_host_name_snapshot
+          FROM qianchuan_data_sheets AS sheet
+          LEFT JOIN schedule_entries AS entry
+            ON entry.id = sheet.schedule_entry_id
+          WHERE sheet.business_date >= $1::date
+            AND sheet.business_date <= $2::date
+            AND sheet.room_id = $3::smallint
+            AND ($4::bigint IS NULL OR entry.streamer_id = $4::bigint)
+          ORDER BY sheet.business_date, sheet.start_minute, sheet.end_minute, sheet.id
+        `,
+        [startDate, endDate, roomId, streamerId]
+      );
+      return result.rows;
+    },
+
     async listContinuationCandidates(businessDate) {
       const result = await pool.query(
         `

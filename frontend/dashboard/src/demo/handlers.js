@@ -35,7 +35,7 @@ import {
   removeQianchuanPlan,
   updateQianchuanPlan,
 } from "./fixtures/qianchuanPlans";
-import { buildComparisonData, buildHostSessions } from "./fixtures/comparison";
+import { buildDemoComparisonChains } from "./fixtures/comparisonChains";
 import {
   getCompetitorProfiles,
   getCompetitorSessions,
@@ -149,6 +149,10 @@ function demoMetricRegistry(domain, sheet) {
 
 function buildDemoReview(domain, sheet) {
   const candidates = DEMO_REVIEW_CANDIDATES.get(candidateKey(domain, sheet.id)) || [];
+  const sheets = domain === "live"
+    ? getLiveDataSheets(sheet.businessDate)
+    : getQianchuanDataSheets(sheet.businessDate);
+  const predecessor = sheets.find((item) => Number(item.id) === Number(sheet.predecessorSheetId));
   const version = Object.keys(sheet.rawMetrics || {}).length
     ? {
         id: Number(sheet.id),
@@ -165,6 +169,18 @@ function buildDemoReview(domain, sheet) {
     currentVersion: version,
     confirmedVersion: sheet.status === "completed" ? version : null,
     predecessorVersion: null,
+    continuationAudits: predecessor
+      ? Object.fromEntries(
+        Object.entries(sheet.rawMetrics || {})
+          .filter(([key]) => predecessor.rawMetrics?.[key] !== undefined)
+          .slice(0, 6)
+          .map(([key, sourceValue]) => [key, {
+            sourceValue,
+            predecessorValue: predecessor.rawMetrics[key],
+            calculatedValue: sheet.finalMetrics?.[key] ?? null,
+          }])
+      )
+      : {},
     metricVersions: version ? [version] : [],
     inputVersions: candidates,
     completionBlockers: [],
@@ -655,16 +671,16 @@ function handleQianchuanPlans(method, pathname, searchParams, body) {
   return null;
 }
 
-function handleComparison(method, pathname, searchParams, body) {
-  if (method === "POST" && pathname === "/api/live-comparison/interpret") {
-    const { template, params } = body || {};
-    return ok(buildComparisonData(template || "daily", params || {}));
+function handleComparison(method, pathname, searchParams) {
+  if (method !== "GET") return null;
+  const source = searchParams.get("source") === "qianchuan" ? "qianchuan" : "live";
+  const roomId = Number(searchParams.get("roomId"));
+  if (pathname === "/api/live-comparison/chains") {
+    return ok(buildDemoComparisonChains({ source, roomId }));
   }
-  if (method === "GET" && /^\/api\/live-comparison\/hosts\/[^/]+\/sessions$/.test(pathname)) {
-    const hostName = decodeURIComponent(pathname.split("/").pop());
-    const startDate = searchParams.get("startDate");
-    const endDate = searchParams.get("endDate");
-    return ok(buildHostSessions(hostName, { startDate, endDate }));
+  const streamerMatch = pathname.match(/^\/api\/live-comparison\/streamers\/(\d+)\/sessions$/);
+  if (streamerMatch) {
+    return ok(buildDemoComparisonChains({ source, roomId, streamerId: Number(streamerMatch[1]) }));
   }
   return null;
 }

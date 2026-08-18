@@ -35,7 +35,7 @@ const routes = [
     element: <StreamersView />,
   },
   {
-    path: "/streamers/:hostName",
+    path: "/streamers/:streamerId",
     element: <StreamerDetailView />,
   },
   {
@@ -61,10 +61,6 @@ const routes = [
   {
     path: "/qianchuan-materials/material",
     element: <QianchuanMaterialDetailView />,
-  },
-  {
-    path: "/live-comparison/session/:sheetId",
-    element: <ComparisonView />,
   },
   {
     path: "/live-comparison",

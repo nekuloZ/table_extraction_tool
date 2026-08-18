@@ -1,0 +1,174 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const {
+  aggregateSourceMetrics,
+  readFinalSourceMetrics,
+} = require("../src/domain/comparison/source-metric-contracts");
+const { buildLiveChainTree } = require("../src/services/comparison/live-chain-model");
+
+function sheet(overrides = {}) {
+  return {
+    id: 1,
+    business_date: "2026-08-17",
+    room_id: 2,
+    room_name: "水泵直播间",
+    account_name: "小号",
+    host_name: "刘洋",
+    streamer_id: 11,
+    start_minute: 600,
+    end_minute: 720,
+    status: "completed",
+    final_metrics: {},
+    ...overrides,
+  };
+}
+
+function metrics(values) {
+  return Object.fromEntries(
+    Object.entries(values).map(([key, value]) => [key, { value }])
+  );
+}
+
+test("直播来源只消费直播 contract，不读取历史同单中的千川字段", () => {
+  const values = readFinalSourceMetrics(
+    "live",
+    sheet({
+      final_metrics: metrics({
+        liveRevenue: 2000,
+        dealPeople: 10,
+        qianchuanSpend: 999,
+      }),
+    })
+  );
+
+  assert.equal(values.liveRevenue.value, 2000);
+  assert.equal(values.qianchuanSpend, undefined);
+});
+
+test("千川来源只消费千川 contract，并自动计算千次曝光成本", () => {
+  const result = aggregateSourceMetrics("qianchuan", [
+    sheet({
+      final_metrics: metrics({
+        qianchuanSpend: 300,
+        qianchuanGmv: 1200,
+        qianchuanExposureCount: 6000,
+        qianchuanViewers: 400,
+        liveRevenue: 9999,
+      }),
+    }),
+  ]);
+
+  assert.equal(result.metrics.liveRevenue, undefined);
+  assert.equal(result.metrics.qianchuanPaymentRoi.value, 4);
+  assert.equal(result.metrics.qianchuanCostPerThousandExposure.value, 50);
+});
+
+test("仅实际 predecessorSheetId 连续接播合并为一条直播链；下播后重开拆成另一条链", () => {
+  const tree = buildLiveChainTree({
+    source: "live",
+    sheets: [
+      sheet({ id: 1, host_name: "刘洋", streamer_id: 11, start_minute: 600, end_minute: 720 }),
+      sheet({ id: 2, predecessor_sheet_id: 1, host_name: "张三", streamer_id: 12, start_minute: 720, end_minute: 840 }),
+      sheet({ id: 3, host_name: "刘洋", streamer_id: 11, start_minute: 960, end_minute: 1080 }),
+      sheet({ id: 4, predecessor_sheet_id: 3, host_name: "刘洋", streamer_id: 11, start_minute: 1080, end_minute: 1200 }),
+    ],
+  });
+
+  const chains = tree.accounts[0].dates[0].chains;
+  assert.equal(chains.length, 2);
+  assert.equal(chains[0].hostSessions.length, 2);
+  assert.equal(chains[1].hostSessions.length, 1);
+  assert.deepEqual(
+    chains[1].hostSessions[0].sheets.map((item) => item.sourceSheetId),
+    [3, 4]
+  );
+});
+
+test("时间相接但没有 predecessorSheetId 必须拆成两条 confirmed 直播链", () => {
+  const tree = buildLiveChainTree({
+    source: "live",
+    sheets: [
+      sheet({ id: 11, start_minute: 600, end_minute: 720 }),
+      sheet({ id: 12, start_minute: 720, end_minute: 840 }),
+    ],
+  });
+
+  const chains = tree.accounts[0].dates[0].chains;
+  assert.deepEqual(chains.map((chain) => chain.chainId), [
+    "live-chain:11",
+    "live-chain:12",
+  ]);
+  assert.deepEqual(chains.map((chain) => chain.topologyStatus), [
+    "confirmed",
+    "confirmed",
+  ]);
+});
+
+test("有时间空档但 predecessorSheetId 有效仍必须归入同一 confirmed 直播链", () => {
+  const tree = buildLiveChainTree({
+    source: "live",
+    sheets: [
+      sheet({ id: 21, start_minute: 600, end_minute: 720 }),
+      sheet({ id: 22, predecessor_sheet_id: 21, start_minute: 780, end_minute: 900 }),
+    ],
+  });
+
+  const [chain] = tree.accounts[0].dates[0].chains;
+  assert.equal(chain.chainId, "live-chain:21");
+  assert.equal(chain.topologyStatus, "confirmed");
+  assert.deepEqual(
+    chain.hostSessions[0].sheets.map((item) => item.sourceSheetId),
+    [21, 22]
+  );
+});
+
+test("缺失或不可信 predecessorSheetId 必须保留为 topology_unconfirmed，不按时间兜底", () => {
+  const tree = buildLiveChainTree({
+    source: "live",
+    sheets: [
+      sheet({ id: 31, start_minute: 600, end_minute: 720 }),
+      sheet({ id: 32, predecessor_sheet_id: 999, start_minute: 720, end_minute: 840 }),
+    ],
+  });
+
+  const chains = tree.accounts[0].dates[0].chains;
+  assert.equal(chains[0].topologyStatus, "confirmed");
+  assert.equal(chains[1].topologyStatus, "topology_unconfirmed");
+  assert.deepEqual(chains[1].hostSessions[0].sheets.map((item) => item.sourceSheetId), [32]);
+});
+
+test("跨午夜链保留开始业务日期且时段不被截断", () => {
+  const tree = buildLiveChainTree({
+    source: "live",
+    sheets: [
+      sheet({
+        id: 41,
+        business_date: "2026-08-17",
+        start_minute: 1320,
+        end_minute: 1560,
+      }),
+    ],
+  });
+
+  const date = tree.accounts[0].dates[0];
+  assert.equal(date.businessDate, "2026-08-17");
+  assert.equal(date.chains[0].startMinute, 1320);
+  assert.equal(date.chains[0].endMinute, 1560);
+  assert.equal(date.chains[0].topologyStatus, "confirmed");
+});
+
+test("身份未确认场次保留证据，不与同名主播自动合并", () => {
+  const tree = buildLiveChainTree({
+    source: "live",
+    sheets: [
+      sheet({ id: 1, streamer_id: null, host_name: "小李", start_minute: 600, end_minute: 720 }),
+      sheet({ id: 2, predecessor_sheet_id: 1, streamer_id: null, host_name: "小李", start_minute: 720, end_minute: 840 }),
+    ],
+  });
+
+  const chain = tree.accounts[0].dates[0].chains[0];
+  assert.equal(chain.coverage.identity_unresolved, 2);
+  assert.equal(chain.hostSessions.length, 2);
+  assert.equal(chain.hostSessions[0].identityStatus, "identity_unresolved");
+});

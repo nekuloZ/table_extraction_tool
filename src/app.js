@@ -144,9 +144,6 @@ function createApp({
   app.get(/^\/streamers\/.+$/, (req, res) => {
     res.sendFile(dashboardIndex, { dotfiles: "allow" });
   });
-  app.get(/^\/live-comparison\/session\/.+$/, (req, res) => {
-    res.sendFile(dashboardIndex, { dotfiles: "allow" });
-  });
   app.use(express.static(dashboardPath));
 
   app.use((error, req, res, next) => {

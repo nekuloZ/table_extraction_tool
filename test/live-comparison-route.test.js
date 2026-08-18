@@ -5,65 +5,67 @@ const request = require("supertest");
 const { createApp } = require("../src/app");
 const { createLiveComparisonRouter } = require("../src/routes/live-comparison");
 
-test("数据对比 API 支持按主播查询全部直播场次", async () => {
-  const calls = [];
-  const router = createLiveComparisonRouter({
-    liveDataSheetService: {
-      async listByHostName(hostName) {
-        calls.push(hostName);
-        return {
-          hostName,
-          sheets: [{ id: 8, hostName, businessDate: "2026-06-24" }],
-        };
-      },
-    },
-  });
-  const app = createApp({
+function appWithChains(chainsService) {
+  return createApp({
     config: { trustProxy: false },
-    liveComparisonRouter: router,
+    liveComparisonRouter: createLiveComparisonRouter({ chainsService }),
+  });
+}
+
+test("数据对比 chains API 接收来源、日期与稳定 roomId", async () => {
+  const calls = [];
+  const app = appWithChains({
+    async getChains(params) {
+      calls.push(params);
+      return { source: params.source, accounts: [] };
+    },
   });
 
   const response = await request(app).get(
-    "/api/live-comparison/hosts/%E5%88%98%E6%B4%8B/sessions"
+    "/api/live-comparison/chains?source=live&startDate=2026-08-01&endDate=2026-08-03&roomId=2"
   );
 
   assert.equal(response.status, 200);
-  assert.deepEqual(calls, ["刘洋"]);
-  assert.equal(response.body.data.hostName, "刘洋");
-  assert.equal(response.body.data.sheets[0].id, 8);
+  assert.deepEqual(calls, [{
+    source: "live",
+    startDate: "2026-08-01",
+    endDate: "2026-08-03",
+    roomId: "2",
+  }]);
 });
 
-test("数据对比 API 支持按主播和日期范围查询直播场次", async () => {
+test("主播详情 API 只按 streamerId 查询，不接收主播姓名", async () => {
   const calls = [];
-  const router = createLiveComparisonRouter({
-    liveDataSheetService: {
-      async listByHostName(hostName, range) {
-        calls.push({ hostName, range });
-        return {
-          hostName,
-          ...range,
-          sheets: [{ id: 9, hostName, businessDate: range.startDate }],
-        };
-      },
+  const app = appWithChains({
+    async getStreamerSessions(streamerId, params) {
+      calls.push({ streamerId, params });
+      return { streamerId: Number(streamerId), accounts: [] };
     },
-  });
-  const app = createApp({
-    config: { trustProxy: false },
-    liveComparisonRouter: router,
   });
 
   const response = await request(app).get(
-    "/api/live-comparison/hosts/%E5%88%98%E6%B4%8B/sessions?startDate=2026-06-24&endDate=2026-06-30"
+    "/api/live-comparison/streamers/42/sessions?source=qianchuan&startDate=2026-08-01&endDate=2026-08-03&roomId=2"
   );
 
   assert.equal(response.status, 200);
-  assert.deepEqual(calls, [
-    {
-      hostName: "刘洋",
-      range: { startDate: "2026-06-24", endDate: "2026-06-30" },
+  assert.deepEqual(calls, [{
+    streamerId: "42",
+    params: {
+      source: "qianchuan",
+      startDate: "2026-08-01",
+      endDate: "2026-08-03",
+      roomId: "2",
     },
-  ]);
-  assert.equal(response.body.data.startDate, "2026-06-24");
-  assert.equal(response.body.data.endDate, "2026-06-30");
-  assert.equal(response.body.data.sheets[0].id, 9);
+  }]);
+});
+
+test("旧分享、解释和按姓名查询端点已删除", async () => {
+  const app = appWithChains({
+    async getChains() { return { accounts: [] }; },
+    async getStreamerSessions() { return { accounts: [] }; },
+  });
+
+  await request(app).post("/api/live-comparison/share").send({}).expect(404);
+  await request(app).post("/api/live-comparison/interpret").send({}).expect(404);
+  await request(app).get("/api/live-comparison/hosts/%E5%88%98%E6%B4%8B/sessions").expect(404);
 });
