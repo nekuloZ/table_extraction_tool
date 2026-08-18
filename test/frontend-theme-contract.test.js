@@ -196,7 +196,7 @@ const sidebarStateSource = readSource("src", "components", "sidebarState.js");
 const dailyAttentionHook = readSource("src", "hooks", "useDailyDataAttention.js");
 const tailwind = readSource("tailwind.config.js");
 const accountSummary = readSource("src", "comparison", "components", "AccountSummary.jsx");
-const hostDetailView = readSource("src", "comparison", "views", "HostDetailView.jsx");
+const comparisonWorkspace = readSource("src", "comparison", "components", "LiveComparisonWorkspace.jsx");
 
 const lightTokens = {
   background: "251 250 246",
@@ -287,12 +287,9 @@ test("主题静态合同包含初始化、本地字体回退、RGB token 与 Tai
   assert.match(accountSummary, /font-display/);
   assert.doesNotMatch(accountSummary, /font-serif/);
   assert.doesNotMatch(accountSummary, /metric\.tone === "danger"\s*\?\s*"text-red-700"/);
-  assert.doesNotMatch(hostDetailView, /row\.isAnomaly\s*\?\s*"bg-red-50 text-red-700"/);
-  assert.doesNotMatch(hostDetailView, /abnormalRows\.length\s*\?\s*"bg-red-50 text-red-700"/);
-  assert.doesNotMatch(hostDetailView, /className="rounded-md bg-red-50 px-2 py-1 text-red-700"/);
-  const hostPrimaryAmount = hostDetailView.match(/<div className="mt-2[^\"]*font-[^\"]*text-2xl[^\"]*">/)?.[0] || "";
-  assert.match(hostPrimaryAmount, /font-display/);
-  assert.doesNotMatch(hostPrimaryAmount, /font-serif/);
+  assert.doesNotMatch(comparisonWorkspace, /bg-red-50|text-red-700|isAnomaly/);
+  assert.match(comparisonWorkspace, /comparison-workspace/);
+  assert.match(comparisonWorkspace, /comparison-matrix/);
 
   for (const token of ["background", "danger"]) {
     assert.match(tailwind, new RegExp(`var\\(--ed-${token}\\)`));
@@ -958,8 +955,8 @@ test("九个核心工作面共享语义主题且保留汇总与宽表职责", ()
     ["src", "views", "LiveDataView.jsx"],
     ["src", "views", "QianchuanDataView.jsx"],
     ["src", "views", "QianchuanMaterialsView.jsx"],
-    ["src", "comparison", "views", "CombinedComparisonView.jsx"],
-    ["src", "comparison", "views", "SessionDetailView.jsx"],
+    ["src", "comparison", "App.jsx"],
+    ["src", "views", "StreamerDetailView.jsx"],
     ["src", "views", "CompetitorsView.jsx"],
     ["src", "views", "BrowserSessionsView.jsx"],
   ].map((segments) => readSource(...segments));
@@ -970,12 +967,16 @@ test("九个核心工作面共享语义主题且保留汇总与宽表职责", ()
     assert.doesNotMatch(source, forbidden);
   }
 
-  const summaryViews = [routeSources[5], routeSources[6], routeSources[8]];
+  const summaryViews = [routeSources[8]];
   for (const source of summaryViews) {
     assert.match(source, /SummaryBoard/);
     assert.match(source, /AccountSummary/);
     assert.doesNotMatch(source, /KpiCards/);
   }
+
+  assert.match(routeSources[5], /LiveComparisonWorkspace/);
+  assert.doesNotMatch(routeSources[5], /DataTable|SummaryBoard|AccountSummary/);
+  assert.match(routeSources[6], /ComparisonApp/);
 
   const competitorView = routeSources[7];
   const materialTables = readSource(
