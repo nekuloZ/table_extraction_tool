@@ -1,5 +1,6 @@
 const crypto = require("node:crypto");
 const { sheetError } = require("./sheet-errors");
+const { stableStringify } = require("./sheet-input-token");
 
 function text(value) {
   return String(value || "").trim();
@@ -7,6 +8,14 @@ function text(value) {
 
 function inputEvidence(input) {
   return Array.isArray(input?.evidence) ? input.evidence : [];
+}
+
+function rawPayloadBuffer(input) {
+  const rawPayload = input?.raw_payload ?? input?.rawPayload;
+  if (!rawPayload || typeof rawPayload !== "object" || Array.isArray(rawPayload)) {
+    return null;
+  }
+  return Buffer.from(stableStringify(rawPayload), "utf8");
 }
 
 function unavailable(reason, evidenceIndex) {
@@ -32,6 +41,7 @@ async function assertInputEvidenceAvailable(
   for (const [index, item] of evidence.entries()) {
     const objectKey = text(item?.objectKey || item?.object_key);
     const snapshotId = Number(item?.snapshotId || item?.snapshot_id);
+    const inlinePayload = item?.inlinePayload === true;
     const expectedHash = text(item?.contentSha256 || item?.content_sha256).toLowerCase();
     let buffer;
     try {
@@ -40,10 +50,13 @@ async function assertInputEvidenceAvailable(
       } else if (Number.isInteger(snapshotId) && snapshotId > 0 && typeof downloadSnapshot === "function") {
         const image = await downloadSnapshot(snapshotId);
         buffer = image?.buffer || image;
+      } else if (inlinePayload) {
+        buffer = rawPayloadBuffer(input);
       } else {
-        return unavailable("missing_reader", index);
+        unavailable("missing_reader", index);
       }
-    } catch {
+    } catch (error) {
+      if (error?.code === "EVIDENCE_UNAVAILABLE") throw error;
       return unavailable("object_unreadable", index);
     }
     if (!Buffer.isBuffer(buffer)) return unavailable("invalid_content", index);

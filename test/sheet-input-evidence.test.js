@@ -5,6 +5,7 @@ const test = require("node:test");
 const {
   assertInputEvidenceAvailable,
 } = require("../src/services/sheet-input-evidence");
+const { stableStringify } = require("../src/services/sheet-input-token");
 
 const buffer = Buffer.from("evidence-content");
 const contentSha256 = crypto.createHash("sha256").update(buffer).digest("hex");
@@ -47,5 +48,32 @@ test("证据读取失败会阻断采用，但无截图人工核算不伪造证�
   assert.deepEqual(
     await assertInputEvidenceAvailable({ source_type: "manual_calculated", evidence: [] }),
     { checked: 0 }
+  );
+});
+
+test("插件内联证据使用已持久化原始载荷重新计算摘要", async () => {
+  const rawPayload = {
+    capturedAt: "2026-08-18T03:50:39.077Z",
+    metrics: { liveRevenue: 3000, qianchuanSpend: 394.71 },
+  };
+  const inlineHash = crypto
+    .createHash("sha256")
+    .update(stableStringify(rawPayload))
+    .digest("hex");
+  const input = {
+    source_type: "plugin_auto",
+    raw_payload: rawPayload,
+    evidence: [{ inlinePayload: true, contentSha256: inlineHash }],
+  };
+
+  assert.deepEqual(await assertInputEvidenceAvailable(input), { checked: 1 });
+
+  await assert.rejects(
+    () =>
+      assertInputEvidenceAvailable({
+        ...input,
+        evidence: [{ inlinePayload: true, contentSha256 }],
+      }),
+    { code: "EVIDENCE_UNAVAILABLE" }
   );
 });
