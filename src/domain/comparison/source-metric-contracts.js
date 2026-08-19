@@ -2,6 +2,9 @@ const { LIVE_METRIC_REGISTRY } = require("../live-metric-registry");
 const {
   QIANCHUAN_METRIC_DEFINITION_MAP,
 } = require("../qianchuan-metric-definitions");
+const {
+  deriveQianchuanHourlyValues,
+} = require("../qianchuan-hourly-metrics");
 const { numericValue } = require("../live-data-sheet-metrics");
 
 const COMPARISON_SOURCES = Object.freeze(["live", "qianchuan"]);
@@ -234,20 +237,10 @@ function deriveQianchuanMetrics(base, durationMinutes = 0) {
   set("qianchuanTotalOrderCost", ratio(spend, totalOrders));
   set("qianchuanNetOrderCost", ratio(spend, netOrders));
 
-  const hours = Number(durationMinutes) / 60;
-  if (Number.isFinite(hours) && hours > 0) {
-    for (const [key, baseKey] of Object.entries({
-      qianchuanHourlyGmv: "qianchuanGmv",
-      qianchuanHourlyNetRevenue: "qianchuanNetRevenue",
-      qianchuanHourlySpend: "qianchuanSpend",
-      qianchuanHourlyExposure: "qianchuanExposureCount",
-      qianchuanHourlyViewers: "qianchuanViewers",
-      qianchuanHourlyOrders: "qianchuanTotalDealOrders",
-      qianchuanHourlyNetOrders: "qianchuanNetDealOrders",
-    })) {
-      const baseValue = value(baseKey);
-      if (Number.isFinite(baseValue)) set(key, rounded(baseValue / hours));
-    }
+  for (const [key, value] of Object.entries(
+    deriveQianchuanHourlyValues(base, durationMinutes)
+  )) {
+    set(key, value);
   }
   return derived;
 }

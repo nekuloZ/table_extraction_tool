@@ -173,12 +173,19 @@ async function persistSystemRecalculationVersion({
       "system-recalculation-v1"
   );
   const inputVersionId = sourceInputVersionId(current);
+  const calculatedMetrics = jsonObject(readField(sheet, "calculated_metrics"));
+  const normalizedMetrics = jsonObject(readField(sheet, "normalized_metrics"));
   const versionData = {
     ...buildVersionPayload(sheet, null),
     // The mutable sheet does not retain the adopted input patch. Preserve it
     // from the preceding version to keep confirmation evidence traceable.
     baseMetrics,
     rawMetrics: baseMetrics,
+    // 千川数据单将系统计算结果存于 normalized_metrics；不可变版本始终把它
+    // 写入 calculatedMetrics，保证 review 和版本表列读取同一结果。
+    calculatedMetrics: Object.keys(calculatedMetrics).length
+      ? calculatedMetrics
+      : normalizedMetrics,
     calculationVersion,
     causedByMetricVersionId: Number(current.id),
     ...(recalculationReason ? { recalculationReason } : {}),

@@ -5,6 +5,9 @@ const {
 const {
   applyContinuationDelta,
 } = require("./continuation-metrics");
+const {
+  deriveQianchuanHourlyValues,
+} = require("./qianchuan-hourly-metrics");
 
 const {
   metricDefinitionMap: QIANCHUAN_METRIC_DEFINITION_MAP,
@@ -134,7 +137,7 @@ function valueOf(metrics, key) {
   return Number.isFinite(v) ? v : null;
 }
 
-function deriveMetrics(metrics) {
+function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
   const derived = {};
   const set = (key, result) => {
     if (result) derived[key] = result;
@@ -212,6 +215,11 @@ function deriveMetrics(metrics) {
     "qianchuanNetOrderSettlementRate",
     ratioMetric("qianchuanNetOrderSettlementRate", netOrders, orders, 100)
   );
+  for (const [key, value] of Object.entries(
+    deriveQianchuanHourlyValues(metrics, durationMinutes)
+  )) {
+    set(key, metric(key, value));
+  }
 
   return derived;
 }
@@ -219,7 +227,7 @@ function deriveMetrics(metrics) {
 function calculateMetrics(
   rawMetrics,
   predecessorMetrics,
-  { isContinuation = false, forceContinuation = false } = {}
+  { isContinuation = false, forceContinuation = false, durationMinutes = 0 } = {}
 ) {
   if (isContinuation && !predecessorMetrics) {
     return {
@@ -237,7 +245,7 @@ function calculateMetrics(
     { isContinuation, forceContinuation, round: rounded }
   );
 
-  const derived = deriveMetrics(normalized);
+  const derived = deriveMetrics(normalized, { durationMinutes });
 
   return {
     metrics: {
@@ -249,7 +257,7 @@ function calculateMetrics(
   };
 }
 
-function buildFinalMetrics(calculatedMetrics) {
+function buildFinalMetrics(calculatedMetrics, { durationMinutes = 0 } = {}) {
   // 最终指标只从扣减后的基础字段派生，人工修正必须在 raw_metrics 阶段完成。
   const base = Object.fromEntries(
     Object.entries(calculatedMetrics || {}).map(([key, item]) => [
@@ -259,7 +267,7 @@ function buildFinalMetrics(calculatedMetrics) {
   );
   return {
     ...base,
-    ...deriveMetrics(base),
+    ...deriveMetrics(base, { durationMinutes }),
   };
 }
 

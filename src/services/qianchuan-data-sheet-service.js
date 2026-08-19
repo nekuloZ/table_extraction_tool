@@ -17,6 +17,7 @@ const {
   applySheetRecognitionUpdate,
   calculateSheetResult,
   dateText,
+  durationMinutes,
   hasMetricValues,
   isScheduleContextOverridden,
   normalizeDate,
@@ -49,9 +50,14 @@ const { buildSheetReviewPresentation } = require("./sheet-review-presentation");
 const { metricVersionBaseMetrics } = require("./sheet-metric-version-values");
 const { sheetRevisionConflict } = require("./sheet-errors");
 const { QIANCHUAN_METRIC_REGISTRY } = require("../domain/qianchuan-metric-registry");
+const {
+  QIANCHUAN_HOURLY_METRIC_SOURCES,
+} = require("../domain/qianchuan-hourly-metrics");
 const { createStorageEvidenceVerifier } = require("./sheet-input-evidence");
 const { historyClassification, partitionSheetsByHistory } = require("./sheet-history-classifier");
 const { buildDayIntegrity } = require("./sheet-day-integrity");
+
+const HOURLY_METRICS_REPAIR_CALCULATION_VERSION = "qianchuan-hourly-metrics-v1";
 
 function serializeSheet(row) {
   const liveDataSheetId = readField(row, "live_data_sheet_id");
@@ -87,6 +93,57 @@ function splitRawMetricOverrides(overrides = {}) {
     else unsupportedKeys.push(key);
   }
   return { rawOverrides, unsupportedKeys };
+}
+
+function qianchuanCalculationOptions({
+  sheet,
+  isContinuation = false,
+  forceContinuation = false,
+} = {}) {
+  return {
+    isContinuation,
+    forceContinuation,
+    durationMinutes: durationMinutes(sheet),
+  };
+}
+
+function qianchuanFinalMetrics(sheet, metrics) {
+  return buildFinalMetrics(metrics, {
+    durationMinutes: durationMinutes(sheet),
+  });
+}
+
+function metricValueForDiff(metric) {
+  const value = metric && typeof metric === "object" ? metric.value : metric;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function changedMetricKeys(before = {}, after = {}) {
+  const keys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
+  return [...keys].filter((key) => {
+    const previous = metricValueForDiff(before[key]);
+    const next = metricValueForDiff(after[key]);
+    if (previous === null || next === null) return previous !== next;
+    return Math.abs(previous - next) > 0.000001;
+  });
+}
+
+function versionMetricMap(version, field) {
+  const direct = readField(version, field);
+  if (
+    direct &&
+    typeof direct === "object" &&
+    !Array.isArray(direct) &&
+    Object.keys(direct).length
+  ) {
+    return direct;
+  }
+  const versionData = readField(version, "version_data") || {};
+  const camel = field.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+  if (Object.keys(versionData[camel] || {}).length) return versionData[camel];
+  // 千川旧版快照将计算结果命名为 normalizedMetrics；版本表列已统一为 calculated_metrics。
+  return field === "calculated_metrics" ? versionData.normalizedMetrics || {} : {};
 }
 
 function createQianchuanDataSheetService({
@@ -255,12 +312,13 @@ function createQianchuanDataSheetService({
             return calculateMetrics(
               baseMetrics,
               appliesContinuation ? predecessorBaseMetrics : null,
-              {
+              qianchuanCalculationOptions({
+                sheet,
                 isContinuation: appliesContinuation,
                 forceContinuation:
                   String(readField(sheet, "continuation_mode") || "auto") ===
                   "manual_yes",
-              }
+              })
             );
           },
         })
@@ -422,11 +480,9 @@ function createQianchuanDataSheetService({
       sourceMetricsField: "raw_metrics",
       predecessorMetricsField: "raw_metrics",
       saveMetricsField: "normalized_metrics",
-      buildOptions: ({ isContinuation, forceContinuation }) => ({
-        isContinuation,
-        forceContinuation,
-      }),
-      buildFinalMetricsForCompleted: ({ metrics }) => buildFinalMetrics(metrics),
+      buildOptions: qianchuanCalculationOptions,
+      buildFinalMetricsForCompleted: ({ sheet, metrics }) =>
+        qianchuanFinalMetrics(sheet, metrics),
       visited,
     });
   }
@@ -443,12 +499,10 @@ function createQianchuanDataSheetService({
       sourceMetricsField: "raw_metrics",
       predecessorMetricsField: "raw_metrics",
       saveMetricsField: "normalized_metrics",
-      buildOptions: ({ isContinuation, forceContinuation }) => ({
-        isContinuation,
-        forceContinuation,
-      }),
+      buildOptions: qianchuanCalculationOptions,
       preserveCompletion,
-      buildFinalMetricsForCompleted: ({ metrics }) => buildFinalMetrics(metrics),
+      buildFinalMetricsForCompleted: ({ sheet, metrics }) =>
+        qianchuanFinalMetrics(sheet, metrics),
     });
   }
 
@@ -459,10 +513,7 @@ function createQianchuanDataSheetService({
       sourceMetrics: rawMetrics,
       predecessorMetricsField: "raw_metrics",
       calculateMetrics,
-      buildOptions: ({ isContinuation, forceContinuation }) => ({
-        isContinuation,
-        forceContinuation,
-      }),
+      buildOptions: qianchuanCalculationOptions,
       buildSaveInput: (calculation) => ({
         current_snapshot_id: snapshotId,
         raw_metrics: rawMetrics,
@@ -533,7 +584,11 @@ function createQianchuanDataSheetService({
       ? calculateMetrics(
           refreshedRawMetrics,
           isContinuation ? metricMap(predecessor, "raw_metrics") : null,
-          { isContinuation, forceContinuation }
+          qianchuanCalculationOptions({
+            sheet: row,
+            isContinuation,
+            forceContinuation,
+          })
         )
       : {
           metrics: {},
@@ -546,7 +601,7 @@ function createQianchuanDataSheetService({
       raw_metrics: refreshedRawMetrics,
       normalized_metrics: calculation.metrics,
       final_metrics: keepCompleted
-        ? buildFinalMetrics(calculation.metrics)
+        ? qianchuanFinalMetrics(row, calculation.metrics)
         : {},
       manual_overrides: {},
       calculation_warnings: calculation.warnings,
@@ -600,10 +655,7 @@ function createQianchuanDataSheetService({
       sourceMetrics: rawMetrics,
       predecessorMetricsField: "raw_metrics",
       calculateMetrics,
-      buildOptions: ({ isContinuation, forceContinuation }) => ({
-        isContinuation,
-        forceContinuation,
-      }),
+      buildOptions: qianchuanCalculationOptions,
     });
     if (calculation.waitingPredecessor) {
       throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存", {
@@ -621,7 +673,7 @@ function createQianchuanDataSheetService({
       confirmed = await activeRepository.confirmWithRawMetrics(sheet.id, {
         raw_metrics: rawMetrics,
         normalized_metrics: calculation.metrics,
-        final_metrics: buildFinalMetrics(calculation.metrics),
+        final_metrics: qianchuanFinalMetrics(sheet, calculation.metrics),
         manual_overrides: {},
         calculation_warnings: calculation.warnings,
         expected_revision: input.expectedRevision,
@@ -638,7 +690,7 @@ function createQianchuanDataSheetService({
       });
       confirmed = await activeRepository.confirmSheet(sheet.id, {
         manual_overrides: {},
-        final_metrics: buildFinalMetrics(calculation.metrics),
+        final_metrics: qianchuanFinalMetrics(sheet, calculation.metrics),
         notes: String(input.notes || readField(sheet, "notes") || ""),
         upstream_changed: false,
         expected_revision: input.expectedRevision,
@@ -666,10 +718,7 @@ function createQianchuanDataSheetService({
       sourceMetrics: rawMetrics,
       predecessorMetricsField: "raw_metrics",
       calculateMetrics,
-      buildOptions: ({ isContinuation, forceContinuation }) => ({
-        isContinuation,
-        forceContinuation,
-      }),
+      buildOptions: qianchuanCalculationOptions,
     });
     const keepCompleted = String(readField(sheet, "status")) === "completed";
     const updated = await repository.saveRecognition(sheet.id, {
@@ -678,7 +727,7 @@ function createQianchuanDataSheetService({
       normalized_metrics: calculation.metrics,
       final_metrics:
         keepCompleted && !calculation.waitingPredecessor
-          ? buildFinalMetrics(calculation.metrics)
+          ? qianchuanFinalMetrics(sheet, calculation.metrics)
           : {},
       manual_overrides: {},
       calculation_warnings: calculation.warnings,
@@ -687,6 +736,191 @@ function createQianchuanDataSheetService({
     });
     await recalculateDependents(updated);
     return updated;
+  }
+
+  function normalizeHourlyMetricRepairRange(input = {}) {
+    const startDate = String(input.startDate || "").trim();
+    const endDate = String(input.endDate || startDate).trim();
+    if (!startDate || !endDate) {
+      throw sheetError("千川小时指标重算必须指定开始和结束日期", {
+        status: 400,
+        code: "SHEET_RECALCULATION_RANGE_REQUIRED",
+      });
+    }
+    const normalizedStart = normalizeDate(startDate);
+    const normalizedEnd = normalizeDate(endDate);
+    if (normalizedStart > normalizedEnd) {
+      throw sheetError("千川小时指标重算的开始日期不能晚于结束日期", {
+        status: 400,
+        code: "SHEET_RECALCULATION_RANGE_INVALID",
+      });
+    }
+    return { startDate: normalizedStart, endDate: normalizedEnd };
+  }
+
+  async function previewHistoricalHourlyMetricRepair(
+    sheet,
+    activeRepository = repository,
+    client = null
+  ) {
+    const status = String(readField(sheet, "status") || "");
+    if (!["needs_review", "completed"].includes(status)) {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "status_not_repairable" };
+    }
+    if (!versionRepository?.findCurrentVersion) {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "versioning_unavailable" };
+    }
+    const currentVersion = await versionRepository.findCurrentVersion({
+      client,
+      sheetType: "qianchuan",
+      sheetId: sheet.id,
+    });
+    if (!currentVersion) {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "current_version_missing" };
+    }
+    const baseMetrics = metricVersionBaseMetrics(currentVersion);
+    if (!Object.keys(baseMetrics).length) {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "current_version_metrics_missing" };
+    }
+
+    const predecessorSheetId = Number(readField(sheet, "predecessor_sheet_id"));
+    const predecessor =
+      Number.isInteger(predecessorSheetId) && predecessorSheetId > 0
+        ? await activeRepository.getSheet(predecessorSheetId)
+        : null;
+    const isContinuation = Boolean(predecessor) && predecessor.status !== "not_started";
+    if (isContinuation && predecessor.status !== "completed") {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "predecessor_pending" };
+    }
+    const predecessorVersion = isContinuation
+      ? await versionRepository.findCurrentVersion({
+          client,
+          sheetType: "qianchuan",
+          sheetId: predecessorSheetId,
+        })
+      : null;
+    const predecessorBaseMetrics = metricVersionBaseMetrics(predecessorVersion);
+    if (isContinuation && !Object.keys(predecessorBaseMetrics).length) {
+      return { sheetId: Number(sheet.id), status: "skipped", reason: "predecessor_version_metrics_missing" };
+    }
+
+    const calculation = calculateMetrics(
+      baseMetrics,
+      isContinuation ? predecessorBaseMetrics : null,
+      qianchuanCalculationOptions({
+        sheet,
+        isContinuation,
+        forceContinuation: String(readField(sheet, "continuation_mode") || "auto") === "manual_yes",
+      })
+    );
+    const finalMetrics = status === "completed"
+      ? qianchuanFinalMetrics(sheet, calculation.metrics)
+      : {};
+    const changedCalculatedKeys = changedMetricKeys(
+      versionMetricMap(currentVersion, "calculated_metrics"),
+      calculation.metrics
+    );
+    const changedFinalKeys = status === "completed"
+      ? changedMetricKeys(versionMetricMap(currentVersion, "final_metrics"), finalMetrics)
+      : [];
+    const changedMetricKeysForHourlyRepair = [...new Set([
+      ...changedCalculatedKeys,
+      ...changedFinalKeys,
+    ])].filter((key) => Object.hasOwn(QIANCHUAN_HOURLY_METRIC_SOURCES, key));
+    return {
+      sheetId: Number(sheet.id),
+      predecessorSheetId: isContinuation ? predecessorSheetId : null,
+      status: changedMetricKeysForHourlyRepair.length ? "candidate" : "unchanged",
+      changedMetricKeys: changedMetricKeysForHourlyRepair,
+      calculation,
+      finalMetrics,
+    };
+  }
+
+  async function inspectHistoricalHourlyMetricRepairs(input = {}) {
+    const range = normalizeHourlyMetricRepairRange(input);
+    if (!repository.listByDateRange) {
+      throw sheetError("当前数据单仓库不支持按日期检查千川小时指标", {
+        status: 503,
+        code: "SHEET_RECALCULATION_UNAVAILABLE",
+      });
+    }
+    const rows = await repository.listByDateRange(range.startDate, range.endDate);
+    const items = [];
+    for (const sheet of rows) {
+      items.push(await previewHistoricalHourlyMetricRepair(sheet));
+    }
+    return {
+      ...range,
+      inspected: rows.length,
+      candidates: items.filter((item) => item.status === "candidate"),
+      unchanged: items.filter((item) => item.status === "unchanged"),
+      skipped: items.filter((item) => item.status === "skipped"),
+    };
+  }
+
+  async function repairHistoricalHourlyMetrics(input = {}) {
+    const inspection = await inspectHistoricalHourlyMetricRepairs(input);
+    const repaired = [];
+    const skipped = [...inspection.skipped];
+    for (const candidate of inspection.candidates) {
+      const current = await getRequiredSheet(candidate.sheetId);
+      const expectedRevision = Number(readField(current, "revision"));
+      try {
+        const result = await runLifecycle(
+          candidate.sheetId,
+          { expectedRevision },
+          async ({ client, repository: transactionRepository, sheet }) => {
+            const lockedPreview = await previewHistoricalHourlyMetricRepair(
+              sheet,
+              transactionRepository,
+              client
+            );
+            if (lockedPreview.status !== "candidate") return lockedPreview;
+            const recalculated = await transactionRepository.saveRecalculation(sheet.id, {
+              normalized_metrics: lockedPreview.calculation.metrics,
+              final_metrics: lockedPreview.finalMetrics,
+              calculation_warnings: lockedPreview.calculation.warnings,
+              upstream_changed: false,
+              status: String(readField(sheet, "status")),
+            });
+            await persistSystemRecalculationVersion({
+              versionRepository,
+              sheetType: "qianchuan",
+              sheet: recalculated,
+              client,
+              calculationVersion: HOURLY_METRICS_REPAIR_CALCULATION_VERSION,
+              recalculationReason: "derive_hourly_metrics",
+            });
+            return {
+              ...lockedPreview,
+              status: "repaired",
+            };
+          },
+          {
+            additionalSheetIds: candidate.predecessorSheetId
+              ? [candidate.predecessorSheetId]
+              : [],
+          }
+        );
+        if (result.status === "repaired") repaired.push(result);
+        else skipped.push(result);
+      } catch (error) {
+        skipped.push({
+          sheetId: candidate.sheetId,
+          status: "skipped",
+          reason: error?.code || error?.message || "recalculation_failed",
+        });
+      }
+    }
+    return {
+      startDate: inspection.startDate,
+      endDate: inspection.endDate,
+      inspected: inspection.inspected,
+      repaired,
+      unchanged: inspection.unchanged,
+      skipped,
+    };
   }
 
   function hasRecognizedMetrics(snapshot) {
@@ -745,6 +979,10 @@ function createQianchuanDataSheetService({
         repository,
       });
     },
+
+    // 仅供受控维护脚本调用：先 dry-run，再显式 apply；只追加系统重算版本。
+    inspectHistoricalHourlyMetricRepairs,
+    repairHistoricalHourlyMetrics,
 
     async listInputEvidence(id) {
       const review = await this.getReview(id);
@@ -1169,10 +1407,7 @@ function createQianchuanDataSheetService({
             sourceMetrics: rawMetrics,
             predecessorMetricsField: "raw_metrics",
             calculateMetrics,
-            buildOptions: ({ isContinuation, forceContinuation }) => ({
-              isContinuation,
-              forceContinuation,
-            }),
+            buildOptions: qianchuanCalculationOptions,
           });
           next = await transactionRepository.saveRecognition(sheet.id, {
             current_snapshot_id: Number(snapshot.id),
