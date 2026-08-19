@@ -1621,7 +1621,7 @@ test("计划开播后仍可补录缺失排班，但既有排班不能普通编�
   assert.deepEqual(calls, ["create"]);
 });
 
-test("已开播且无实际事实的排班可因请假取消，并将关联数据单归档为未开播", async () => {
+test("已开播且仅有空接播占位版本的排班可因请假取消，并将关联数据单归档为未开播", async () => {
   const entry = lockedScheduleEntry({ revision: 4 });
   const calls = [];
   const service = createScheduleService({
@@ -1637,7 +1637,14 @@ test("已开播且无实际事实的排班可因请假取消，并将关联数�
           },
           async listCancellationSheets() {
             return {
-              liveSheets: [{ id: 31, status: "not_started", confirmed_at: "2026-08-04T03:00:00.000Z" }],
+              liveSheets: [{
+                id: 31,
+                status: "needs_review",
+                // Repository only reports metric versions containing metric data.
+                // An empty continuation_recompute waiting for its predecessor is
+                // not an actual live fact and must not block leave cancellation.
+                metric_version_count: 0,
+              }],
               qianchuanSheets: [{ id: 41, status: "pending" }],
             };
           },

@@ -250,6 +250,14 @@ function createScheduleMutationRepository(pool) {
                   EXISTS (
                     SELECT 1 FROM sheet_metric_versions AS version
                     WHERE version.live_data_sheet_id = sheet.id
+                      AND (
+                        COALESCE(version.version_data -> 'baseMetrics', '{}'::jsonb) <> '{}'::jsonb
+                        OR COALESCE(version.version_data -> 'rawMetrics', '{}'::jsonb) <> '{}'::jsonb
+                        OR COALESCE(version.version_data -> 'normalizedMetrics', '{}'::jsonb) <> '{}'::jsonb
+                        OR COALESCE(version.version_data -> 'calculatedMetrics', '{}'::jsonb) <> '{}'::jsonb
+                        OR COALESCE(version.version_data -> 'finalMetrics', '{}'::jsonb) <> '{}'::jsonb
+                        OR COALESCE(version.version_data -> 'manualOverrides', '{}'::jsonb) <> '{}'::jsonb
+                      )
                   )::int AS metric_version_count,
                   EXISTS (
                     SELECT 1 FROM sheet_input_versions AS input
@@ -271,6 +279,14 @@ function createScheduleMutationRepository(pool) {
                   EXISTS (
                     SELECT 1 FROM sheet_metric_versions AS version
                     WHERE version.qianchuan_data_sheet_id = sheet.id
+                      AND (
+                        COALESCE(version.version_data -> 'baseMetrics', '{}'::jsonb) <> '{}'::jsonb
+                        OR COALESCE(version.version_data -> 'rawMetrics', '{}'::jsonb) <> '{}'::jsonb
+                        OR COALESCE(version.version_data -> 'normalizedMetrics', '{}'::jsonb) <> '{}'::jsonb
+                        OR COALESCE(version.version_data -> 'calculatedMetrics', '{}'::jsonb) <> '{}'::jsonb
+                        OR COALESCE(version.version_data -> 'finalMetrics', '{}'::jsonb) <> '{}'::jsonb
+                        OR COALESCE(version.version_data -> 'manualOverrides', '{}'::jsonb) <> '{}'::jsonb
+                      )
                   )::int AS metric_version_count,
                   EXISTS (
                     SELECT 1 FROM sheet_input_versions AS input

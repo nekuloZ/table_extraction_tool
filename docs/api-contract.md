@@ -271,6 +271,7 @@
 | POST | `/api/schedules/copy-week` | 复制上一周 |
 | POST | `/api/schedules` | 新增排班 |
 | PUT | `/api/schedules/:id` | 更新排班 |
+| POST | `/api/schedules/:id/cancel` | 已开播但尚无实际数据时，以当前 `revision` 请假取消；仅工作流状态或空的接播占位版本不视为实际数据 |
 | PATCH | `/api/schedules/:id/correction` | 修正已开播排班的计划；须提交当前 `revision` 和 `reason`，不会修改实际数据单、实际导出或飞书快照 |
 | GET | `/api/schedules/:id/corrections` | 获取已开播排班的修订审计链 |
 | DELETE | `/api/schedules/:id` | 删除排班 |

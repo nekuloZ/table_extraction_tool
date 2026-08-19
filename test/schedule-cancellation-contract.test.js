@@ -23,6 +23,12 @@ test("请假取消保留排班审计，并将关联数据单改为未开播历�
   assert.match(repository, /schedule_entry_id = NULL[\s\S]*status = 'not_started'/);
   assert.match(repository, /qianchuan_data_sheets[\s\S]*schedule_entry_id = NULL/);
   assert.match(repository, /cancelled_at IS NULL/);
+  assert.equal(
+    (repository.match(/version\.version_data -> 'baseMetrics'/g) || []).length,
+    2,
+    "空的 continuation_recompute 版本不能作为实际直播事实"
+  );
+  assert.match(repository, /COALESCE\(version\.version_data -> 'baseMetrics', '\{\}'::jsonb\) <> '\{\}'::jsonb/);
   assert.match(projection, /schedule_date = \$1::date[\s\S]*cancelled_at IS NULL/);
 });
 
