@@ -217,6 +217,9 @@ function createStreamerComparisonService({ chainsService } = {}) {
     focusStreamerId = null,
     streamerIds = [],
   } = {}) {
+    if (source !== "live" && source !== "qianchuan") {
+      throw comparisonError(`未知对比数据来源: ${source}`);
+    }
     assertSource(source);
     const requestedFocusId = normalizeStreamerId(focusStreamerId);
     const requestedIds = normalizeStreamerIds(streamerIds);
