@@ -202,7 +202,7 @@ export default function ComparisonApp() {
             </button>
           ))}
         </div>
-        <div className="comparison-range-filter comparison-range-filter--compact"><DateRangeFilter variant="compact" params={rangeParams} onChange={handleRangeChange} /></div>
+        <div className="comparison-range-filter"><DateRangeFilter params={rangeParams} onChange={handleRangeChange} /></div>
         <label className="comparison-room-select">
           <span>直播间</span>
           <select

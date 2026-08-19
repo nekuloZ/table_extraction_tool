@@ -208,11 +208,9 @@ textarea {
 .comparison-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: stretch;
-  gap: 0;
+  align-items: center;
+  gap: 8px;
   overflow: visible;
-  border: 1px solid var(--cmp-line);
-  background: var(--cmp-panel);
 }
 
 .comparison-source-tabs {
@@ -221,7 +219,9 @@ textarea {
   align-items: center;
   gap: 4px;
   padding: 5px;
-  border-right: 1px solid var(--cmp-line);
+  border: 1px solid var(--cmp-line);
+  border-radius: 8px;
+  background: var(--cmp-panel);
 }
 
 .comparison-source-tabs button {
@@ -241,25 +241,7 @@ textarea {
 
 .comparison-range-filter {
   min-width: min(100%, 500px);
-  flex: 1 1 480px;
-}
-
-.comparison-range-filter--compact {
-  min-width: 0;
-  flex: 0 0 auto;
-}
-
-.comparison-range-filter > div {
-  min-height: 44px;
-  border: 0 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
-}
-
-.comparison-range-filter button {
-  border-radius: 4px !important;
-  box-shadow: none !important;
+  flex: 0 1 520px;
 }
 
 .comparison-status-line {
@@ -446,7 +428,7 @@ textarea {
 
 @media (max-width: 850px) {
   .comparison-page-head { align-items: start; }
-  .comparison-source-tabs { border-right: 0; border-bottom: 1px solid var(--cmp-line); }
+  .comparison-source-tabs { border-bottom: 1px solid var(--cmp-line); }
   .comparison-range-filter { flex-basis: 100%; }
   .comparison-picker-actions { justify-content: flex-start; }
   .comparison-picker-summary button { max-width: 100%; }
@@ -533,22 +515,7 @@ html.dark .comparison-source-tabs button {
 }
 html.dark .comparison-source-tabs button.is-active { background: var(--cmp-primary); color: #17140f; }
 
-html.dark .comparison-range-filter { min-width: 0; flex: 0 1 auto; }
-html.dark .comparison-range-filter--compact { flex: 0 0 auto; }
-html.dark .comparison-range-filter > div { padding: 0; border: 0 !important; background: transparent !important; }
-html.dark .comparison-range-filter > div > div { gap: 8px; }
-html.dark .comparison-range-filter button {
-  min-height: 34px;
-  border-color: var(--cmp-line) !important;
-  border-radius: 4px !important;
-  background: transparent !important;
-  color: var(--cmp-soft) !important;
-  box-shadow: none !important;
-  font-size: 12px;
-}
-html.dark .comparison-range-filter button.bg-ed-ink { background: var(--cmp-panel-2) !important; color: var(--cmp-primary) !important; }
-html.dark .comparison-range-filter .text-ed-ink-soft { color: var(--cmp-muted) !important; }
-html.dark .comparison-range-filter .text-ed-ink { color: var(--cmp-soft) !important; }
+html.dark .comparison-range-filter { min-width: min(100%, 500px); flex: 0 1 520px; }
 
 html.dark .comparison-room-select {
   display: grid;

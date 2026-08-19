@@ -99,7 +99,7 @@ function useOutsideClick(ref, onOutside) {
   }, [ref, onOutside]);
 }
 
-export default function DateRangeFilter({ params, onChange, variant = "full" }) {
+export default function DateRangeFilter({ params, onChange }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState(() => dateRangeDraft(params));
@@ -240,40 +240,6 @@ export default function DateRangeFilter({ params, onChange, variant = "full" }) 
       </div>
     </div>
   ) : null;
-
-  if (variant === "compact") {
-    return (
-      <div className="relative" ref={customRef}>
-        <button
-          type="button"
-          onClick={handleCustomClick}
-          aria-label="选择统计时间范围"
-          aria-expanded={customOpen}
-          className="inline-flex h-10 min-w-[208px] items-center justify-between gap-3 rounded-md border border-ed-border bg-ed-surface px-3 text-left text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft"
-        >
-          <span>{formatRange(params)}</span>
-          <ChevronDown className={`h-4 w-4 text-ed-muted transition-transform ${customOpen ? "rotate-180" : ""}`} aria-hidden="true" />
-        </button>
-        {customOpen ? (
-          <div className="absolute left-0 top-full z-30 mt-1.5 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-ed-border bg-ed-surface shadow-xl">
-            <div className="flex flex-wrap gap-1 border-b border-ed-border bg-ed-surface-soft p-2">
-              {visibleTypes.map((type) => (
-                <button
-                  key={type.id}
-                  type="button"
-                  onClick={() => handleTypeChange(type.id)}
-                  className={params.dateRangeType === type.id ? "rounded-md bg-ed-primary px-2.5 py-1.5 text-xs font-semibold text-ed-background" : "rounded-md px-2.5 py-1.5 text-xs font-semibold text-ed-ink-soft hover:bg-ed-surface"}
-                >
-                  {type.label}
-                </button>
-              ))}
-            </div>
-            {customPanel}
-          </div>
-        ) : null}
-      </div>
-    );
-  }
 
   return (
     <div className="rounded-xl border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4">
