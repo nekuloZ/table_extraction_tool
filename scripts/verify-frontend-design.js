@@ -46,6 +46,11 @@ const MODULE_CASES = [
     route: "/live-comparison",
     target: "comparison",
   },
+  {
+    id: "streamer-comparison",
+    route: "/streamer-comparison?roomId=1",
+    target: "streamer-comparison",
+  },
   { id: "competitors", route: "/competitors", target: "competitors" },
   {
     id: "browser-sessions",
@@ -84,6 +89,7 @@ const CORRECTION_CASES = [
   MODULE_CASES.find((item) => item.id === "streamers"),
   MODULE_CASES.find((item) => item.id === "qianchuan-materials"),
   MODULE_CASES.find((item) => item.id === "live-comparison"),
+  MODULE_CASES.find((item) => item.id === "streamer-comparison"),
   MODULE_CASES.find((item) => item.id === "competitors"),
   MODULE_CASES.find((item) => item.id === "browser-sessions"),
 ];

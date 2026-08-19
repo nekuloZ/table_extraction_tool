@@ -196,7 +196,7 @@ function createScheduleRepository(pool) {
       return result.rows;
     },
 
-    async listEntriesRange(startDate, endDate, roomId = null) {
+    async listEntriesRange(startDate, endDate, roomId = null, accountName = null) {
       const result = await pool.query(
         `
           SELECT entries.*, rooms.name AS room_name
@@ -206,10 +206,11 @@ function createScheduleRepository(pool) {
             AND entries.schedule_date < $2
             AND entries.cancelled_at IS NULL
             AND ($3::smallint IS NULL OR entries.room_id = $3)
+            AND ($4::text IS NULL OR entries.account_name = $4::text)
           ORDER BY entries.schedule_date, entries.room_id, entries.start_minute,
             entries.end_minute, entries.id
         `,
-        [startDate, endDate, roomId]
+        [startDate, endDate, roomId, accountName]
       );
       return result.rows;
     },

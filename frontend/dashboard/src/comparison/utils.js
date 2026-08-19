@@ -1,5 +1,3 @@
-import { ROLE_FILTERS } from "./constants";
-
 export function shanghaiDate() {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Shanghai",
@@ -31,33 +29,6 @@ export function dateRange(start, end) {
   return dates;
 }
 
-export function compactDate(value) {
-  const text = String(value || "");
-  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return text || "—";
-  return `${match[2]}/${match[3]}`;
-}
-
-export function buildDateCoverage(sheets) {
-  const dates = [
-    ...new Set(
-      (sheets || [])
-        .map((sheet) => sheet.businessDate || sheet.business_date)
-        .filter(Boolean)
-    ),
-  ].sort();
-  if (!dates.length) return "—";
-  if (dates.length === 1) return dates[0];
-
-  const first = dates[0];
-  const last = dates[dates.length - 1];
-  return {
-    summary: `${compactDate(first)}-${compactDate(last)} · ${dates.length}天`,
-    detail: `${first} 至 ${last} · ${dates.length}天`,
-    count: dates.length,
-  };
-}
-
 export function escapeHtml(value) {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -65,41 +36,4 @@ export function escapeHtml(value) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#039;");
-}
-
-export function getDefaultParams(role) {
-  const today = shanghaiDate();
-  if (role === "boss") {
-    return {
-      dateRangeType: "single",
-      date: addDays(today, -1),
-      startDate: "",
-      endDate: "",
-      roomName: "",
-    };
-  }
-  return {
-    dateRangeType: "last7",
-    date: today,
-    startDate: "",
-    endDate: "",
-    roomName: "",
-    hostName: "",
-    accountName: "",
-  };
-}
-
-export function buildRoleParams(role, raw = new URLSearchParams()) {
-  const defaults = getDefaultParams(role);
-  const filters = ROLE_FILTERS[role];
-  const params = {};
-  for (const field of filters) {
-    const value = raw.get?.(field.id);
-    if (value !== undefined && value !== null && value !== "") {
-      params[field.id] = String(value);
-    } else {
-      params[field.id] = defaults[field.id] ?? "";
-    }
-  }
-  return params;
 }

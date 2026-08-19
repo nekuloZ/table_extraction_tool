@@ -1,0 +1,31 @@
+const express = require("express");
+
+function createStreamerComparisonRouter({ service } = {}) {
+  const router = express.Router();
+
+  router.get("/overview", async (req, res, next) => {
+    try {
+      if (!service) {
+        return res.status(503).json({ error: "streamer comparison 服务未配置" });
+      }
+      const data = await service.getOverview({
+        source: req.query.source,
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+        roomId: req.query.roomId,
+        accountName: req.query.accountName,
+        focusStreamerId: req.query.focusStreamerId,
+        streamerIds: req.query.streamerIds,
+      });
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  return router;
+}
+
+module.exports = {
+  createStreamerComparisonRouter,
+};

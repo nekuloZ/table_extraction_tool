@@ -282,34 +282,18 @@
 
 排班查询会返回 `isLocked`、`lockReason`、`correctionCount` 与 `isCorrected`。账号允许暂不指定，服务层以 `NULL` 持久化；外发前会由同一 readiness 规则返回 `ACCOUNT_MISSING` 并拒绝未完成的排班。`readiness` 仅按 `roomId + date` 或 `[from,to)` 读取，范围上限 42 天；单日查询还返回当前 `roomRevision`、该业务日 `scopeGeneration` 和 `entryCount`，创建外发记录必须原样携带前两者。`SHEET_PROJECTION_FACTUAL_CONFLICT` 为终态 `blocked`：只有“保留事实并重新投影”命令能解除，服务会在同一事务核对 revision、将旧直播单及其千川派生单保留为只读历史，并将新 generation 入队；不会将旧事实自动改绑到新排班。issue 以 `issueKey`、`ruleCode`、`severity`、关联条目和回流 action 返回，`ACCOUNT_MISSING`、`STREAMER_ARCHIVED`、`STREAMER_ROOM_MISMATCH`、`LARK_TARGET_MISSING` 为阻断项，`SHARE_VERSION_STALE` 为提示项。主播归档、恢复须使用独立命令；移除主播房间归属或直播间账号时，若仍存在未来排班引用，服务返回 `409 STREAMER_ROOM_IN_USE` 或 `409 ACCOUNT_IN_USE`，不落库。到该场次计划开始时间后，服务端会拒绝对既有排班的普通修改和删除；已开播场次只能经修正接口保留审计记录，且不会同步实际数据单。历史日期遗漏的班次仍可通过新增接口或仅含 `creates` 的 operations 补录，创建后按同一锁定规则处理并同步当天数据单；导入、复制及任何会覆盖既有已开播排班的操作仍被拒绝。飞书计划快照不参与锁定。中控班次独立于单条直播排班：服务按当天全部直播间的最早开始与最晚结束生成固定早班、晚班和中点交接，不累计并行直播时长，也不读取实际数据单；中控结果优先级为“人工日期调整 > 已生效中控快照 > 自动计算”。飞书外发先冻结持久化 record/delivery 快照，再由 worker 限时投递；创建确认会在同一事务重算 readiness，存在阻断项时返回 `409 SCHEDULE_NOT_READY` 与相同 issue 列表，且不会创建外发记录。浏览器只用 record ID 查看、重试或撤回，刷新后仍可恢复状态。发送窗口结束且没有确认 `messageId`、或撤回结果可能已离开进程但未确认时均显示为 `unknown`，禁止自动补发/自动重试。编辑器的“同步最新排班”只把当前排班重算的开始、交接、结束时间带回未保存表单，保留早/晚班人员，必须由用户再保存才会生效。
 
-## 11. 数据对比
+## 11. 直播对比与主播对比
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/live-comparison/share` | 生成或分享日报图 |
-| POST | `/api/live-comparison/interpret` | 按模板解释数据 |
-| GET | `/api/live-comparison/hosts/:hostName/sessions` | 查询主播历史场次 |
+| GET | `/api/live-comparison/chains?source&startDate&endDate&roomId&accountName?` | 只读返回指定来源的连续直播链、范围总计、账号总计与数据单证据；`accountName` 是可选精确范围条件。 |
+| GET | `/api/streamer-comparison/overview?source&startDate&endDate&roomId&accountName?&focusStreamerId?&streamerIds?` | 只读返回主播名册、1–4 位主播的来源专属档案、聚焦主播的历史接班场次与完整直播链证据。 |
 
-`interpret` 常用模板：
+两接口都只接受稳定 `roomId` 和 `streamerId`；不能以 `hostName` 作为身份或聚合参数。`streamerIds` 是最多四个逗号分隔的正整数，`focusStreamerId` 必须在当前范围的已确认名册中。非法日期、范围外身份或超过四人返回明确 4xx。
 
-- `daily`
-- `qianchuanOperator`
-- `hostRace`
-- `accountRace`
-- `weekOverWeek`
+`source=live|qianchuan` 决定唯一指标来源。千川缺单返回 `missing_source` / `待补录`，绝不回退直播指标；连续链仍统一以直播数据单的有效 `predecessorSheetId` 事实构建。两接口均为只读，不产生评分、异常解释、分享或数据单写入。
 
-`interpret` 响应的账号范围元数据：
-
-- `metadata.accountNames`：当前日期与请求筛选范围内的数据单账号集合；直播数据单由排班生成，因此包含尚未完成的排班账号。
-- `metadata.accountNamesByRoom`：按直播间拆分的账号集合，供整体汇总在切换直播间时生成 0 场账号分组。
-- 上述字段只决定账号分组；经营指标和场次数仍只读取 `completed` 数据单的 `final_metrics`。
-
-直播间账号配置规则：
-
-- `schedule_rooms.account_names` 是账号名称的唯一人工配置源，API 使用 `accountNames: string[]`。
-- 运营在排班页“直播间设置”中增删和排序账号；排班编辑器、插件连接和采集执行器都读取这份配置，不得硬编码“大号/小号”。
-- 账号名称按数组顺序展示，保存时去空白、去重；单个名称最长 30 个字符。
-- 删除账号只影响后续新建排班和连接选项，不改写历史排班、数据单或已有连接。编辑历史对象时可临时保留其旧账号值。
+旧 `/api/live-comparison/share`、`/interpret`、`/hosts/:hostName/sessions` 和 `/streamers/:hostName` 已删除，不提供兼容层。
 
 ## 12. 接口新增规则
 

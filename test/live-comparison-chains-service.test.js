@@ -86,12 +86,12 @@ test("chains 在数据库范围查询后保留缺失来源的排班证据", asyn
       startDate: "2026-08-17",
       endDate: "2026-08-17",
       roomId: 2,
-      streamerId: null,
+      accountName: null,
     },
   });
   assert.deepEqual(calls[1], {
     type: "schedule",
-    args: ["2026-08-17", "2026-08-18", 2],
+    args: ["2026-08-17", "2026-08-18", 2, null],
   });
   assert.equal(result.coverage.included, 1);
   assert.equal(result.coverage.missing_source, 1);
@@ -99,25 +99,6 @@ test("chains 在数据库范围查询后保留缺失来源的排班证据", asyn
   assert.equal(chains.length, 2);
   assert.equal(chains[1].topologyStatus, "topology_unconfirmed");
   assert.equal(chains[1].hostSessions[0].sheets[0].coverageStatus, "missing_source");
-});
-
-test("主播详情查询把 streamerId 传至来源查询，不回退主播姓名", async () => {
-  const { service, calls } = createService();
-
-  const result = await service.getStreamerSessions(42, {
-    source: "qianchuan",
-    startDate: "2026-08-01",
-    endDate: "2026-08-03",
-    roomId: 4,
-  });
-
-  assert.equal(result.streamerId, 42);
-  assert.deepEqual(calls[0].params, {
-    startDate: "2026-08-01",
-    endDate: "2026-08-03",
-    roomId: 4,
-    streamerId: 42,
-  });
 });
 
 test("范围汇总按直播间和账号聚合基础字段，并重新计算比率与每小时效率", async () => {
@@ -280,11 +261,11 @@ test("千川来源复用直播实际续播拓扑，但只返回自己的指标�
   assert.deepEqual(calls.slice(0, 2), [
     {
       type: "topology",
-      params: { startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2, streamerId: null },
+      params: { startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2, accountName: null },
     },
     {
       type: "source",
-      params: { startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2, streamerId: null },
+      params: { startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2, accountName: null },
     },
   ]);
   const [chain] = result.accounts[0].dates[0].chains;

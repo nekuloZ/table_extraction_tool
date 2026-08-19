@@ -43,6 +43,16 @@ function normalizeStreamerId(value) {
   return streamerId;
 }
 
+function normalizeAccountName(value) {
+  if (value === undefined || value === null || value === "") return null;
+  const accountName = String(value).trim();
+  if (!accountName) return null;
+  if (accountName.length > 120) {
+    throw comparisonError("accountName 不能超过 120 个字符");
+  }
+  return accountName;
+}
+
 function firstHostName(entry) {
   if (entry.host_name_snapshot) return String(entry.host_name_snapshot);
   if (Array.isArray(entry.host_names)) return String(entry.host_names[0] || "");
@@ -62,7 +72,7 @@ function toInteger(value) {
   return Number.isInteger(number) ? number : null;
 }
 
-function missingSourceSheets({ source, sheets, topologySheets, expectedEntries, streamerId }) {
+function missingSourceSheets({ source, sheets, topologySheets, expectedEntries }) {
   const existingScheduleIds = new Set(
     [...sheets, ...topologySheets]
       .map((sheet) => toInteger(sheet.schedule_entry_id ?? sheet.scheduleEntryId))
@@ -71,7 +81,6 @@ function missingSourceSheets({ source, sheets, topologySheets, expectedEntries, 
 
   return expectedEntries
     .filter((entry) => !existingScheduleIds.has(toInteger(entry.id)))
-    .filter((entry) => streamerId === null || Number(entry.streamer_id) === streamerId)
     .map((entry) => ({
       id: null,
       schedule_entry_id: entry.id,
@@ -181,7 +190,7 @@ function createLiveComparisonChainsService({
     return repository;
   }
 
-  async function query({ source, startDate, endDate, roomId, streamerId = null }) {
+  async function loadScope({ source, startDate, endDate, roomId, accountName = null }) {
     assertSource(source);
     const normalizedStartDate = normalizeDate(startDate, "startDate");
     const normalizedEndDate = normalizeDate(endDate, "endDate");
@@ -189,7 +198,7 @@ function createLiveComparisonChainsService({
       throw comparisonError("startDate 不能晚于 endDate");
     }
     const normalizedRoomId = normalizeRoomId(roomId);
-    const normalizedStreamerId = normalizeStreamerId(streamerId);
+    const normalizedAccountName = normalizeAccountName(accountName);
     if (!scheduleRepository?.listEntriesRange) {
       throw comparisonError("schedule comparison repository 未配置", 503);
     }
@@ -200,8 +209,7 @@ function createLiveComparisonChainsService({
       startDate: normalizedStartDate,
       endDate: normalizedEndDate,
       roomId: normalizedRoomId,
-      // 主播详情沿用既有稳定 ID 范围；直播对比查询时该值为 null。
-      streamerId: normalizedStreamerId,
+      accountName: normalizedAccountName,
     });
     const sourcePromise = source === "live"
       ? topologyPromise
@@ -209,7 +217,7 @@ function createLiveComparisonChainsService({
         startDate: normalizedStartDate,
         endDate: normalizedEndDate,
         roomId: normalizedRoomId,
-        streamerId: normalizedStreamerId,
+        accountName: normalizedAccountName,
       });
     const [topologySheets, sheets, expectedEntries] = await Promise.all([
       topologyPromise,
@@ -217,7 +225,8 @@ function createLiveComparisonChainsService({
       scheduleRepository.listEntriesRange(
         normalizedStartDate,
         addDays(normalizedEndDate, 1),
-        normalizedRoomId
+        normalizedRoomId,
+        normalizedAccountName
       ),
     ]);
 
@@ -228,7 +237,6 @@ function createLiveComparisonChainsService({
         sheets: sheets || [],
         topologySheets: topologySheets || [],
         expectedEntries: expectedEntries || [],
-        streamerId: normalizedStreamerId,
       }),
     ];
     const tree = buildLiveChainTree({
@@ -236,12 +244,12 @@ function createLiveComparisonChainsService({
       topologySheets: topologySheets || [],
       sheets: sourceSheets,
     });
-    return {
+    const data = {
       source,
       startDate: normalizedStartDate,
       endDate: normalizedEndDate,
       roomId: normalizedRoomId,
-      streamerId: normalizedStreamerId,
+      accountName: normalizedAccountName,
       coverage: coverageForAccounts(tree.accounts),
       summary: buildRangeSummary({
         source,
@@ -250,15 +258,24 @@ function createLiveComparisonChainsService({
       }),
       accounts: tree.accounts,
     };
+    return {
+      data,
+      sourceSheets: sheets || [],
+      topologySheets: topologySheets || [],
+      expectedEntries: expectedEntries || [],
+    };
+  }
+
+  async function query(params) {
+    const scope = await loadScope(params);
+    return scope.data;
   }
 
   return {
     query,
+    loadScope,
     async getChains(params) {
       return query(params);
-    },
-    async getStreamerSessions(streamerId, params = {}) {
-      return query({ ...params, streamerId });
     },
   };
 }
@@ -267,4 +284,6 @@ module.exports = {
   createLiveComparisonChainsService,
   missingSourceSheets,
   buildRangeSummary,
+  normalizeAccountName,
+  normalizeStreamerId,
 };

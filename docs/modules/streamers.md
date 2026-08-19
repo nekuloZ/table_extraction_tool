@@ -1,6 +1,6 @@
 # 主播管理模块
 
-更新日期：2026-07-08
+更新日期：2026-08-19
 
 ## 1. 模块职责
 
@@ -13,21 +13,21 @@
 - 维护合作阶段：试播、全职、兼职。
 - 配置可排班直播间。
 - 提供花名册和表格两种视图。
-- 提供主播详情入口。
+- 提供稳定 `streamerId` 的主播档案深链入口。
 
 不负责：
 
 - 复杂 HR 流程。
 - 批量操作，当前已移除。
 - 维护合作开始和试播日期，当前不需要。
-- 计算主播经营汇总，汇总在数据对比/主播详情模块。
+- 计算主播经营汇总；汇总与比较由分析模块的「主播对比」负责。
 
 ## 2. 用户与入口
 
 | 项 | 内容 |
 | --- | --- |
 | 主要用户 | 运营 / 管理者 |
-| 页面入口 | `/streamers`、`/streamers/:hostName` |
+| 页面入口 | `/streamers`、`/streamers/:streamerId`（深链到 `/streamer-comparison`） |
 | API 前缀 | `/api/schedules/streamers` |
 | Primary action | 快速调整主播录用状态、阶段、可排班直播间 |
 
@@ -38,7 +38,7 @@
 | 主播基础信息 | 排班仓库中的主播表 | 名称、备注、阶段、录用状态 |
 | 可排班直播间 | 主播配置 | 决定排班候选 |
 | 直播间列表 | 排班直播间槽位 | 用于筛选和编辑 |
-| 主播详情数据 | 直播数据单 | 从详情页读取历史场次 |
+| 主播档案数据 | 直播/千川数据单 | 由「主播对比」按稳定身份、日期、直播间和可选账号聚合；两来源绝不混用 |
 
 ## 4. 核心规则
 
@@ -89,7 +89,6 @@
 | POST | `/api/schedules/streamers` | 新增主播 |
 | PUT | `/api/schedules/streamers/:id` | 更新主播 |
 | DELETE | `/api/schedules/streamers/:id` | 删除主播；已使用时应拒绝 |
-| GET | `/api/live-comparison/hosts/:hostName/sessions` | 获取主播详情场次 |
 
 ## 7. 前端展示
 
@@ -109,10 +108,10 @@ node --test test\streamer-roster.test.js test\streamers-frontend-contract.test.j
 node --test test\schedule-service.test.js test\schedules-route.test.js
 ```
 
-涉及主播详情时加跑：
+涉及主播档案/对比深链时加跑：
 
 ```powershell
-node --test test\host-detail-model.test.js test\comparison-frontend-contract.test.js
+node --test test\streamer-comparison-service.test.js test\streamer-comparison-route.test.js test\comparison-frontend-contract.test.js
 ```
 
 ## 9. 新功能添加指南

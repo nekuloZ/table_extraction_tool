@@ -28,6 +28,9 @@ const {
 } = require("./src/routes/browser-session-containers");
 const { createSnapshotsRouter } = require("./src/routes/snapshots");
 const { createLiveComparisonRouter } = require("./src/routes/live-comparison");
+const {
+  createStreamerComparisonRouter,
+} = require("./src/routes/streamer-comparison");
 const { createCompetitorsRouter } = require("./src/routes/competitors");
 const {
   createCompetitorCollectionRouter,
@@ -93,6 +96,9 @@ const {
 const {
   createLiveComparisonChainsService,
 } = require("./src/services/live-comparison-chains-service");
+const {
+  createStreamerComparisonService,
+} = require("./src/services/streamer-comparison-service");
 const {
   createCompetitorService,
 } = require("./src/services/competitor-service");
@@ -297,6 +303,9 @@ async function start() {
     qianchuanRepository: database.qianchuanDataSheetRepository,
     scheduleRepository: database.scheduleRepository,
   });
+  const streamerComparisonService = createStreamerComparisonService({
+    chainsService: liveComparisonChainsService,
+  });
   const competitorService = createCompetitorService({
     repository: database.competitorRepository,
   });
@@ -329,6 +338,9 @@ async function start() {
   const liveComparisonRouter = createLiveComparisonRouter({
     chainsService: liveComparisonChainsService,
   });
+  const streamerComparisonRouter = createStreamerComparisonRouter({
+    service: streamerComparisonService,
+  });
   const app = createApp({
     config,
     snapshotRouter,
@@ -344,6 +356,7 @@ async function start() {
     liveMonitorRouter,
     browserSessionContainerRouter,
     liveComparisonRouter,
+    streamerComparisonRouter,
     competitorsRouter,
     quickRepliesRouter,
     collaborationEventsRouter,

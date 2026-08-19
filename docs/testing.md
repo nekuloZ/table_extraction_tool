@@ -62,12 +62,11 @@ npm run verify:competitor-collection:postgres
 
 gate 只接受 `localhost` / `127.0.0.1` 的 `table_extraction_gate*` 数据库，严禁指向生产库。
 
-### 数据对比和主播详情
+### 直播对比和主播对比
 
 ```powershell
-node --test test\comparison-frontend-contract.test.js test\host-detail-model.test.js
-node --test test\live-comparison-interpret.test.js test\live-comparison-route.test.js
-node --test test\qianchuan-operator-metrics.test.js
+node --test test\comparison-frontend-contract.test.js test\live-comparison-chains-service.test.js test\live-comparison-route.test.js
+node --test test\streamer-comparison-service.test.js test\streamer-comparison-route.test.js test\wave-3-historical-golden-samples.test.js
 ```
 
 ### 排班
@@ -157,11 +156,11 @@ npm --prefix frontend/dashboard run demo:dev -- --host 127.0.0.1 --port 27920
 - `/qianchuan-materials/live-room`
 - `/qianchuan-materials/material`
 - `/live-comparison`
-- `/live-comparison/session/1`
+- `/streamer-comparison`
 - `/competitors`
 - `/browser-sessions`
 - `/comment-analysis`
-- `/streamers/:hostName`
+- `/streamers/:streamerId`
 
 每个路由检查 `1440 x 1000`、`900 x 1000`、`390 x 844` 三档视口，以及 Light / Dark 两套主题，共 84 个组合。检查首屏业务面、文字和控件重叠、表格固定列与横向滚动、弹窗边界、主操作可达性和 Dark tooltip 对比度。
 

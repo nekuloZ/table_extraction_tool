@@ -35,7 +35,10 @@ import {
   removeQianchuanPlan,
   updateQianchuanPlan,
 } from "./fixtures/qianchuanPlans";
-import { buildDemoComparisonChains } from "./fixtures/comparisonChains";
+import {
+  buildDemoComparisonChains,
+  buildDemoStreamerComparisonOverview,
+} from "./fixtures/comparisonChains";
 import {
   getCompetitorProfiles,
   getCompetitorSessions,
@@ -678,9 +681,16 @@ function handleComparison(method, pathname, searchParams) {
   if (pathname === "/api/live-comparison/chains") {
     return ok(buildDemoComparisonChains({ source, roomId }));
   }
-  const streamerMatch = pathname.match(/^\/api\/live-comparison\/streamers\/(\d+)\/sessions$/);
-  if (streamerMatch) {
-    return ok(buildDemoComparisonChains({ source, roomId, streamerId: Number(streamerMatch[1]) }));
+  if (pathname === "/api/streamer-comparison/overview") {
+    const streamerIds = String(searchParams.get("streamerIds") || "")
+      .split(",")
+      .filter(Boolean);
+    return ok(buildDemoStreamerComparisonOverview({
+      source,
+      roomId,
+      focusStreamerId: searchParams.get("focusStreamerId"),
+      streamerIds,
+    }));
   }
   return null;
 }

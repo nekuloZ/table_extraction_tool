@@ -330,13 +330,23 @@ test("主播并发冲突刷新后逐字段核对再保存", () => {
 
 test("主播详情返回恢复工作台范围、选中项和滚动位置", () => {
   const detailView = fs.readFileSync(detailViewFile, "utf8");
+  const streamerComparison = fs.readFileSync(
+    path.join(
+      path.dirname(detailViewFile),
+      "..",
+      "streamer-comparison",
+      "StreamerComparisonPage.jsx"
+    ),
+    "utf8"
+  );
   assert.match(view, /detailHref/);
   assert.match(view, /returnTo/);
   assert.match(view, /scrollY/);
   assert.match(view, /restoredScrollY/);
   assert.match(editDrawer, /查看历史详情/);
   assert.match(detailView, /returnTo/);
-  assert.match(detailView, /navigate\(returnTo\)/);
+  assert.match(detailView, /focusStreamerId/);
+  assert.match(streamerComparison, /navigate\(returnTo\)/);
 });
 
 test("主播读取快照过期时暂停写入但保留刷新入口", () => {

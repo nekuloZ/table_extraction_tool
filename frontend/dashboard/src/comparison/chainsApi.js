@@ -7,23 +7,17 @@ function required(value, name) {
   return String(value);
 }
 
-function chainsQuery({ source, startDate, endDate, roomId }) {
+function chainsQuery({ source, startDate, endDate, roomId, accountName }) {
   const query = new URLSearchParams({
     source: required(source, "source"),
     startDate: required(startDate, "startDate"),
     endDate: required(endDate, "endDate"),
     roomId: required(roomId, "roomId"),
   });
+  if (accountName) query.set("accountName", String(accountName));
   return query.toString();
 }
 
 export function fetchComparisonChains(params) {
   return api.get(`/api/live-comparison/chains?${chainsQuery(params)}`);
-}
-
-export function fetchStreamerComparisonSessions(streamerId, params) {
-  const stableStreamerId = required(streamerId, "streamerId");
-  return api.get(
-    `/api/live-comparison/streamers/${encodeURIComponent(stableStreamerId)}/sessions?${chainsQuery(params)}`
-  );
 }

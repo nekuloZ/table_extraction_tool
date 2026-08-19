@@ -18,6 +18,7 @@ export const DEMO_SCENARIO_TARGETS = Object.freeze([
   "qianchuan-data",
   "qianchuan-materials",
   "comparison",
+  "streamer-comparison",
   "competitors",
   "browser-sessions",
   "capture",
@@ -86,6 +87,7 @@ export function resolveDemoTarget(path) {
     return "qianchuan-materials";
   }
   if (pathname.startsWith("/api/live-comparison")) return "comparison";
+  if (pathname.startsWith("/api/streamer-comparison")) return "streamer-comparison";
   if (pathname.startsWith("/api/competitors")) return "competitors";
   if (pathname.startsWith("/api/browser-sessions")) {
     return "browser-sessions";
@@ -129,7 +131,22 @@ function mapResultData(result, transformArray) {
 }
 
 function applyScenarioResult(result, effect) {
-  if (effect.isEmpty) return mapResultData(result, () => []);
+  if (effect.isEmpty) {
+    const empty = mapResultData(result, () => []);
+    if (empty?.data?.roster && Array.isArray(empty.data.roster)) {
+      return {
+        ...empty,
+        data: {
+          ...empty.data,
+          focusedProfile: null,
+          selectedProfiles: [],
+          history: [],
+          identityUnresolvedCount: 0,
+        },
+      };
+    }
+    return empty;
+  }
   if (!effect.isPartial) return result;
 
   const partial = mapResultData(result, (items) =>

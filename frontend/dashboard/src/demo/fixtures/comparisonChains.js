@@ -136,3 +136,76 @@ export function buildDemoComparisonChains({ source, roomId, streamerId = null })
     accounts: [{ accountName: "大号", roomId: room.slotIndex, roomName: room.name, dates: [{ businessDate: date, chains: [chain] }] }],
   };
 }
+
+export function buildDemoStreamerComparisonOverview({
+  source,
+  roomId,
+  focusStreamerId = null,
+  streamerIds = [],
+}) {
+  const chainsData = buildDemoComparisonChains({ source, roomId });
+  const chain = chainsData.accounts[0]?.dates[0]?.chains[0];
+  const profiles = (chain?.hostSessions || []).map((hostSession) => ({
+    streamerId: hostSession.streamerId,
+    name: hostSession.hostName,
+    sessionCount: 1,
+    durationMinutes: hostSession.endMinute - hostSession.startMinute,
+    latestBusinessDate: chain.businessDate,
+    coverage: { included: hostSession.sheets.length, pending: 0, needs_review: 0, missing_source: 0, identity_unresolved: 0 },
+    metrics: hostSession.metrics,
+    sessions: [hostSession],
+  }));
+  const byId = new Map(profiles.map((profile) => [profile.streamerId, profile]));
+  const focusId = Number(focusStreamerId) || profiles[0]?.streamerId || null;
+  const focusedProfile = byId.get(focusId) || profiles[0] || null;
+  const selectedIds = [...new Set(streamerIds.map(Number).filter((id) => byId.has(id)))];
+  if (focusedProfile && !selectedIds.includes(focusedProfile.streamerId)) {
+    selectedIds.unshift(focusedProfile.streamerId);
+  }
+  const selectedProfiles = (selectedIds.length ? selectedIds : [focusedProfile?.streamerId])
+    .filter(Boolean)
+    .map((id) => byId.get(id));
+  const history = (focusedProfile?.sessions || []).map((hostSession) => ({
+    ...hostSession,
+    businessDate: chain.businessDate,
+    accountName: chain.accountName,
+    roomId: chain.roomId,
+    roomName: chain.roomName,
+    durationMinutes: hostSession.endMinute - hostSession.startMinute,
+    sourceSheetIds: hostSession.sheets.map((sheet) => sheet.sourceSheetId),
+    scheduleEntryIds: hostSession.sheets.map((sheet) => sheet.scheduleEntryId),
+    coverage: { included: hostSession.sheets.length, pending: 0, needs_review: 0, missing_source: 0, identity_unresolved: 0 },
+    chain: {
+      chainId: chain.chainId,
+      topologyStatus: "confirmed",
+      startMinute: chain.startMinute,
+      endMinute: chain.endMinute,
+      hostSessions: chain.hostSessions.map((session) => ({
+        hostSessionId: session.hostSessionId,
+        streamerId: session.streamerId,
+        hostName: session.hostName,
+        identityStatus: session.identityStatus,
+        startMinute: session.startMinute,
+        endMinute: session.endMinute,
+        sheetCount: session.sheets.length,
+      })),
+    },
+  }));
+
+  return {
+    source,
+    scope: {
+      startDate: chainsData.startDate,
+      endDate: chainsData.endDate,
+      roomId: chainsData.roomId,
+      accountName: null,
+    },
+    coverage: chain.coverage,
+    identityUnresolvedCount: 0,
+    accounts: [chain.accountName],
+    roster: profiles.map(({ sessions, metrics, ...profile }) => profile),
+    selectedProfiles,
+    focusedProfile,
+    history,
+  };
+}

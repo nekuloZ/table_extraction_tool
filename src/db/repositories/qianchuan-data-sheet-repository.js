@@ -60,7 +60,7 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows;
     },
 
-    async listComparisonRange({ startDate, endDate, roomId, streamerId = null }) {
+    async listComparisonRange({ startDate, endDate, roomId, accountName = null }) {
       const result = await pool.query(
         `
           SELECT
@@ -73,10 +73,10 @@ function createQianchuanDataSheetRepository(pool) {
           WHERE sheet.business_date >= $1::date
             AND sheet.business_date <= $2::date
             AND sheet.room_id = $3::smallint
-            AND ($4::bigint IS NULL OR entry.streamer_id = $4::bigint)
+            AND ($4::text IS NULL OR sheet.account_name = $4::text)
           ORDER BY sheet.business_date, sheet.start_minute, sheet.end_minute, sheet.id
         `,
-        [startDate, endDate, roomId, streamerId]
+        [startDate, endDate, roomId, accountName]
       );
       return result.rows;
     },

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/api";
-import { fetchComparisonChains, fetchStreamerComparisonSessions } from "./chainsApi";
+import { fetchComparisonChains } from "./chainsApi";
 import { normalizeComparisonChains } from "./chainsModel";
 import { resolveDateRange } from "./dateRange";
 import DateRangeFilter, { buildDateRangeParams } from "./components/DateRangeFilter";
@@ -66,16 +66,10 @@ function EmptyState({ source }) {
 }
 
 /**
- * 数据对比首页：先读取一个来源的范围/账号汇总，再按账号展开连续开播链。
+ * 直播对比首页：先读取一个来源的范围/账号汇总，再按账号展开连续开播链。
  * 不保留前端指标缓存，也不混入解释、评分或跨来源补值。
  */
-export default function ComparisonApp({
-  streamerId = null,
-  pageTitle = "",
-  eyebrow = "",
-  description = "",
-  onBack = null,
-}) {
+export default function ComparisonApp() {
   const location = useLocation();
   const navigate = useNavigate();
   const requestIdRef = useRef(0);
@@ -86,12 +80,10 @@ export default function ComparisonApp({
   const search = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const rangeParams = useMemo(() => buildDateRangeParams(search), [search]);
   const source = search.get("source") === "qianchuan" ? "qianchuan" : "live";
-  const stableStreamerId = Number(streamerId);
-  const isStreamerDetail = Number.isInteger(stableStreamerId) && stableStreamerId > 0;
   const selectedRoomId = Number(search.get("roomId"));
   const dateRange = useMemo(() => resolveDateRange(rangeParams), [rangeParams]);
   const currentRoom = rooms.find((room) => roomIdOf(room) === selectedRoomId) || null;
-  const requestKey = `${source}:${selectedRoomId}:${dateRange.startDate}:${dateRange.endDate}:${isStreamerDetail ? stableStreamerId : "all"}`;
+  const requestKey = `${source}:${selectedRoomId}:${dateRange.startDate}:${dateRange.endDate}`;
   const activeSource = DATA_SOURCES.find((item) => item.id === source) || DATA_SOURCES[0];
 
   const updateSearch = useCallback((patch) => {
@@ -141,9 +133,7 @@ export default function ComparisonApp({
         endDate: dateRange.endDate,
         roomId: selectedRoomId,
       };
-      const response = isStreamerDetail
-        ? await fetchStreamerComparisonSessions(stableStreamerId, request)
-        : await fetchComparisonChains(request);
+      const response = await fetchComparisonChains(request);
       if (requestId !== requestIdRef.current) return;
       setState({
         key: requestKey,
@@ -162,7 +152,7 @@ export default function ComparisonApp({
         updatedAt: current.updatedAt,
       }));
     }
-  }, [dateRange.endDate, dateRange.startDate, isStreamerDetail, requestKey, selectedRoomId, source, stableStreamerId]);
+  }, [dateRange.endDate, dateRange.startDate, requestKey, selectedRoomId, source]);
 
   useEffect(() => {
     loadChains();
@@ -179,20 +169,11 @@ export default function ComparisonApp({
       <header className="comparison-page-head">
         <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-end">
           <div>
-            <p className="comparison-eyebrow">{eyebrow || "分析模块"}</p>
-            <h1>{pageTitle || "直播对比"}</h1>
-            <p>{description || "先比较直播间与账号总计，再按需展开场次链核对证据。"}</p>
+            <p className="comparison-eyebrow">分析模块 · 直播对比</p>
+            <h1>直播对比</h1>
+            <p>先比较直播间与账号总计，再按需展开场次链核对证据。</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            {onBack ? (
-              <button
-                type="button"
-                onClick={onBack}
-                className="inline-flex h-9 items-center rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink transition hover:bg-ed-surface-soft"
-              >
-                返回主播列表
-              </button>
-            ) : null}
             <button
               type="button"
               onClick={() => loadChains({ refresh: true })}

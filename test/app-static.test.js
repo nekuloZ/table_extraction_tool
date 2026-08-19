@@ -34,7 +34,7 @@ test("只公开页面和前端静态资源", async () => {
     .expect("Content-Type", /html/);
   await request(app).get("/streamers").expect(200).expect("Content-Type", /html/);
   await request(app)
-    .get("/streamers/%E5%88%98%E6%B4%8B")
+    .get("/streamers/1")
     .expect(200)
     .expect("Content-Type", /html/);
   await request(app).get("/live-data").expect(200).expect("Content-Type", /html/);
@@ -55,9 +55,10 @@ test("只公开页面和前端静态资源", async () => {
     .expect(200)
     .expect("Content-Type", /html/);
   await request(app)
-    .get("/live-comparison/session/8")
+    .get("/streamer-comparison")
     .expect(200)
     .expect("Content-Type", /html/);
+  await request(app).get("/live-comparison/session/8").expect(404);
   await request(app).get("/browser-sessions").expect(200).expect("Content-Type", /html/);
   await request(app).get("/browser-session-pair").expect(200).expect("Content-Type", /html/);
   if (hasDashboard) {

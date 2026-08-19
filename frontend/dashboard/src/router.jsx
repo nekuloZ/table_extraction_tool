@@ -12,6 +12,7 @@ import {
 } from "./views/QianchuanMaterialsView";
 import { StreamersView } from "./views/StreamersView";
 import { StreamerDetailView } from "./views/StreamerDetailView";
+import { StreamerComparisonView } from "./views/StreamerComparisonView";
 import { ComparisonView } from "./views/ComparisonView";
 import { CompetitorsView } from "./views/CompetitorsView";
 import { BrowserSessionsView } from "./views/BrowserSessionsView";
@@ -65,6 +66,10 @@ const routes = [
   {
     path: "/live-comparison",
     element: <ComparisonView />,
+  },
+  {
+    path: "/streamer-comparison",
+    element: <StreamerComparisonView />,
   },
   {
     path: "/competitors",

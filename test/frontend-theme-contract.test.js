@@ -957,6 +957,7 @@ test("九个核心工作面共享语义主题且保留汇总与宽表职责", ()
     ["src", "views", "QianchuanMaterialsView.jsx"],
     ["src", "comparison", "App.jsx"],
     ["src", "views", "StreamerDetailView.jsx"],
+    ["src", "streamer-comparison", "StreamerComparisonPage.jsx"],
     ["src", "views", "CompetitorsView.jsx"],
     ["src", "views", "BrowserSessionsView.jsx"],
   ].map((segments) => readSource(...segments));
@@ -967,7 +968,7 @@ test("九个核心工作面共享语义主题且保留汇总与宽表职责", ()
     assert.doesNotMatch(source, forbidden);
   }
 
-  const summaryViews = [routeSources[8]];
+  const summaryViews = [routeSources[9]];
   for (const source of summaryViews) {
     assert.match(source, /SummaryBoard/);
     assert.match(source, /AccountSummary/);
@@ -976,9 +977,10 @@ test("九个核心工作面共享语义主题且保留汇总与宽表职责", ()
 
   assert.match(routeSources[5], /LiveComparisonWorkspace/);
   assert.doesNotMatch(routeSources[5], /DataTable|SummaryBoard|AccountSummary/);
-  assert.match(routeSources[6], /ComparisonApp/);
+  assert.doesNotMatch(routeSources[6], /ComparisonApp/);
+  assert.match(routeSources[7], /DataTable/);
 
-  const competitorView = routeSources[7];
+  const competitorView = routeSources[8];
   const materialTables = readSource(
     "src",
     "qianchuan-data",

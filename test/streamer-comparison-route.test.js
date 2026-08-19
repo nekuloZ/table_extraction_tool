@@ -1,0 +1,40 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const request = require("supertest");
+
+const { createApp } = require("../src/app");
+const { createStreamerComparisonRouter } = require("../src/routes/streamer-comparison");
+
+function appWithService(service) {
+  return createApp({
+    config: { trustProxy: false },
+    streamerComparisonRouter: createStreamerComparisonRouter({ service }),
+  });
+}
+
+test("主播对比 overview 接收范围、可选账号和 stable streamerId", async () => {
+  const calls = [];
+  const app = appWithService({
+    async getOverview(params) {
+      calls.push(params);
+      return { roster: [], selectedProfiles: [], history: [] };
+    },
+  });
+
+  const response = await request(app).get(
+    "/api/streamer-comparison/overview?source=live&startDate=2026-08-01&endDate=2026-08-03&roomId=2&accountName=%E5%B0%8F%E5%8F%B7&focusStreamerId=8&streamerIds=8,9"
+  );
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [{
+    source: "live", startDate: "2026-08-01", endDate: "2026-08-03", roomId: "2",
+    accountName: "小号", focusStreamerId: "8", streamerIds: "8,9",
+  }]);
+});
+
+test("主播对比服务未配置时明确返回 503", async () => {
+  const response = await request(appWithService(null)).get(
+    "/api/streamer-comparison/overview?source=live&startDate=2026-08-01&endDate=2026-08-03&roomId=2"
+  );
+  assert.equal(response.status, 503);
+});

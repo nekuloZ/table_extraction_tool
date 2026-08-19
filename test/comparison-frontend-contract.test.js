@@ -10,26 +10,26 @@ function source(file) {
   return fs.readFileSync(path.join(comparisonRoot, file), "utf8");
 }
 
-test("Wave 3 对比页只走来源隔离的 chains API，不再保留旧解释或前端缓存", () => {
+test("直播对比只走来源隔离的 chains API，不再保留旧解释或主播详情分支", () => {
   const app = source("App.jsx");
   const api = source("chainsApi.js");
 
   assert.match(app, /fetchComparisonChains/);
-  assert.match(app, /fetchStreamerComparisonSessions/);
   assert.match(app, /normalizeComparisonChains/);
   assert.match(app, /直播数据/);
   assert.match(app, /千川数据/);
   assert.doesNotMatch(app, /loadLiveComparisonData|loadQianchuanComparisonData|fetchInterpret|comparisonEntries|DataTable/);
 
   assert.match(api, /\/api\/live-comparison\/chains/);
-  assert.match(api, /\/api\/live-comparison\/streamers\/\$\{encodeURIComponent\(stableStreamerId\)\}\/sessions/);
   assert.match(api, /roomId/);
   assert.doesNotMatch(api, /hostName/);
+  assert.doesNotMatch(api, /streamers\/.*sessions/);
 });
 
 test("方案 C 先显示范围与账号汇总，再让运营在全范围手动选择场次链与审计", () => {
   const app = source("App.jsx");
   const workspace = source("components/LiveComparisonWorkspace.jsx");
+  const schema = source("comparisonMetricSchema.js");
 
   assert.match(app, /LiveComparisonWorkspace/);
   assert.doesNotMatch(app, /LiveChainTreeTable/);
@@ -55,10 +55,10 @@ test("方案 C 先显示范围与账号汇总，再让运营在全范围手动�
   assert.match(workspace, /场次对比/);
   assert.match(workspace, /绝不自动把多日场次塞进对比/);
   assert.doesNotMatch(workspace, /ChainTimeline|TimelineChain|comparison-timeline/);
-  assert.match(workspace, /经营结果/);
-  assert.match(workspace, /流量与转化/);
-  assert.match(workspace, /效率与成本/);
-  assert.match(workspace, /每小时效率/);
+  assert.match(schema, /经营结果/);
+  assert.match(schema, /流量与转化/);
+  assert.match(schema, /效率与成本/);
+  assert.match(schema, /每小时效率/);
   assert.doesNotMatch(workspace, /扩展字段/);
   assert.match(workspace, /查看审计与数据单/);
   assert.match(workspace, /fetchComparisonSheetReview/);
@@ -77,17 +77,25 @@ test("来源数据单审计按需读取各自数据单 review，不混用直播�
   assert.doesNotMatch(api, /localStorage|sessionStorage|cache/);
 });
 
-test("主播详情和入口统一使用 stable streamerId，旧同名 hostName 路由已退出", () => {
+test("主播对比独立复用 DataTable 与 Schema，主播详情仅保留 stable streamerId 深链", () => {
   const router = fs.readFileSync(path.join(root, "router.jsx"), "utf8");
   const detail = fs.readFileSync(path.join(root, "views", "StreamerDetailView.jsx"), "utf8");
+  const page = fs.readFileSync(path.join(root, "streamer-comparison", "StreamerComparisonPage.jsx"), "utf8");
+  const schema = fs.readFileSync(path.join(comparisonRoot, "comparisonMetricSchema.js"), "utf8");
   const roster = fs.readFileSync(path.join(root, "streamers", "components", "StreamerRosterList.jsx"), "utf8");
 
   assert.match(router, /\/streamers\/:streamerId/);
   assert.doesNotMatch(router, /\/streamers\/:hostName/);
-  assert.doesNotMatch(router, /\/live-comparison\/session/);
+  assert.match(router, /\/streamer-comparison/);
   assert.match(detail, /stableStreamerId/);
-  assert.match(detail, /ComparisonApp/);
+  assert.match(detail, /focusStreamerId/);
+  assert.doesNotMatch(detail, /ComparisonApp/);
   assert.doesNotMatch(detail, /loadHostDetailData|hostName/);
+  assert.match(page, /DataTable/);
+  assert.match(page, /comparisonMetricSchema/);
+  assert.match(page, /streamer-comparison\.history/);
+  assert.match(schema, /qianchuanCostPerThousandExposure/);
+  assert.doesNotMatch(page, /score|rating|anomaly/i);
   assert.match(roster, /streamerId\(streamer\)/);
 });
 
