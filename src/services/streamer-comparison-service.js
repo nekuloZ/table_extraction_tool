@@ -247,13 +247,7 @@ function createStreamerComparisonService({ chainsService } = {}) {
       }
     }
 
-    const selectedIds = requestedIds.length ? [...requestedIds] : focusId === null ? [] : [focusId];
-    if (focusId !== null && !selectedIds.includes(focusId)) {
-      if (selectedIds.length >= 4) {
-        throw comparisonError("当前聚焦主播必须包含在最多 4 位对比主播中");
-      }
-      selectedIds.unshift(focusId);
-    }
+    const selectedIds = [...requestedIds];
     const focusedProfile = focusId === null ? null : byId.get(focusId);
     const history = (focusedProfile?.sessions || [])
       .map(historyItem)

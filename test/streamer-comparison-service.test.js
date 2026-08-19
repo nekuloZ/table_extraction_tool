@@ -221,3 +221,20 @@ test("W3-HIST-03：脱敏历史千川缺失样本保留主播链证据，但不�
   assert.equal(result.history[0].coverage.missing_source, 1);
   assert.equal(result.history[0].chain.topologyStatus, "confirmed");
 });
+
+test("W3-STREAMER-SELECT-01：查看主播与对比名单彼此独立", async () => {
+  const sample = historicalSample("W3-HIST-01");
+  const service = createHistoricalService(sample);
+
+  const result = await service.getOverview({
+    source: sample.source,
+    startDate: sample.historicalDate,
+    endDate: sample.historicalDate,
+    roomId: 1,
+    focusStreamerId: 30001,
+    streamerIds: [30002],
+  });
+
+  assert.equal(result.focusedProfile.streamerId, 30001);
+  assert.deepEqual(result.selectedProfiles.map((profile) => profile.streamerId), [30002]);
+});

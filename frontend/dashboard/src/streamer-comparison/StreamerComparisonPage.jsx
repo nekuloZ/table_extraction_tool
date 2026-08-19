@@ -87,8 +87,26 @@ function formatDuration(minutes) {
 }
 
 const PROFILE_HIGHLIGHTS = {
-  live: ["netRevenue", "viewConversionRate", "returnRate", "hourlyNetRevenue"],
-  qianchuan: ["qianchuanNetRevenue", "qianchuanExposureViewRate", "qianchuanNetRevenueRoi", "qianchuanHourlyNetRevenue"],
+  live: [
+    "netRevenue",
+    "liveRevenue",
+    "dealPeople",
+    "dealItems",
+    "exposureEntryRate",
+    "viewConversionRate",
+    "returnRate",
+    "hourlyNetRevenue",
+  ],
+  qianchuan: [
+    "qianchuanNetRevenue",
+    "qianchuanPaymentRoi",
+    "qianchuanTotalDealOrders",
+    "qianchuanNetDealOrders",
+    "qianchuanExposureViewRate",
+    "qianchuanViewConversionRate",
+    "qianchuanLiveRefundRate",
+    "qianchuanHourlyNetRevenue",
+  ],
 };
 
 function profileHighlights(profile, source) {
@@ -100,13 +118,23 @@ function profileHighlights(profile, source) {
   }));
 }
 
+function highlightCellClassName(index) {
+  return [
+    "min-w-0 border-b border-ed-border px-3 py-3",
+    index % 2 === 0 ? "sm:border-r" : "",
+    index >= 6 ? "sm:border-b-0" : "",
+    index % 4 !== 3 ? "xl:border-r" : "xl:border-r-0",
+    index >= 4 ? "xl:border-b-0" : "",
+  ].join(" ");
+}
+
 function StreamerRoster({ roster, focusedProfile, selectedIds, onFocus, onToggle }) {
   return (
     <aside className="bg-ed-surface-soft xl:border-r xl:border-ed-border" aria-label="主播档案">
       <header className="flex items-center justify-between border-b border-ed-border px-3 py-3">
         <div>
           <h2 className="text-sm font-semibold text-ed-ink">主播档案</h2>
-          <p className="mt-0.5 text-xs text-ed-muted">选择档案，勾选后加入对比</p>
+          <p className="mt-0.5 text-xs text-ed-muted">点击主播查看数据；右侧 + 加入对比</p>
         </div>
         <span className="text-xs font-mono text-ed-muted">{roster.length} 人</span>
       </header>
@@ -172,9 +200,9 @@ function ProfilePanel({ profile, source, selected, onToggle }) {
           {selected ? "✓ 已在对比中" : <><Plus className="h-4 w-4" aria-hidden="true" />加入对比</>}
         </button>
       </header>
-      <dl className="mt-4 grid border border-ed-border bg-ed-surface-soft sm:grid-cols-2 xl:grid-cols-[1.45fr_repeat(3,minmax(0,1fr))]">
+      <dl className="mt-4 grid overflow-hidden border border-ed-border bg-ed-surface-soft sm:grid-cols-2 xl:grid-cols-4">
         {highlights.map((item, index) => (
-          <div key={item.key} className={index === 0 ? "min-w-0 border-b border-ed-border px-3 py-3 sm:col-span-2 xl:col-span-1 xl:border-b-0 xl:border-r" : "min-w-0 border-b border-ed-border px-3 py-3 last:border-b-0 sm:border-r sm:[&:nth-child(2n)]:border-r-0 xl:border-b-0 xl:border-r xl:last:border-r-0"}>
+          <div key={item.key} className={highlightCellClassName(index)}>
             <dt className="text-[11px] text-ed-muted">{index === 0 ? `当前范围 · ${item.label}` : item.label}</dt>
             <dd className={index === 0 ? "mt-1 font-serif text-2xl font-semibold tabular-nums text-ed-primary" : "mt-1 font-mono text-base font-semibold tabular-nums text-ed-ink"}>{formatMetric(item.metric, item.key)}</dd>
             <span className="mt-1 block text-[11px] text-ed-muted">{index === 0 ? `${profile.sessionCount} 场合计 · 仅 ${sourceLabel}来源` : item.origin}</span>
@@ -189,7 +217,7 @@ function ProfilePanel({ profile, source, selected, onToggle }) {
   );
 }
 
-function ComparisonMatrix({ profiles, focusedProfile, source, groupId, onGroupChange, onRemove, onAddFocused }) {
+function ComparisonMatrix({ profiles, focusedProfile, source, groupId, onGroupChange, onRemove }) {
   const groups = metricGroupsForSource(source);
   const activeGroup = groups.find((group) => group.id === groupId) || groups[0];
   if (!profiles.length) return null;
@@ -204,7 +232,7 @@ function ComparisonMatrix({ profiles, focusedProfile, source, groupId, onGroupCh
       </header>
       <div className="flex flex-wrap gap-2 border-b border-ed-border bg-ed-surface-soft px-3 py-3">
         {profiles.map((profile, index) => <div key={profile.streamerId} className="flex min-w-[196px] items-center gap-2 rounded-md border border-ed-primary/40 bg-ed-primary/10 px-2.5 py-2"><span className="text-xs font-mono font-semibold text-ed-primary">{String(index + 1).padStart(2, "0")}</span><span className="min-w-0 flex-1"><strong className="block truncate text-sm text-ed-ink">{profile.name}</strong><small className="block text-[11px] text-ed-muted">{profile.sessionCount} 场 · {formatDuration(profile.durationMinutes)}</small></span>{profiles.length > 1 ? <button type="button" onClick={() => onRemove(profile.streamerId)} aria-label={`移除 ${profile.name} 对比`} className="rounded p-1 text-ed-muted hover:bg-ed-surface hover:text-ed-ink"><X className="h-4 w-4" /></button> : null}</div>)}
-        {Array.from({ length: Math.max(0, 4 - profiles.length) }).map((_, index) => <button key={`empty-${index}`} type="button" onClick={onAddFocused} className="flex min-w-[196px] items-center gap-2 rounded-md border border-dashed border-ed-border px-3 py-2 text-left text-xs text-ed-muted hover:bg-ed-surface-soft"><Plus className="h-4 w-4 text-ed-ink" aria-hidden="true" /><span>从左侧选择主播后加入</span></button>)}
+        {Array.from({ length: Math.max(0, 4 - profiles.length) }).map((_, index) => <div key={`empty-${index}`} className="flex min-w-[196px] items-center gap-2 rounded-md border border-dashed border-ed-border px-3 py-2 text-xs text-ed-muted"><Plus className="h-4 w-4 text-ed-ink" aria-hidden="true" /><span>在左侧名册右侧点 + 加入对比</span></div>)}
       </div>
       <div className="flex flex-wrap gap-1 border-b border-ed-border px-3 py-2" role="tablist" aria-label="指标分组">
         {groups.map((group) => <button key={group.id} type="button" role="tab" aria-selected={activeGroup.id === group.id} onClick={() => onGroupChange(group.id)} className={activeGroup.id === group.id ? "rounded-md bg-ed-primary px-2.5 py-1.5 text-xs font-semibold text-ed-background" : "rounded-md border border-ed-border px-2.5 py-1.5 text-xs font-semibold text-ed-ink-soft hover:bg-ed-surface-soft"}>{group.label} <span className="font-mono text-[11px] opacity-70">{group.fields.length}</span></button>)}
@@ -296,7 +324,7 @@ export default function StreamerComparisonPage() {
 
   useEffect(() => { loadOverview(); }, [loadOverview]);
 
-  const activeSelectedIds = selectedIds.length ? selectedIds : (state.data?.selectedProfiles || []).map((profile) => profile.streamerId);
+  const activeSelectedIds = selectedIds;
   const selectedProfiles = state.data?.selectedProfiles || [];
   const tableRows = (state.data?.history || []).map((item) => ({ ...item, chainLabel: chainLabel(item.chain), sheetCount: item.sourceSheetIds.length }));
   const columns = useMemo(() => [
@@ -315,15 +343,13 @@ export default function StreamerComparisonPage() {
     : "正在读取当前范围";
 
   const handleFocus = (streamerId) => {
-    const nextIds = activeSelectedIds.includes(streamerId) ? activeSelectedIds : [streamerId, ...activeSelectedIds].slice(0, 4);
-    updateSearch({ focusStreamerId: streamerId, streamerIds: nextIds.join(",") });
+    updateSearch({ focusStreamerId: streamerId });
   };
   const toggleComparison = (streamerId) => {
     const nextIds = activeSelectedIds.includes(streamerId)
       ? activeSelectedIds.filter((id) => id !== streamerId)
       : [...activeSelectedIds, streamerId].slice(0, 4);
-    const nextFocusId = streamerId === focusStreamerId && !nextIds.includes(streamerId) ? nextIds[0] || "" : focusStreamerId || streamerId;
-    updateSearch({ focusStreamerId: nextFocusId, streamerIds: nextIds.join(",") });
+    updateSearch({ streamerIds: nextIds.join(",") });
   };
   const openHistorySheet = (row) => {
     const sheetId = row.sourceSheetIds?.[0];
@@ -358,7 +384,7 @@ export default function StreamerComparisonPage() {
           <StreamerRoster roster={state.data.roster || []} focusedProfile={state.data.focusedProfile} selectedIds={activeSelectedIds} onFocus={handleFocus} onToggle={toggleComparison} />
           <ProfilePanel profile={state.data.focusedProfile} source={source} selected={activeSelectedIds.includes(state.data.focusedProfile?.streamerId)} onToggle={toggleComparison} />
         </section>
-        <ComparisonMatrix profiles={selectedProfiles} focusedProfile={state.data.focusedProfile} source={source} groupId={groupId} onGroupChange={setGroupId} onRemove={toggleComparison} onAddFocused={() => state.data.focusedProfile && toggleComparison(state.data.focusedProfile.streamerId)} />
+        <ComparisonMatrix profiles={selectedProfiles} focusedProfile={state.data.focusedProfile} source={source} groupId={groupId} onGroupChange={setGroupId} onRemove={toggleComparison} />
         <section className="border border-ed-border bg-ed-surface" aria-labelledby="streamer-history-heading"><header className="flex flex-wrap items-center justify-between gap-3 border-b border-ed-border px-3 py-3"><div><h2 id="streamer-history-heading" className="font-semibold text-ed-ink">{state.data.focusedProfile?.name || "主播"} · 历史场次指标</h2><p className="mt-0.5 text-xs text-ed-muted">每行保留完整直播链、数据单来源与审计路径；点击行进入对应数据单复核。</p></div><span className="rounded-md bg-ed-surface-soft px-2 py-1 text-xs text-ed-muted">{tableRows.length} 场</span></header><DataTable tableId={`streamer-comparison.history.${source}`} columns={columns} rows={tableRows} getRowKey={(row) => row.hostSessionId} onRowActivate={openHistorySheet} emptyText="当前主播在此范围暂无接班场次" maxHeight="620px" /></section>
       </div> : <section className="border border-dashed border-ed-border bg-ed-surface px-4 py-12 text-center"><h2 className="font-semibold text-ed-ink">当前范围没有可比较主播</h2><p className="mt-1 text-sm text-ed-muted">先确认直播间、日期和来源；千川来源缺失不会回退到直播数据。</p></section>}
     </div>

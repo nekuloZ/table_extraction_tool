@@ -97,6 +97,12 @@ test("主播对比独立复用 DataTable 与 Schema，主播详情仅保留 stab
   assert.match(page, /主播档案/);
   assert.match(page, /主播表现/);
   assert.match(page, /历史场次指标/);
+  assert.match(page, /点击主播查看数据；右侧 \+ 加入对比/);
+  assert.match(page, /const handleFocus = \(streamerId\) => \{\s*updateSearch\(\{ focusStreamerId: streamerId \}\);\s*\};/);
+  assert.match(page, /dealPeople/);
+  assert.match(page, /dealItems/);
+  assert.match(page, /exposureEntryRate/);
+  assert.match(page, /qianchuanPaymentRoi/);
   assert.doesNotMatch(page, /variant="compact"/);
   assert.match(schema, /qianchuanCostPerThousandExposure/);
   assert.doesNotMatch(page, /score|rating|anomaly/i);
