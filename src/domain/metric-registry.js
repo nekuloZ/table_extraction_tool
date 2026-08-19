@@ -76,6 +76,7 @@ function createMetricRegistry({
     schemaVersion,
     fields: Object.freeze(fields),
     inputMetricKeys: Object.freeze([...inputKeys]),
+    calculatedMetricKeys: Object.freeze([...calculatedKeys]),
     fieldByKey: Object.freeze(fieldByKey),
     metricDefinitionMap: Object.freeze(metricDefinitionMap),
     validateInput,

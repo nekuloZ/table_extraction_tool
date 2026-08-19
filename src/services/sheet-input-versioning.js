@@ -106,10 +106,18 @@ function metricValueIsSupported(value) {
 function validateBasePatch({ sheetType, inputSchemaVersion, basePatch, registry }) {
   const patch = object(basePatch);
   const known = new Set(registry?.inputMetricKeys || []);
+  const calculated = new Set(registry?.calculatedMetricKeys || []);
   const schemaVersion = text(registry?.schemaVersion);
   const unsupportedKeys = [];
+  const ignoredCalculatedKeys = [];
   const sanitized = {};
   for (const [key, value] of Object.entries(patch)) {
+    // 插件会完整采集页面指标；已知派生字段绝不能覆盖系统计算，
+    // 但也不能把一次可用的原始输入误判为整包 schema 不兼容。
+    if (calculated.has(key)) {
+      ignoredCalculatedKeys.push(key);
+      continue;
+    }
     if (!known.has(key) || !metricValueIsSupported(value)) {
       unsupportedKeys.push(key);
       continue;
@@ -121,6 +129,7 @@ function validateBasePatch({ sheetType, inputSchemaVersion, basePatch, registry 
     basePatch: sanitized,
     schemaSupported: schemaSupported && unsupportedKeys.length === 0,
     unsupportedKeys,
+    ignoredCalculatedKeys,
     expectedSchemaVersion: schemaVersion || null,
     reasonCode:
       schemaSupported && unsupportedKeys.length === 0
@@ -129,6 +138,7 @@ function validateBasePatch({ sheetType, inputSchemaVersion, basePatch, registry 
     details: {
       ...(schemaSupported ? {} : { expectedSchemaVersion: schemaVersion || null }),
       ...(unsupportedKeys.length ? { unsupportedKeys } : {}),
+      ...(ignoredCalculatedKeys.length ? { ignoredCalculatedKeys } : {}),
     },
   };
 }

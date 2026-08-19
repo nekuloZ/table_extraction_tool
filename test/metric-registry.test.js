@@ -102,4 +102,42 @@ test("千川 metricRegistry 不把派生字段当作输入，也不把订单数�
     metadata.fields.some((field) => field.key === "qianchuanDealPeople"),
     false
   );
+  assert.ok(
+    QIANCHUAN_METRIC_REGISTRY.calculatedMetricKeys.includes(
+      "qianchuanHourlyGmv"
+    )
+  );
+});
+
+test("千川插件整页上报时忽略已知派生字段，保留原始字段并接受 schema", () => {
+  const normalized = normalizeSubmission({
+    sheetType: "qianchuan",
+    sourceType: "plugin_auto",
+    submissionKey: "metric-registry-qianchuan-v1",
+    inputSchemaVersion: "qianchuan-v1",
+    basePatch: {
+      qianchuanGmv: { value: 3000 },
+      qianchuanPaymentRoi: { value: 7.6 },
+      qianchuanHourlyGmv: { value: 750 },
+    },
+    rawPayload: { source: "qianchuan-dashboard" },
+    evidence: [
+      {
+        objectKey: "test/qianchuan-v1.json",
+        contentSha256: "b".repeat(64),
+        inlinePayload: true,
+      },
+    ],
+    sourceMetadata: { pluginVersion: "0.2.34" },
+    registry: QIANCHUAN_METRIC_REGISTRY,
+  });
+
+  assert.equal(normalized.schemaSupported, true);
+  assert.equal(normalized.reasonCode, null);
+  assert.deepEqual(normalized.basePatch, { qianchuanGmv: { value: 3000 } });
+  assert.deepEqual(normalized.unsupportedKeys, []);
+  assert.deepEqual(normalized.ignoredCalculatedKeys, [
+    "qianchuanPaymentRoi",
+    "qianchuanHourlyGmv",
+  ]);
 });
