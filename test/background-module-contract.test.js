@@ -314,7 +314,7 @@ test("采集执行器复用已领取任务，并在回报后清除本机任务",
   assert.equal(requests.at(-1).path, "/api/capture/tasks/task-1/upload");
 });
 
-test("正式截图采集上传保留范围、multipart 图片和成功记录", async () => {
+test("千川素材采集上传保留范围、JSON 载荷和成功记录", async () => {
   class FormDataStub {
     entries = [];
 
@@ -333,31 +333,40 @@ test("正式截图采集上传保留范围、multipart 图片和成功记录", a
     captureProfile: () => ({ label: "千川大屏" }),
     now: () => new Date("2026-08-09T01:02:03.000Z"),
     recordUploadAttempt: async (attempt) => attempts.push(attempt),
-    requestFormData: async (path, formData) => {
-      uploads.push({ path, formData });
-      return { accepted: true };
+    requestFormData: async () => {
+      throw new Error("千川素材采集不应走 multipart 上传");
     },
-    requestJson: async () => {
-      throw new Error("截图采集不应走 JSON 上传");
+    requestJson: async (path, request) => {
+      uploads.push({ path, request });
+      return { accepted: true };
     },
   });
 
   assert.deepEqual(
     await controller.uploadFormalCapture({
-      profileId: "qianchuan_dashboard",
+      profileId: "qianchuan_material",
       roomName: "直播间 A",
       accountName: "账号 A",
-      pageTitle: "千川大屏",
+      pageTitle: "千川素材",
       imageDataUrl: "data:image/png;base64,aQ==",
     }),
     { accepted: true }
   );
-  assert.equal(uploads[0].path, "/api/qianchuan-data-sheets/auto-upload");
-  assert.equal(uploads[0].formData.entries[1].name, "image");
-  const payload = JSON.parse(uploads[0].formData.entries[0].value);
+  assert.equal(uploads[0].path, "/api/qianchuan-materials/import");
+  assert.equal(uploads[0].request.method, "POST");
+  const payload = uploads[0].request.body;
   assert.equal(payload.imageDataUrl, "[uploaded-with-multipart-image]");
   assert.equal(payload.roomName, "直播间 A");
   assert.equal(attempts[0].status, "succeeded");
+
+  await assert.rejects(
+    controller.uploadFormalCapture({
+      profileId: "qianchuan_dashboard",
+      roomName: "直播间 A",
+      accountName: "账号 A",
+    }),
+    /未知采集 profile：qianchuan_dashboard/
+  );
 });
 
 test("同行任务 runner 只接收当前独立容器的来源，并识别终端 bootstrap URL", () => {

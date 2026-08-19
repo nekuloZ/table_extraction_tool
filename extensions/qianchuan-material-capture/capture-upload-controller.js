@@ -5,10 +5,6 @@
   root.CaptureUploadController = api;
 })(typeof globalThis === "object" ? globalThis : self, function createCaptureUploadControllerApi() {
   const formalCaptureEndpoints = {
-    qianchuan_dashboard: {
-      type: "screenshot",
-      path: "/api/qianchuan-data-sheets/auto-upload",
-    },
     qianchuan_material: {
       type: "json",
       path: "/api/qianchuan-materials/import",

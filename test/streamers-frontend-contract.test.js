@@ -336,7 +336,7 @@ test("主播详情返回恢复工作台范围、选中项和滚动位置", () =>
   assert.match(view, /restoredScrollY/);
   assert.match(editDrawer, /查看历史详情/);
   assert.match(detailView, /returnTo/);
-  assert.match(detailView, /navigate\(returnTo\)/);
+  assert.match(detailView, /navigate\(currentReturnTarget\)/);
 });
 
 test("主播读取快照过期时暂停写入但保留刷新入口", () => {

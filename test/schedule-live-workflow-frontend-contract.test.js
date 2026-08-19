@@ -56,8 +56,8 @@ test("直播数据单支持新增实际续播并独立导出实际数据", () =>
     hook.indexOf("const saveActualInfo"),
     hook.indexOf("const createActualSegment")
   );
-  assert.doesNotMatch(createSegment, /expectedRevision/);
-  assert.doesNotMatch(saveActualInfo, /expectedRevision/);
+  assert.match(createSegment, /expectedRevision:\s*selectedSheet\.revision/);
+  assert.match(saveActualInfo, /expectedRevision:\s*selectedSheet\.revision/);
   assert.match(detail, /第 \{sheet\.segmentNo/);
   assert.match(detail, /新增续播/);
   assert.match(contextDialog, /实际直播信息/);
@@ -82,7 +82,7 @@ test("既有数据单只从详情右上角的编辑数据单入口修改", () =>
   assert.doesNotMatch(list, /onEdit/);
   assert.doesNotMatch(list, /Pencil/);
   assert.doesNotMatch(view, /updateSheet/);
-  assert.match(view, /title="新建数据单"/);
+  assert.match(view, /onActualSegmentOpen=\{\(\) => setActualSegmentOpen\(true\)\}/);
   assert.doesNotMatch(contextDialog, /直播运营/);
   assert.doesNotMatch(contextDialog, /operatorName/);
 });
