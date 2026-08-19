@@ -60,7 +60,31 @@ function formatRange(params) {
   if (startDate === endDate) {
     return formatSlashDate(startDate);
   }
-  return `${formatSlashDate(startDate)} - ${formatSlashDate(endDate)}`;
+  return `${formatSlashDate(startDate)} — ${formatSlashDate(endDate)}`;
+}
+
+function isDateValue(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ""));
+}
+
+function dateRangeDraft(params) {
+  const { startDate, endDate } = resolveDateRange(params);
+  return {
+    startDate: isDateValue(startDate) ? startDate : "",
+    endDate: isDateValue(endDate) ? endDate : "",
+  };
+}
+
+function normalizeRangeDraft(draft) {
+  const startDate = String(draft?.startDate || "");
+  const endDate = String(draft?.endDate || "");
+  if (!isDateValue(startDate) || !isDateValue(endDate)) {
+    return { error: "请同时选择起始日期和结束日期。" };
+  }
+  if (startDate > endDate) {
+    return { error: "结束日期不能早于起始日期。" };
+  }
+  return { startDate, endDate, error: "" };
 }
 
 function useOutsideClick(ref, onOutside) {
@@ -75,9 +99,11 @@ function useOutsideClick(ref, onOutside) {
   }, [ref, onOutside]);
 }
 
-export default function DateRangeFilter({ params, onChange }) {
+export default function DateRangeFilter({ params, onChange, variant = "full" }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
+  const [customDraft, setCustomDraft] = useState(() => dateRangeDraft(params));
+  const [customError, setCustomError] = useState("");
   const [morePanelType, setMorePanelType] = useState(
     MORE_TYPE_IDS.includes(params.dateRangeType)
       ? params.dateRangeType
@@ -105,6 +131,12 @@ export default function DateRangeFilter({ params, onChange }) {
     );
   }, [moreOpen, params.dateRangeType]);
 
+  useEffect(() => {
+    if (customOpen) return;
+    setCustomDraft(dateRangeDraft(params));
+    setCustomError("");
+  }, [customOpen, params]);
+
   const handleTypeChange = (type) => {
     onChange({ ...params, dateRangeType: type });
     setMoreOpen(false);
@@ -131,12 +163,117 @@ export default function DateRangeFilter({ params, onChange }) {
   };
 
   const handleCustomClick = () => {
-    if (!isCustom) {
-      onChange({ ...params, dateRangeType: "custom" });
+    const nextOpen = !customOpen;
+    if (nextOpen) {
+      setCustomDraft(dateRangeDraft(params));
+      setCustomError("");
     }
-    setCustomOpen((prev) => !prev);
+    setCustomOpen(nextOpen);
     setMoreOpen(false);
   };
+
+  const handleCustomApply = () => {
+    const next = normalizeRangeDraft(customDraft);
+    if (next.error) {
+      setCustomError(next.error);
+      return;
+    }
+    onChange({
+      ...params,
+      dateRangeType: "custom",
+      startDate: next.startDate,
+      endDate: next.endDate,
+    });
+    setCustomOpen(false);
+    setCustomError("");
+  };
+
+  const customPanel = customOpen ? (
+    <div className="p-3">
+      <div className="grid grid-cols-2 gap-2">
+        <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ed-ink-soft">
+          起始日期
+          <input
+            type="date"
+            value={customDraft.startDate}
+            onChange={(event) => {
+              setCustomDraft((current) => ({ ...current, startDate: event.target.value }));
+              setCustomError("");
+            }}
+            className="h-9 min-w-0 rounded-md border border-ed-border bg-ed-background px-2 text-sm text-ed-ink outline-none focus:border-ed-primary"
+          />
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ed-ink-soft">
+          结束日期
+          <input
+            type="date"
+            value={customDraft.endDate}
+            min={customDraft.startDate || undefined}
+            onChange={(event) => {
+              setCustomDraft((current) => ({ ...current, endDate: event.target.value }));
+              setCustomError("");
+            }}
+            className="h-9 min-w-0 rounded-md border border-ed-border bg-ed-background px-2 text-sm text-ed-ink outline-none focus:border-ed-primary"
+          />
+        </label>
+      </div>
+      <div className="mt-3 border-t border-ed-border pt-3">
+        <p className="mb-2 text-xs text-ed-muted">也可以在日历中依次点选起始日和结束日。</p>
+        <SingleMonthCalendar
+          startDate={customDraft.startDate}
+          endDate={customDraft.endDate}
+          onChange={(next) => {
+            setCustomDraft(next);
+            setCustomError("");
+          }}
+        />
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-3 border-t border-ed-border pt-3">
+        <p className="min-h-4 text-xs text-ed-danger" role="alert">{customError}</p>
+        <button
+          type="button"
+          onClick={handleCustomApply}
+          className="h-8 shrink-0 rounded-md bg-ed-primary px-3 text-xs font-semibold text-ed-background hover:opacity-90"
+        >
+          应用范围
+        </button>
+      </div>
+    </div>
+  ) : null;
+
+  if (variant === "compact") {
+    return (
+      <div className="relative" ref={customRef}>
+        <button
+          type="button"
+          onClick={handleCustomClick}
+          aria-label="选择统计时间范围"
+          aria-expanded={customOpen}
+          className="inline-flex h-10 min-w-[208px] items-center justify-between gap-3 rounded-md border border-ed-border bg-ed-surface px-3 text-left text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft"
+        >
+          <span>{formatRange(params)}</span>
+          <ChevronDown className={`h-4 w-4 text-ed-muted transition-transform ${customOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+        </button>
+        {customOpen ? (
+          <div className="absolute left-0 top-full z-30 mt-1.5 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-ed-border bg-ed-surface shadow-xl">
+            <div className="flex flex-wrap gap-1 border-b border-ed-border bg-ed-surface-soft p-2">
+              {visibleTypes.map((type) => (
+                <button
+                  key={type.id}
+                  type="button"
+                  onClick={() => handleTypeChange(type.id)}
+                  className={params.dateRangeType === type.id ? "rounded-md bg-ed-primary px-2.5 py-1.5 text-xs font-semibold text-ed-background" : "rounded-md px-2.5 py-1.5 text-xs font-semibold text-ed-ink-soft hover:bg-ed-surface"}
+                >
+                  {type.label}
+                </button>
+              ))}
+            </div>
+            {customPanel}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="rounded-xl border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4">
@@ -178,14 +315,8 @@ export default function DateRangeFilter({ params, onChange }) {
               />
             </button>
             {customOpen ? (
-              <div className="absolute left-0 top-full z-20 mt-1.5 w-[300px] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
-                <SingleMonthCalendar
-                  startDate={params.startDate}
-                  endDate={params.endDate}
-                  onChange={({ startDate, endDate }) => {
-                    onChange({ ...params, startDate, endDate });
-                  }}
-                />
+              <div className="absolute left-0 top-full z-20 mt-1.5 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
+                {customPanel}
               </div>
             ) : null}
           </div>
@@ -258,16 +389,8 @@ export default function DateRangeFilter({ params, onChange }) {
         </div>
 
         <div className="text-sm text-ed-ink-soft">
-          {isCustom ? (
-            <span className="text-ed-muted">自定义范围</span>
-          ) : (
-            <>
-              统计时间：
-              <span className="ml-1 font-medium text-ed-ink">
-                {formatRange(params)}
-              </span>
-            </>
-          )}
+          统计时间：
+          <span className="ml-1 font-medium text-ed-ink">{formatRange(params)}</span>
         </div>
       </div>
     </div>

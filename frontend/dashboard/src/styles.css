@@ -244,6 +244,11 @@ textarea {
   flex: 1 1 480px;
 }
 
+.comparison-range-filter--compact {
+  min-width: 0;
+  flex: 0 0 auto;
+}
+
 .comparison-range-filter > div {
   min-height: 44px;
   border: 0 !important;
@@ -529,6 +534,7 @@ html.dark .comparison-source-tabs button {
 html.dark .comparison-source-tabs button.is-active { background: var(--cmp-primary); color: #17140f; }
 
 html.dark .comparison-range-filter { min-width: 0; flex: 0 1 auto; }
+html.dark .comparison-range-filter--compact { flex: 0 0 auto; }
 html.dark .comparison-range-filter > div { padding: 0; border: 0 !important; background: transparent !important; }
 html.dark .comparison-range-filter > div > div { gap: 8px; }
 html.dark .comparison-range-filter button {

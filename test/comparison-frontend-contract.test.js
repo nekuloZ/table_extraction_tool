@@ -94,6 +94,10 @@ test("主播对比独立复用 DataTable 与 Schema，主播详情仅保留 stab
   assert.match(page, /DataTable/);
   assert.match(page, /comparisonMetricSchema/);
   assert.match(page, /streamer-comparison\.history/);
+  assert.match(page, /主播档案/);
+  assert.match(page, /主播表现/);
+  assert.match(page, /历史场次指标/);
+  assert.match(page, /variant="compact"/);
   assert.match(schema, /qianchuanCostPerThousandExposure/);
   assert.doesNotMatch(page, /score|rating|anomaly/i);
   assert.match(roster, /streamerId\(streamer\)/);
@@ -101,9 +105,15 @@ test("主播对比独立复用 DataTable 与 Schema，主播详情仅保留 stab
 
 test("日期控件使用独立日期范围工具，删除旧 data loader 后不影响素材页", () => {
   const filter = source("components/DateRangeFilter.jsx");
+  const app = source("App.jsx");
   const materialView = fs.readFileSync(path.join(root, "views", "QianchuanMaterialsView.jsx"), "utf8");
 
   assert.match(filter, /from "\.\.\/dateRange"/);
+  assert.match(filter, /起始日期/);
+  assert.match(filter, /结束日期/);
+  assert.match(filter, /应用范围/);
+  assert.match(filter, /结束日期不能早于起始日期/);
+  assert.match(app, /DateRangeFilter variant="compact"/);
   assert.match(materialView, /from "@\/comparison\/dateRange"/);
   assert.equal(fs.existsSync(path.join(comparisonRoot, "dataLoaders.js")), false);
 });
