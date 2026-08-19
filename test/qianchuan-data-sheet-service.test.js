@@ -250,7 +250,106 @@ test("可以通过 JSON 直接导入指标而不需要截图", async () => {
   assert.equal(result.status, "needs_review");
   assert.equal(result.normalizedMetrics.qianchuanGmv.value, 10000);
   assert.equal(result.normalizedMetrics.qianchuanPaymentRoi.value, 5);
+  assert.equal(result.normalizedMetrics.qianchuanHourlyGmv.value, 5000);
+  assert.equal(result.normalizedMetrics.qianchuanHourlySpend.value, 1000);
   assert.equal(repository.rows[0].current_snapshot_id, null);
+});
+
+test("历史插件版本补算千川每小时指标时只追加系统版本", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      revision: 4,
+      schedule_entry_id: 1,
+      business_date: "2026-08-19",
+      room_name: "直播间 1",
+      host_name: "邓旋颖",
+      account_name: "小小号",
+      start_minute: 360,
+      end_minute: 600,
+      status: "needs_review",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+      raw_metrics: {},
+      normalized_metrics: {
+        qianchuanGmv: { value: 10000, kind: "currency" },
+        qianchuanSpend: { value: 2000, kind: "currency" },
+      },
+      final_metrics: {},
+    },
+  ]);
+  repository.listByDateRange = async () => repository.rows;
+  const versions = new Map([
+    [1, {
+      id: 91,
+      version_data: {
+        baseMetrics: {
+          qianchuanGmv: { value: 10000, kind: "currency" },
+          qianchuanSpend: { value: 2000, kind: "currency" },
+        },
+        calculatedMetrics: {
+          qianchuanGmv: { value: 10000, kind: "currency" },
+          qianchuanSpend: { value: 2000, kind: "currency" },
+          qianchuanPaymentRoi: { value: 5, kind: "multiple" },
+        },
+        finalMetrics: {},
+        sourceInputVersionId: 44,
+        sourceType: "plugin_auto",
+      },
+    }],
+  ]);
+  const appended = [];
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {},
+    versionRepository: {
+      async findCurrentVersion({ sheetId }) {
+        return versions.get(Number(sheetId)) || null;
+      },
+      async appendCurrentVersion(input) {
+        appended.push(input);
+        const next = { id: 92, version_data: input.versionData };
+        versions.set(Number(input.sheetId), next);
+        return {
+          version: next,
+          sheet: repository.rows.find((row) => Number(row.id) === Number(input.sheetId)),
+        };
+      },
+    },
+  });
+
+  const preview = await service.inspectHistoricalHourlyMetricRepairs({
+    startDate: "2026-08-19",
+    endDate: "2026-08-19",
+  });
+  assert.deepEqual(preview.candidates.map((item) => item.sheetId), [1]);
+  assert.deepEqual(
+    preview.candidates[0].changedMetricKeys.sort(),
+    ["qianchuanHourlyGmv", "qianchuanHourlySpend"]
+  );
+
+  const repaired = await service.repairHistoricalHourlyMetrics({
+    startDate: "2026-08-19",
+    endDate: "2026-08-19",
+  });
+  assert.deepEqual(repaired.repaired.map((item) => item.sheetId), [1]);
+  assert.equal(repository.rows[0].status, "needs_review");
+  assert.equal(repository.rows[0].raw_metrics.qianchuanGmv, undefined);
+  assert.equal(repository.rows[0].normalized_metrics.qianchuanHourlyGmv.value, 2500);
+  assert.equal(repository.rows[0].normalized_metrics.qianchuanHourlySpend.value, 500);
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].origin, "system_recalculation");
+  assert.equal(appended[0].calculationVersion, "qianchuan-hourly-metrics-v1");
+  assert.equal(appended[0].versionData.recalculationReason, "derive_hourly_metrics");
+  assert.equal(appended[0].versionData.baseMetrics.qianchuanGmv.value, 10000);
+  assert.equal(appended[0].versionData.calculatedMetrics.qianchuanHourlyGmv.value, 2500);
+
+  const afterRepair = await service.inspectHistoricalHourlyMetricRepairs({
+    startDate: "2026-08-19",
+    endDate: "2026-08-19",
+  });
+  assert.deepEqual(afterRepair.candidates, []);
+  assert.deepEqual(afterRepair.unchanged.map((item) => item.sheetId), [1]);
 });
 
 test("接播场次上传时扣减前序累计指标", async () => {
@@ -527,6 +626,9 @@ test("接播后用扣减后的千川基础指标重算 ROI 和转化率", async 
   assert.equal(sheet.normalized_metrics.qianchuanTotalOrderCost.value, 100);
   assert.equal(sheet.normalized_metrics.qianchuanViewConversionRate.value, 0.4);
   assert.equal(sheet.normalized_metrics.qianchuanExposureViewRate.value, 25);
+  assert.equal(sheet.normalized_metrics.qianchuanHourlyGmv.value, 3000);
+  assert.equal(sheet.normalized_metrics.qianchuanHourlySpend.value, 100);
+  assert.equal(sheet.normalized_metrics.qianchuanHourlyViewers.value, 250);
 });
 
 test("waiting_predecessor 状态不能直接确认", async () => {

@@ -44,6 +44,34 @@ test("千川千次曝光成本由消耗和曝光次数派生", () => {
   assert.equal(result.metrics.qianchuanCostPerThousandExposure.value, 5);
 });
 
+test("千川每小时指标按实际直播时长从扣减后的基础指标派生", () => {
+  const result = calculateMetrics(
+    {
+      qianchuanGmv: { value: 1200, kind: "currency" },
+      qianchuanNetRevenue: { value: 1000, kind: "currency" },
+      qianchuanSpend: { value: 300, kind: "currency" },
+      qianchuanExposureCount: { value: 8000, kind: "counter" },
+      qianchuanViewers: { value: 2000, kind: "counter" },
+      qianchuanTotalDealOrders: { value: 16, kind: "counter" },
+      qianchuanNetDealOrders: { value: 12, kind: "counter" },
+    },
+    null,
+    { durationMinutes: 240 }
+  );
+
+  assert.equal(result.metrics.qianchuanHourlyGmv.value, 300);
+  assert.equal(result.metrics.qianchuanHourlyNetRevenue.value, 250);
+  assert.equal(result.metrics.qianchuanHourlySpend.value, 75);
+  assert.equal(result.metrics.qianchuanHourlyExposure.value, 2000);
+  assert.equal(result.metrics.qianchuanHourlyViewers.value, 500);
+  assert.equal(result.metrics.qianchuanHourlyOrders.value, 4);
+  assert.equal(result.metrics.qianchuanHourlyNetOrders.value, 3);
+  assert.equal(
+    buildFinalMetrics(result.metrics, { durationMinutes: 240 }).qianchuanHourlyGmv.value,
+    300
+  );
+});
+
 test("千川下播/接播前在线人数识别为点位值，不参与接播扣减", () => {
   const normalized = normalizeMetrics({
     qianchuanOnlineViewers: { value: "26", label: "实时在线人数" },

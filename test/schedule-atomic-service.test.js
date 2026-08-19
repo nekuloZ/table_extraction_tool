@@ -117,7 +117,10 @@ test("原子排班更新与删除需要 revision，并将陈旧版本转为稳�
       });
     },
   };
-  const service = createScheduleService({ repository });
+  const service = createScheduleService({
+    repository,
+    now: () => new Date("2026-08-01T00:00:00.000Z"),
+  });
 
   await assert.rejects(
     service.update(703, scheduleInput()),

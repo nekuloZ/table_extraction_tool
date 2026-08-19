@@ -179,9 +179,9 @@ test("数据单确认和实际信息写入携带完整版本条件", async () =>
     expected_revision: 6,
   });
 
-  assert.match(calls[0].sql, /WHERE id = \$6 AND \(\$7::bigint IS NULL OR revision = \$7\)/);
+  assert.match(calls[0].sql, /WHERE id = \$7 AND \(\$8::bigint IS NULL OR revision = \$8\)/);
   assert.equal(calls[0].params.at(-1), 4);
-  assert.match(calls[1].sql, /WHERE id = \$11 AND \(\$12::bigint IS NULL OR revision = \$12\)/);
+  assert.match(calls[1].sql, /WHERE id = \$12 AND \(\$13::bigint IS NULL OR revision = \$13\)/);
   assert.equal(calls[1].params.at(-1), 5);
   assert.match(calls[2].sql, /WHERE id = \$6 AND \(\$7::bigint IS NULL OR revision = \$7\)/);
   assert.equal(calls[2].params.at(-1), 6);

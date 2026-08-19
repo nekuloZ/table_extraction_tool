@@ -22,6 +22,13 @@ const QIANCHUAN_CALCULATED_METRIC_KEYS = [
   "qianchuanAverageOrderValue",
   "qianchuanNetAverageOrderValue",
   "qianchuanCostPerThousandExposure",
+  "qianchuanHourlyGmv",
+  "qianchuanHourlyNetRevenue",
+  "qianchuanHourlySpend",
+  "qianchuanHourlyExposure",
+  "qianchuanHourlyViewers",
+  "qianchuanHourlyOrders",
+  "qianchuanHourlyNetOrders",
 ];
 
 const QIANCHUAN_CALCULATED_KEY_SET = new Set(

@@ -28,9 +28,9 @@ function factSignals(sheet = {}) {
     signals.push("manual_continuation");
   }
   if (sheet.confirmed_at ?? sheet.confirmedAt) signals.push("completion_record");
-  if (["processing", "needs_review", "completed"].includes(String(sheet.status || ""))) {
-    signals.push("lifecycle_record");
-  }
+  // `processing` / `needs_review` 只是数据单工作流状态。尤其接播等待时，
+  // 系统会写入一个没有指标的 continuation_recompute 占位版本；不能把这种
+  // 状态本身误判为已经发生的直播事实，否则请假取消会被永久拦截。
   return signals;
 }
 
