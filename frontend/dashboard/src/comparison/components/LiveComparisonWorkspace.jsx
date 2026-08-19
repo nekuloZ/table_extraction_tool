@@ -549,18 +549,20 @@ function SessionComparisonMatrix({ selected, source, group, onGroupChange, compa
   const activeGroup = groups.find((item) => item.id === group) || groups[0];
   const fields = metricsForGroup(source, activeGroup);
   const isHostComparison = compareMode === "hosts";
+  const isSingleChain = compareMode === "single";
+  const titleId = isHostComparison ? "comparison-host-matrix-title" : (isSingleChain ? "comparison-single-matrix-title" : "comparison-matrix-title");
 
   return (
-    <section className="comparison-panel comparison-matrix-panel" aria-labelledby="comparison-matrix-title">
+    <section className="comparison-panel comparison-matrix-panel" aria-labelledby={titleId}>
       <header className="comparison-panel-head">
         <div>
-          <h2 id="comparison-matrix-title">{isHostComparison ? "链内主播时段对比" : "场次对比"} · {activeGroup.label}</h2>
-          <p>{isHostComparison ? "同一条连续直播链内，各主播时段的当前来源指标。" : (source === "live" ? "直播数据单字段与系统衍生指标。" : "千川数据单字段与系统衍生指标。")}</p>
+          <h2 id={titleId}>{isHostComparison ? "链内主播时段对比" : (isSingleChain ? "单场数据" : "场次对比")} · {activeGroup.label}</h2>
+          <p>{isHostComparison ? "同一条连续直播链内，各主播时段的当前来源指标。" : (isSingleChain ? "当前连续直播链的来源字段与系统衍生指标。" : (source === "live" ? "直播数据单字段与系统衍生指标。" : "千川数据单字段与系统衍生指标。"))}</p>
         </div>
         <span className="comparison-counter">{fields.length} 个字段</span>
       </header>
       <div className="comparison-selection-strip" aria-label="当前对比场次">
-        <span>{isHostComparison ? "当前直播链" : "比较场次"}</span>
+        <span>{isHostComparison ? "当前直播链" : (isSingleChain ? "当前场次" : "比较场次")}</span>
         {isHostComparison
           ? <span><em>链</em>{selectionLabel(parentChain || {})}</span>
           : selected.map((chain, index) => <span key={chain.chainId}><em>{String(index + 1).padStart(2, "0")}</em>{selectionLabel(chain)}</span>)}
@@ -603,7 +605,7 @@ function SessionComparisonMatrix({ selected, source, group, onGroupChange, compa
           </tbody>
         </table>
       </div>
-      <footer>{isHostComparison ? "仅比较该条直播链内的主播时段；指标来自当前来源，不跨来源补齐。" : "所有数值由当前来源的后端聚合返回；缺值显示“待补录”，不以 0 补齐，也不跨来源回填。"}</footer>
+      <footer>{isHostComparison ? "仅比较该条直播链内的主播时段；指标来自当前来源，不跨来源补齐。" : (isSingleChain ? "当前链的所有数值由当前来源的后端聚合返回；缺值显示“待补录”，不以 0 补齐，也不跨来源回填。" : "所有数值由当前来源的后端聚合返回；缺值显示“待补录”，不以 0 补齐，也不跨来源回填。")}</footer>
     </section>
   );
 }
@@ -625,6 +627,10 @@ function HostSessionComparisonMatrix({ chain, source, group, onGroupChange }) {
   }));
 
   return <SessionComparisonMatrix selected={hostPeriods} source={source} group={group} onGroupChange={onGroupChange} compareMode="hosts" parentChain={chain} />;
+}
+
+function SingleChainMatrix({ chain, source, group, onGroupChange }) {
+  return <SessionComparisonMatrix selected={[chain]} source={source} group={group} onGroupChange={onGroupChange} compareMode="single" />;
 }
 
 /**
@@ -687,6 +693,7 @@ export function LiveComparisonWorkspace({ data }) {
         notice={notice}
       />
       {selected.length >= 2 ? <SessionComparisonMatrix selected={selected} source={data.source} group={groupId} onGroupChange={setGroupId} /> : null}
+      {selected.length === 1 ? <SingleChainMatrix chain={selected[0]} source={data.source} group={groupId} onGroupChange={setGroupId} /> : null}
       {selected.length === 1 ? <HostSessionComparisonMatrix chain={selected[0]} source={data.source} group={groupId} onGroupChange={setGroupId} /> : null}
       {focused ? <ChainEvidence key={focused.chainId} chain={focused} source={data.source} /> : null}
     </div>

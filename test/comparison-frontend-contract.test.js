@@ -45,6 +45,8 @@ test("方案 C 先显示范围与账号汇总，再让运营在全范围手动�
   assert.match(workspace, /row\.chains\.map/);
   assert.match(workspace, /链内主播时段对比/);
   assert.match(workspace, /HostSessionComparisonMatrix/);
+  assert.match(workspace, /单场数据/);
+  assert.match(workspace, /SingleChainMatrix/);
   assert.match(workspace, /全部账号/);
   assert.match(workspace, /按账号缩窄直播链/);
   assert.doesNotMatch(workspace, /activeAccountName|onOpenAccount|comparison-account-tabs/);
