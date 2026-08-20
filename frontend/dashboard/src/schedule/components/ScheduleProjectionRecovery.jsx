@@ -46,7 +46,9 @@ export function ScheduleProjectionRecovery({
                 className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-current/35 bg-ed-surface px-2.5 font-semibold hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${retrying ? "animate-spin" : ""}`} />
-                {retrying ? "重试中…" : "手动重试"}
+                {retrying
+                  ? recovery.pendingLabel || "重试中…"
+                  : recovery.actionLabel || "手动重试"}
               </button>
             ) : null}
           </div>

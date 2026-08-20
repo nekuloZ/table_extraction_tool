@@ -6,22 +6,24 @@ const {
   createQianchuanDataSheetRepository,
 } = require("../src/db");
 const {
+  FACTUAL_CONFLICT_CODE,
   createScheduleProjectionTaskRepository,
 } = require("../src/db/repositories/schedule-projection-task-repository");
 const {
   createScheduleProjectionWorker,
 } = require("../src/services/schedule-projection-worker");
 const {
-  FACTUAL_CONFLICT_CODE,
   createSheetDayProjection,
 } = require("../src/services/sheet-day-projection");
 const { assertGateConnectionString } = require("./postgres-gate-harness");
+
+const BUSINESS_DATE = "2026-10-10";
 
 function gateConnectionString() {
   return assertGateConnectionString(process.env.POSTGRES_GATE_URL);
 }
 
-async function enqueue(pool, businessDate) {
+async function enqueue(pool) {
   await pool.query(
     `
       UPDATE schedule_projection_tasks
@@ -38,8 +40,38 @@ async function enqueue(pool, businessDate) {
       WHERE business_date = $1::date
         AND projection_type = 'data_sheets'
     `,
-    [businessDate]
+    [BUSINESS_DATE]
   );
+}
+
+async function createScheduleEntry(pool, {
+  roomId,
+  roomName,
+  hostName,
+  accountName,
+  startMinute,
+  endMinute,
+}) {
+  const result = await pool.query(
+    `
+      INSERT INTO schedule_entries (
+        schedule_date, room_id, room_name_snapshot, host_names,
+        account_name, start_minute, end_minute, revision
+      )
+      VALUES ($1::date, $2, $3, $4::jsonb, $5, $6, $7, 1)
+      RETURNING id
+    `,
+    [
+      BUSINESS_DATE,
+      roomId,
+      roomName,
+      JSON.stringify([hostName]),
+      accountName,
+      startMinute,
+      endMinute,
+    ]
+  );
+  return Number(result.rows[0].id);
 }
 
 async function main() {
@@ -49,29 +81,25 @@ async function main() {
     await pool.query(
       `
         INSERT INTO schedule_rooms (slot_index, name)
-        VALUES (1, '投影验证直播间')
+        VALUES (1, '水泵验证直播间'), (2, '吹风机验证直播间')
         ON CONFLICT (slot_index) DO UPDATE SET name = EXCLUDED.name
       `
     );
-    const entry = await pool.query(
-      `
-        INSERT INTO schedule_entries (
-          schedule_date, room_id, room_name_snapshot, host_names,
-          account_name, start_minute, end_minute, revision
-        )
-        VALUES ('2026-10-10', 1, '投影验证直播间', '["投影主播"]'::jsonb,
-          '投影账号', 600, 720, 1)
-        RETURNING id
-      `
-    );
-    assert.ok(entry.rows[0]?.id);
+    const waterEntryId = await createScheduleEntry(pool, {
+      roomId: 1,
+      roomName: "水泵验证直播间",
+      hostName: "水泵主播",
+      accountName: "水泵账号",
+      startMinute: 600,
+      endMinute: 720,
+    });
     await pool.query(
       `
         INSERT INTO schedule_projection_tasks (
           business_date, projection_type, generation, status, attempt_count
-        )
-        VALUES ('2026-10-10', 'data_sheets', 1, 'pending', 0)
-      `
+        ) VALUES ($1::date, 'data_sheets', 1, 'pending', 0)
+      `,
+      [BUSINESS_DATE]
     );
 
     const taskRepository = createScheduleProjectionTaskRepository(pool);
@@ -80,105 +108,135 @@ async function main() {
       liveDataSheetRepository: createLiveDataSheetRepository(pool),
       qianchuanDataSheetRepository: createQianchuanDataSheetRepository(pool),
     });
-    const worker = createScheduleProjectionWorker({ repository: taskRepository, projector });
-    const first = await worker.drain({ limit: 1 });
-    assert.equal(first.succeeded, 1);
-    assert.equal(first.blocked, 0);
-
-    let live = await pool.query(`SELECT * FROM live_data_sheets`);
-    let qianchuan = await pool.query(`SELECT * FROM qianchuan_data_sheets`);
-    assert.equal(live.rowCount, 1);
-    assert.equal(qianchuan.rowCount, 1);
-    assert.equal(Number(qianchuan.rows[0].live_data_sheet_id), Number(live.rows[0].id));
-
-    await pool.query(
-      `
-        UPDATE schedule_entries
-        SET start_minute = 630, end_minute = 780, revision = 2
-        WHERE id = $1
-      `,
-      [entry.rows[0].id]
-    );
-    await enqueue(pool, "2026-10-10");
-    const second = await worker.drain({ limit: 1 });
-    assert.equal(second.succeeded, 1);
-    live = await pool.query(`SELECT start_minute, end_minute FROM live_data_sheets`);
-    qianchuan = await pool.query(`SELECT start_minute, end_minute FROM qianchuan_data_sheets`);
-    assert.deepEqual([Number(live.rows[0].start_minute), Number(live.rows[0].end_minute)], [630, 780]);
-    assert.deepEqual([Number(qianchuan.rows[0].start_minute), Number(qianchuan.rows[0].end_minute)], [630, 780]);
-
-    await pool.query(
-      `UPDATE live_data_sheets SET raw_metrics = '{"gmv": 100}'::jsonb`
-    );
-    await pool.query(
-      `
-        UPDATE schedule_entries
-        SET end_minute = 840, revision = 3
-        WHERE id = $1
-      `,
-      [entry.rows[0].id]
-    );
-    await enqueue(pool, "2026-10-10");
-    const blocked = await worker.drain({ limit: 1 });
-    assert.equal(blocked.blocked, 1);
-    const task = await pool.query(
-      `
-        SELECT status, generation, last_error_code
-        FROM schedule_projection_tasks
-        WHERE business_date = '2026-10-10'
-          AND projection_type = 'data_sheets'
-      `
-    );
-    assert.equal(task.rows[0].status, "blocked");
-    assert.equal(task.rows[0].last_error_code, FACTUAL_CONFLICT_CODE);
-    live = await pool.query(`SELECT id, revision, schedule_entry_id, end_minute FROM live_data_sheets`);
-    assert.equal(Number(live.rows[0].end_minute), 780);
-
-    qianchuan = await pool.query(
-      `SELECT id, revision, live_data_sheet_id FROM qianchuan_data_sheets`
-    );
-    const requeued = await projector.preserveFactsAndReproject({
-      businessDate: "2026-10-10",
-      generation: Number(task.rows[0].generation),
-      scheduleRevisions: { [entry.rows[0].id]: 3 },
-      sheetRevisions: {
-        live: { [live.rows[0].id]: Number(live.rows[0].revision) },
-        qianchuan: { [qianchuan.rows[0].id]: Number(qianchuan.rows[0].revision) },
+    const warnings = [];
+    const worker = createScheduleProjectionWorker({
+      repository: taskRepository,
+      projector,
+      onWarning(warning) {
+        warnings.push(warning);
       },
     });
+
+    const first = await worker.drain({ limit: 1 });
+    assert.equal(first.succeeded, 1);
+    const initial = await pool.query(
+      `
+        SELECT live.id AS live_id, live.schedule_entry_id, live.end_minute AS live_end_minute,
+               qian.id AS qian_id, qian.end_minute AS qian_end_minute
+        FROM live_data_sheets AS live
+        JOIN qianchuan_data_sheets AS qian ON qian.live_data_sheet_id = live.id
+        WHERE live.schedule_entry_id = $1
+      `,
+      [waterEntryId]
+    );
+    assert.equal(initial.rowCount, 1);
+    const waterLiveId = Number(initial.rows[0].live_id);
+    const waterQianId = Number(initial.rows[0].qian_id);
+
+    // 只在水泵千川单写入事实，再修改水泵计划并新增吹风机计划。
+    await pool.query(
+      `UPDATE qianchuan_data_sheets SET raw_metrics = '{"gmv": 100}'::jsonb WHERE id = $1`,
+      [waterQianId]
+    );
+    await pool.query(
+      `
+        UPDATE schedule_entries
+        SET end_minute = 780, revision = 2
+        WHERE id = $1
+      `,
+      [waterEntryId]
+    );
+    const fanEntryId = await createScheduleEntry(pool, {
+      roomId: 2,
+      roomName: "吹风机验证直播间",
+      hostName: "吹风机主播",
+      accountName: "吹风机账号",
+      startMinute: 780,
+      endMinute: 900,
+    });
+    await enqueue(pool);
+
+    const second = await worker.drain({ limit: 1 });
+    assert.equal(second.succeeded, 1);
+    assert.equal(second.blocked, 0);
+    assert.equal(second.outcomes[0].projection.preserved.length, 1);
+    assert.equal(second.outcomes[0].projection.preserved[0].scheduleEntryId, waterEntryId);
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].preserved.length, 1);
+
+    const waterAfter = await pool.query(
+      `
+        SELECT live.id AS live_id, live.schedule_entry_id, live.end_minute AS live_end_minute,
+               qian.id AS qian_id, qian.live_data_sheet_id, qian.end_minute AS qian_end_minute,
+               qian.raw_metrics
+        FROM live_data_sheets AS live
+        JOIN qianchuan_data_sheets AS qian ON qian.live_data_sheet_id = live.id
+        WHERE live.id = $1
+      `,
+      [waterLiveId]
+    );
+    assert.equal(Number(waterAfter.rows[0].schedule_entry_id), waterEntryId);
+    assert.equal(Number(waterAfter.rows[0].live_end_minute), 720);
+    assert.equal(Number(waterAfter.rows[0].qian_id), waterQianId);
+    assert.equal(Number(waterAfter.rows[0].live_data_sheet_id), waterLiveId);
+    assert.equal(Number(waterAfter.rows[0].qian_end_minute), 720);
+    assert.equal(Number(waterAfter.rows[0].raw_metrics.gmv), 100);
+
+    const fanAfter = await pool.query(
+      `
+        SELECT live.id AS live_id, live.schedule_entry_id, live.end_minute AS live_end_minute,
+               qian.live_data_sheet_id
+        FROM live_data_sheets AS live
+        JOIN qianchuan_data_sheets AS qian ON qian.live_data_sheet_id = live.id
+        WHERE live.schedule_entry_id = $1
+      `,
+      [fanEntryId]
+    );
+    assert.equal(fanAfter.rowCount, 1);
+    assert.equal(Number(fanAfter.rows[0].live_end_minute), 900);
+    assert.equal(Number(fanAfter.rows[0].live_data_sheet_id), Number(fanAfter.rows[0].live_id));
+
+    // 旧版本留下的 blocked 任务只能由一名请求者以 generation CAS 重新入队。
+    const currentTask = await taskRepository.getProjectionTask({
+      businessDate: BUSINESS_DATE,
+      projectionType: "data_sheets",
+    });
+    await pool.query(
+      `
+        UPDATE schedule_projection_tasks
+        SET status = 'blocked',
+            last_error_code = $2,
+            last_error = 'legacy factual conflict',
+            updated_at = NOW()
+        WHERE business_date = $1::date
+          AND projection_type = 'data_sheets'
+      `,
+      [BUSINESS_DATE, FACTUAL_CONFLICT_CODE]
+    );
+    const retries = await Promise.all([
+      taskRepository.retryBlockedFactualProjectionTask({
+        businessDate: BUSINESS_DATE,
+        projectionType: "data_sheets",
+        generation: currentTask.generation,
+      }),
+      taskRepository.retryBlockedFactualProjectionTask({
+        businessDate: BUSINESS_DATE,
+        projectionType: "data_sheets",
+        generation: currentTask.generation,
+      }),
+    ]);
+    assert.equal(retries.filter(Boolean).length, 1);
+    const requeued = retries.find(Boolean);
     assert.equal(requeued.status, "pending");
-    assert.deepEqual(requeued.archivedLiveSheetIds, [Number(live.rows[0].id)]);
-    assert.deepEqual(requeued.preservedQianchuanSheetIds, [Number(qianchuan.rows[0].id)]);
+    assert.equal(requeued.generation, currentTask.generation + 1);
 
-    const historicalLive = await pool.query(
-      `SELECT schedule_entry_id, end_minute, raw_metrics FROM live_data_sheets WHERE id = $1`,
-      [live.rows[0].id]
+    const final = await worker.drain({ limit: 1 });
+    assert.equal(final.succeeded, 1);
+    const stableFact = await pool.query(
+      `SELECT schedule_entry_id FROM live_data_sheets WHERE id = $1`,
+      [waterLiveId]
     );
-    assert.equal(historicalLive.rows[0].schedule_entry_id, null);
-    assert.equal(Number(historicalLive.rows[0].end_minute), 780);
-    assert.equal(Number(historicalLive.rows[0].raw_metrics.gmv), 100);
-
-    const third = await worker.drain({ limit: 1 });
-    assert.equal(third.succeeded, 1);
-    const currentLive = await pool.query(
-      `
-        SELECT id, end_minute
-        FROM live_data_sheets
-        WHERE schedule_entry_id = $1
-      `,
-      [entry.rows[0].id]
-    );
-    assert.equal(currentLive.rowCount, 1);
-    assert.equal(Number(currentLive.rows[0].end_minute), 840);
-    const currentQianchuan = await pool.query(
-      `
-        SELECT live_data_sheet_id
-        FROM qianchuan_data_sheets
-        WHERE live_data_sheet_id = $1
-      `,
-      [currentLive.rows[0].id]
-    );
-    assert.equal(currentQianchuan.rowCount, 1);
+    assert.equal(Number(stableFact.rows[0].schedule_entry_id), waterEntryId);
     console.log("Wave 2.d sheet day projection PostgreSQL gate passed");
   } finally {
     await pool.end();

@@ -25,6 +25,7 @@ function createScheduleProjectionWorker({
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
   onError = (error) => console.error("Schedule projection worker failed", error),
+  onWarning = (warning) => console.warn("Schedule projection preserved facts", warning),
 } = {}) {
   if (!repository) throw new Error("schedule projection worker requires repository");
   for (const method of [
@@ -69,6 +70,20 @@ function createScheduleProjectionWorker({
           generation: task.generation,
           claimToken,
         });
+        const preserved = Array.isArray(projection?.preserved) ? projection.preserved : [];
+        if (preserved.length) {
+          try {
+            onWarning({
+              event: "schedule_projection_preserved_facts",
+              businessDate: task.businessDate,
+              projectionType: task.projectionType,
+              generation: task.generation,
+              preserved,
+            });
+          } catch (warningError) {
+            onError(warningError);
+          }
+        }
         outcomes.push({ task, status: projection?.status || "stale", projection });
       } catch (error) {
         const exhausted = task.attemptCount >= maxAttempts;

@@ -194,7 +194,8 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
     setProjectionError(null);
     try {
       await api.post(
-        `/api/schedules/projections/${encodeURIComponent(businessDate)}/${encodeURIComponent(projectionType)}/retry`
+        `/api/schedules/projections/${encodeURIComponent(businessDate)}/${encodeURIComponent(projectionType)}/retry`,
+        { generation: task.generation }
       );
       await loadSchedule({ silent: true });
       return { ok: true };

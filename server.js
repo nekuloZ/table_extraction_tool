@@ -210,7 +210,6 @@ async function start() {
     repository: database.scheduleRepository,
     liveDataSheetRepository: database.liveDataSheetRepository,
     collaboration: collaborationNotifier,
-    projectionResolver: sheetDayProjection,
     requestProjectionDrain: () => {
       if (!scheduleProjectionWorker) return null;
       return scheduleProjectionWorker.drain({

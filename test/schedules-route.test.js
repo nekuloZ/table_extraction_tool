@@ -317,7 +317,7 @@ test("主播身份歧义清单和目录 revision 通过稳定 API 契约暴露",
   assert.deepEqual(calls, [["9", { expectedRevision: 4 }]]);
 });
 
-test("排班 API 提供投影状态查询与失败任务人工重试", async () => {
+test("排班 API 提供投影状态查询，并以 generation 重试历史事实阻断", async () => {
   const calls = [];
   const service = {
     async listProjectionStatus(input) {
@@ -336,15 +336,6 @@ test("排班 API 提供投影状态查询与失败任务人工重试", async () 
         code: "PROJECTION_PENDING",
       };
     },
-    async preserveFactsAndReproject(input) {
-      calls.push(["preserve", input]);
-      return {
-        businessDate: input.date,
-        projectionType: input.projectionType,
-        generation: 8,
-        code: "PROJECTION_PENDING",
-      };
-    },
   };
   const app = createApp({
     config: { trustProxy: false },
@@ -357,28 +348,16 @@ test("排班 API 提供投影状态查询与失败任务人工重试", async () 
     .expect(({ body }) => assert.equal(body.data[0].code, "PROJECTION_RETRYING"));
   await request(app)
     .post("/api/schedules/projections/2026-08-12/qianchuan/retry")
+    .send({ generation: 7 })
     .expect(200)
     .expect(({ body }) => assert.equal(body.data.code, "PROJECTION_PENDING"));
   await request(app)
     .post("/api/schedules/projections/2026-08-12/data_sheets/preserve-facts-and-reproject")
-    .send({
-      generation: 7,
-      scheduleRevisions: { 41: 5 },
-      sheetRevisions: { live: { 71: 3 }, qianchuan: { 91: 2 } },
-    })
-    .expect(200)
-    .expect(({ body }) => assert.equal(body.data.generation, 8));
+    .expect(404);
 
   assert.deepEqual(calls, [
     ["list", { start: undefined, end: undefined, date: "2026-08-12" }],
-    ["retry", { date: "2026-08-12", projectionType: "qianchuan" }],
-    ["preserve", {
-      date: "2026-08-12",
-      projectionType: "data_sheets",
-      generation: 7,
-      scheduleRevisions: { 41: 5 },
-      sheetRevisions: { live: { 71: 3 }, qianchuan: { 91: 2 } },
-    }],
+    ["retry", { date: "2026-08-12", projectionType: "qianchuan", generation: 7 }],
   ]);
 });
 

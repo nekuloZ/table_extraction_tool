@@ -8,6 +8,9 @@ const { CONTROL_SHIFT_ASSIGNMENT } = require("../domain/control-shift");
 const { resolveControlShift } = require("../domain/control-shift-resolver");
 const { isScheduleEntryLocked } = require("../domain/schedule-lock");
 const { classifySheetFact } = require("./sheet-fact-classifier");
+const {
+  FACTUAL_CONFLICT_CODE,
+} = require("../db/repositories/schedule-projection-task-repository");
 const { addDays, normalizeDate, scheduleError } = require("./schedule-core");
 const {
   buildScheduleExportWorkbook,
@@ -531,7 +534,6 @@ function createScheduleService({
   syncDataSheets = null,
   liveDataSheetRepository = null,
   projectionRepository = repository,
-  projectionResolver = null,
   requestProjectionDrain = null,
   readinessService = null,
 }) {
@@ -757,12 +759,6 @@ function createScheduleService({
     }
   }
 
-  function requireProjectionResolver() {
-    if (typeof projectionResolver?.preserveFactsAndReproject !== "function") {
-      throw scheduleError("当前服务不支持保留事实后重新投影", 503, "PROJECTION_UNAVAILABLE");
-    }
-  }
-
   function normalizeProjectionType(value) {
     const projectionType = String(value || "").trim();
     if (projectionType !== "data_sheets") {
@@ -785,9 +781,8 @@ function createScheduleService({
     return tasks.map(serializeProjectionTask);
   }
 
-  async function retryProjection({ date, projectionType } = {}) {
+  async function retryProjection({ date, projectionType, generation } = {}) {
     requireProjectionRepository("getProjectionTask");
-    requireProjectionRepository("retryProjectionTask");
     const businessDate = normalizeDate(date);
     const type = normalizeProjectionType(projectionType);
     const current = await projectionRepository.getProjectionTask({
@@ -804,43 +799,42 @@ function createScheduleService({
       throw scheduleError("数据单投影正在处理", 409, "PROJECTION_RETRY_IN_PROGRESS");
     }
     if (current.status === "blocked") {
-      throw scheduleError(
-        "排班变更与已存在数据事实冲突，请先保留事实后重新投影",
-        409,
-        "PROJECTION_FACTUAL_CONFLICT"
-      );
+      const currentErrorCode = String(current.lastErrorCode ?? current.last_error_code ?? "");
+      if (currentErrorCode !== FACTUAL_CONFLICT_CODE) {
+        throw scheduleError("该数据单投影状态已变化，请刷新后确认", 409, "PROJECTION_NOT_RETRYABLE");
+      }
+      const expectedGeneration = Number(generation);
+      if (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 1) {
+        throw scheduleError("投影版本已变化，请刷新后重试", 409, "PROJECTION_RETRY_STALE");
+      }
+      requireProjectionRepository("retryBlockedFactualProjectionTask");
+      const retried = await projectionRepository.retryBlockedFactualProjectionTask({
+        businessDate,
+        projectionType: type,
+        generation: expectedGeneration,
+        now: now(),
+      });
+      if (!retried) {
+        throw scheduleError("投影版本已变化，请刷新后重试", 409, "PROJECTION_RETRY_STALE");
+      }
+      triggerProjectionDrain();
+      return serializeProjectionTask(retried);
     }
+    requireProjectionRepository("retryProjectionTask");
     const retried = await projectionRepository.retryProjectionTask({
       businessDate,
       projectionType: type,
       now: now(),
     });
     if (!retried) {
-      throw scheduleError("数据单投影状态已变化，请刷新后重试", 409, "PROJECTION_RETRY_IN_PROGRESS");
+      throw scheduleError(
+        "数据单投影状态已变化，请刷新后重试",
+        409,
+        "PROJECTION_RETRY_IN_PROGRESS"
+      );
     }
     triggerProjectionDrain();
     return serializeProjectionTask(retried);
-  }
-
-  async function preserveFactsAndReproject({
-    date,
-    projectionType,
-    generation,
-    scheduleRevisions,
-    sheetRevisions,
-  } = {}) {
-    requireProjectionResolver();
-    const businessDate = normalizeDate(date);
-    const type = normalizeProjectionType(projectionType);
-    const resolved = await projectionResolver.preserveFactsAndReproject({
-      businessDate,
-      projectionType: type,
-      generation,
-      scheduleRevisions,
-      sheetRevisions,
-    });
-    triggerProjectionDrain();
-    return serializeProjectionTask(resolved);
   }
 
   function fullDayScope(roomId, scheduleDate) {
@@ -1130,7 +1124,6 @@ function createScheduleService({
 
     listProjectionStatus,
     retryProjection,
-    preserveFactsAndReproject,
 
     async renameRoom(slotValue, roomPatch) {
       const slotIndex = Number(slotValue);

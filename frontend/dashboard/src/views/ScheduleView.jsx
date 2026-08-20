@@ -542,9 +542,9 @@ export function ScheduleView() {
           task.attemptCount > 0 ? ` 已尝试 ${task.attemptCount} 次。` : ""
         }`,
         mode: recovery.mode,
-        actionLabel: "手动重试",
+        actionLabel: recovery.actionLabel || "手动重试",
         pending: retryingProjectionKey === key,
-        pendingLabel: "重试中…",
+        pendingLabel: recovery.pendingLabel || "重试中…",
         onAction: recovery.retryable ? () => retryProjection(task) : null,
       };
     }),

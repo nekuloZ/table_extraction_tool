@@ -1,6 +1,7 @@
 const { withTransaction } = require("./transaction");
 
 const PROJECTION_TYPES = new Set(["data_sheets"]);
+const FACTUAL_CONFLICT_CODE = "SHEET_PROJECTION_FACTUAL_CONFLICT";
 
 function normalizeBusinessDate(value) {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
@@ -225,10 +226,48 @@ function createScheduleProjectionTaskRepository(pool) {
       );
       return serializeTask(result.rows[0]);
     },
+
+    async retryBlockedFactualProjectionTask({
+      businessDate,
+      projectionType,
+      generation,
+      now = new Date(),
+    }) {
+      const result = await pool.query(
+        `
+          UPDATE schedule_projection_tasks
+          SET status = 'pending',
+              generation = generation + 1,
+              attempt_count = 0,
+              last_error = NULL,
+              last_error_code = NULL,
+              last_error_details = NULL,
+              next_attempt_at = $5::timestamptz,
+              claim_token = NULL,
+              lease_until = NULL,
+              updated_at = NOW()
+          WHERE business_date = $1
+            AND projection_type = $2
+            AND generation = $3
+            AND status = 'blocked'
+            AND last_error_code = $4
+          RETURNING *
+        `,
+        [
+          businessDate,
+          requireProjectionType(projectionType),
+          generation,
+          FACTUAL_CONFLICT_CODE,
+          now,
+        ]
+      );
+      return serializeTask(result.rows[0]);
+    },
   };
 }
 
 module.exports = {
+  FACTUAL_CONFLICT_CODE,
   PROJECTION_TYPES,
   createScheduleProjectionTaskRepository,
   serializeTask,

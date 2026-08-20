@@ -475,7 +475,7 @@ test("投影状态以稳定 code 返回，并允许失败任务人工重试", as
   assert.equal(drainCount, 1);
 });
 
-test("事实冲突只能经保留事实后重新投影命令解除", async () => {
+test("历史事实冲突用当前 generation 安全重新入队，不改动数据单关联", async () => {
   const calls = [];
   let drainCount = 0;
   const service = createScheduleService({
@@ -483,42 +483,45 @@ test("事实冲突只能经保留事实后重新投影命令解除", async () =>
     requestProjectionDrain() {
       drainCount += 1;
     },
-    projectionResolver: {
-      async preserveFactsAndReproject(input) {
+    projectionRepository: {
+      async getProjectionTask() {
+        return {
+          businessDate: "2026-08-12",
+          projectionType: "data_sheets",
+          generation: 7,
+          status: "blocked",
+          lastErrorCode: "SHEET_PROJECTION_FACTUAL_CONFLICT",
+        };
+      },
+      async retryBlockedFactualProjectionTask(input) {
         calls.push(input);
         return {
           businessDate: input.businessDate,
           projectionType: input.projectionType,
           generation: 8,
           status: "pending",
-          archivedLiveSheetIds: [71],
-          preservedQianchuanSheetIds: [91],
         };
       },
     },
   });
 
-  const result = await service.preserveFactsAndReproject({
+  const result = await service.retryProjection({
     date: "2026-08-12",
     projectionType: "data_sheets",
     generation: 7,
-    scheduleRevisions: { 41: 5 },
-    sheetRevisions: { live: { 71: 3 }, qianchuan: { 91: 2 } },
   });
 
   assert.equal(result.code, "PROJECTION_PENDING");
-  assert.deepEqual(result.archivedLiveSheetIds, [71]);
   assert.deepEqual(calls, [{
     businessDate: "2026-08-12",
     projectionType: "data_sheets",
     generation: 7,
-    scheduleRevisions: { 41: 5 },
-    sheetRevisions: { live: { 71: 3 }, qianchuan: { 91: 2 } },
+    now: new Date("2026-01-01T00:00:00.000Z"),
   }]);
   assert.equal(drainCount, 1);
 });
 
-test("事实冲突阻断任务不能走通用重试", async () => {
+test("历史事实冲突重试要求当前 generation，CAS 失效时提示刷新", async () => {
   const service = createScheduleService({
     repository: {},
     projectionRepository: {
@@ -531,15 +534,23 @@ test("事实冲突阻断任务不能走通用重试", async () => {
           lastErrorCode: "SHEET_PROJECTION_FACTUAL_CONFLICT",
         };
       },
-      async retryProjectionTask() {
-        throw new Error("不应重试事实冲突");
+      async retryBlockedFactualProjectionTask() {
+        return null;
       },
     },
   });
 
   await assert.rejects(
     () => service.retryProjection({ date: "2026-08-12", projectionType: "data_sheets" }),
-    (error) => error.code === "PROJECTION_FACTUAL_CONFLICT"
+    (error) => error.code === "PROJECTION_RETRY_STALE"
+  );
+  await assert.rejects(
+    () => service.retryProjection({
+      date: "2026-08-12",
+      projectionType: "data_sheets",
+      generation: 7,
+    }),
+    (error) => error.code === "PROJECTION_RETRY_STALE"
   );
 });
 

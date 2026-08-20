@@ -23,6 +23,16 @@ const scheduleActionsFile = path.join(
   "hooks",
   "useScheduleActions.js"
 );
+const scheduleProjectionHookFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "hooks",
+  "useSchedules.js"
+);
 const apiFile = path.join(
   __dirname,
   "..",
@@ -75,6 +85,13 @@ test("排班投影状态只按 code 决定人工重试和刷新反馈", async ()
     projectionRecovery({ code: "PROJECTION_FAILED", projectionType: "live" }).retryable,
     true
   );
+  const factualBlocked = projectionRecovery({
+    code: "PROJECTION_BLOCKED",
+    projectionType: "data_sheets",
+    lastErrorCode: "SHEET_PROJECTION_FACTUAL_CONFLICT",
+  });
+  assert.equal(factualBlocked.retryable, true);
+  assert.equal(factualBlocked.actionLabel, "按最新排班重新投影");
   assert.equal(projectionRecovery({ code: "PROJECTION_SUCCEEDED" }), null);
 });
 
@@ -99,6 +116,7 @@ test("飞书部分发送和未配置能力提供可恢复状态，不泄露后�
 
 test("拖拽、resize、复制粘贴和撤销统一走可恢复操作契约", () => {
   const actions = fs.readFileSync(scheduleActionsFile, "utf8");
+  const projectionHook = fs.readFileSync(scheduleProjectionHookFile, "utf8");
   const apiClient = fs.readFileSync(apiFile, "utf8");
 
   assert.match(actions, /const recoverScheduleOperation/);
@@ -109,6 +127,7 @@ test("拖拽、resize、复制粘贴和撤销统一走可恢复操作契约", ()
   assert.match(actions, /hasLockedEntry/);
   assert.match(actions, /await recoverScheduleOperation\(err\)/);
   assert.doesNotMatch(actions, /alert\(err\.message\)/);
+  assert.match(projectionHook, /\/retry`,\s*\{ generation: task\.generation \}/);
   assert.match(apiClient, /error\.code = data\?\.code/);
   assert.match(apiClient, /error\.details = data\?\.details/);
 });

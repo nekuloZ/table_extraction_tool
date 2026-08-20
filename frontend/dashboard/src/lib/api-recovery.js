@@ -120,6 +120,14 @@ export function scheduleRecovery(error) {
         action: "refresh",
         message: "数据单同步正在处理。请刷新后确认最新状态。",
       };
+    case "PROJECTION_RETRY_STALE":
+      return {
+        code,
+        details,
+        mode: "warning",
+        action: "refresh",
+        message: "数据单同步版本已变化。请刷新后确认最新状态再重试。",
+      };
     case "PROJECTION_NOT_RETRYABLE":
       return {
         code,
@@ -182,6 +190,20 @@ export function projectionRecovery(task) {
   const code = stringValue(task?.code);
   const label = task?.projectionType === "qianchuan" ? "千川数据单" : "直播数据单";
 
+  if (
+    code === "PROJECTION_BLOCKED" &&
+    stringValue(task?.lastErrorCode) === "SHEET_PROJECTION_FACTUAL_CONFLICT"
+  ) {
+    return {
+      code,
+      label,
+      mode: "warning",
+      retryable: true,
+      actionLabel: "按最新排班重新投影",
+      pendingLabel: "重新投影中…",
+      message: `${label}已保留已有实际数据，其他排班可继续同步。可按最新排班重新投影。`,
+    };
+  }
   if (code === "PROJECTION_PENDING") {
     return {
       code,

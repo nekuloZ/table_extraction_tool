@@ -235,3 +235,42 @@ test("投影 worker 以有限退避收敛失败，人工重试开启新的 gener
   assert.equal(retried.generation, 2);
   assert.equal(retried.attemptCount, 0);
 });
+
+test("投影 worker 对同一任务的保留事实只记录一条结构化告警", async () => {
+  const repository = createProjectionRepository([
+    { businessDate: "2026-08-12", projectionType: "data_sheets" },
+  ]);
+  const warnings = [];
+  const worker = createScheduleProjectionWorker({
+    repository,
+    createClaimToken: () => "warning-token",
+    onWarning(warning) {
+      warnings.push(warning);
+    },
+    projector: {
+      async projectDay(input) {
+        return {
+          ...completeClaim(repository, input),
+          preserved: [
+            { scheduleEntryId: 101, liveSheetId: 11, qianchuanSheetId: 21, facts: [] },
+            { scheduleEntryId: 102, liveSheetId: 12, qianchuanSheetId: null, facts: [] },
+          ],
+        };
+      },
+    },
+  });
+
+  const result = await worker.drain({ limit: 1 });
+
+  assert.equal(result.succeeded, 1);
+  assert.deepEqual(warnings, [{
+    event: "schedule_projection_preserved_facts",
+    businessDate: "2026-08-12",
+    projectionType: "data_sheets",
+    generation: 1,
+    preserved: [
+      { scheduleEntryId: 101, liveSheetId: 11, qianchuanSheetId: 21, facts: [] },
+      { scheduleEntryId: 102, liveSheetId: 12, qianchuanSheetId: null, facts: [] },
+    ],
+  }]);
+});
