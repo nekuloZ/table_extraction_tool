@@ -62,6 +62,41 @@ test("修改实际时间由调用方事务传入 client 后排除自身检查重
   assert.equal(calls.some((call) => call.text.includes("qianchuan_data_sheets")), false);
 });
 
+test("实际时间重叠校验会把 PostgreSQL Date 业务日期规范化为 ISO 日期", async () => {
+  const calls = [];
+  const sheet = {
+    id: 8,
+    revision: 3,
+    business_date: new Date("2026-08-21T00:00:00.000Z"),
+    room_id: 1,
+    account_name: "大号",
+  };
+  const client = {
+    async query(text, params) {
+      calls.push({ text, params });
+      if (text.includes("SELECT *") && text.includes("FOR UPDATE")) return { rows: [sheet] };
+      if (text.includes("SELECT id") && text.includes("live_data_sheets")) return { rows: [] };
+      if (text.includes("UPDATE live_data_sheets")) return { rows: [sheet] };
+      return { rows: [] };
+    },
+  };
+  const repository = createLiveActualSegmentRepository();
+
+  await repository.updateLiveContext({
+    client,
+    liveDataSheetId: 8,
+    context: {
+      account_name: "大号",
+      start_minute: 960,
+      end_minute: 1200,
+      expected_revision: 3,
+    },
+  });
+
+  const overlap = calls.find((call) => call.text.includes("AND ($6::bigint IS NULL OR id <> $6)"));
+  assert.equal(overlap.params[2], "2026-08-21");
+});
+
 test("实际信息修改会追加不可变的上下文审计版本", async () => {
   const calls = [];
   const current = {

@@ -10,6 +10,13 @@ function jsonObject(value) {
     : {};
 }
 
+function businessDateText(value) {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? "" : value.toISOString().slice(0, 10);
+  }
+  return typeof value === "string" ? value.slice(0, 10) : "";
+}
+
 function actualContextSnapshot(sheet) {
   return {
     room_id: sheet.room_id ?? null,
@@ -92,7 +99,7 @@ async function assertNoActualSegmentOverlap(
 ) {
   const roomId = Number(context?.room_id);
   const accountName = String(context?.account_name || "").trim();
-  const businessDate = String(context?.business_date || "").slice(0, 10);
+  const businessDate = businessDateText(context?.business_date);
   if (!Number.isInteger(roomId) || roomId <= 0 || !accountName || !businessDate) return;
   const overlap = await client.query(
     `
