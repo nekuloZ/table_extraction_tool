@@ -2,7 +2,6 @@ const { withTransaction } = require("../db/repositories/transaction");
 const { dayLockKey } = require("../db/repositories/schedule-mutation-repository");
 const {
   dateText,
-  findAutomaticPredecessor,
   normalizeDate,
   scheduleContextChanged,
   scheduleSnapshot: createScheduleSnapshot,
@@ -10,6 +9,7 @@ const {
 const { classifySheetFact } = require("./sheet-fact-classifier");
 
 const PROJECTION_TYPE = "data_sheets";
+const FACTUAL_CONFLICT_CODE = "SHEET_PROJECTION_FACTUAL_CONFLICT";
 
 function normalizedId(value) {
   const id = Number(value);
@@ -25,12 +25,20 @@ function projectionBaselineByScheduleId(rows = []) {
   for (const row of rows) {
     const id = scheduleEntryId(row);
     const segmentNo = Number(row.segment_no ?? row.segmentNo ?? 1);
-    // 排班只能创建和更新第 1 段计划基线。后续段是实际续播，
-    // 即使仍关联同一排班，也不允许投影把它当作可覆盖的计划数据。
+    // 排班只更新基础场次；后续续播是实际数据，不允许投影覆盖。
     if (!id || segmentNo !== 1) continue;
     result.set(id, row);
   }
   return result;
+}
+
+function isWaitingWithoutActualInput(row = {}) {
+  const occurrenceState = String(
+    row.occurrence_state ?? row.occurrenceState ?? "waiting"
+  );
+  return occurrenceState === "waiting" && !Boolean(
+    row.has_actual_input ?? row.hasActualInput
+  );
 }
 
 function taskIdentityMatches(task, { generation, claimToken }) {
@@ -45,7 +53,6 @@ function taskIdentityMatches(task, { generation, claimToken }) {
 function qianchuanSnapshotFromLive(sheet = {}) {
   return {
     schedule_entry_id: scheduleEntryId(sheet),
-    live_data_sheet_id: normalizedId(sheet.id),
     room_id: normalizedId(sheet.room_id ?? sheet.roomId),
     room_name_snapshot: String(
       sheet.room_name_snapshot ?? sheet.roomNameSnapshot ?? sheet.room_name ?? sheet.roomName ?? ""
@@ -76,8 +83,6 @@ function preservedFactItem(domain, sheet, signals) {
   };
 }
 
-// 排班只拥有数据单的计划快照。任何已录入事实的基础单或千川单都冻结这对
-// 数据单；本条排班不更新，但同一天其他排班仍会继续投影。
 function resolveScheduleProjectionChange({ snapshot, existing, qianchuan = null }) {
   if (!existing) return { snapshot, existing: null, operation: "create" };
 
@@ -117,7 +122,110 @@ function resolveScheduleProjectionChange({ snapshot, existing, qianchuan = null 
     };
   }
 
-  return { snapshot, existing, operation: liveChanged ? "update" : "none" };
+  return {
+    snapshot,
+    existing,
+    operation: isWaitingWithoutActualInput(existing) && liveChanged ? "update" : "none",
+  };
+}
+
+function conflictItem({ domain, sheet, signals }) {
+  return {
+    domain,
+    sheetId: Number(sheet.id),
+    revision: Number(sheet.revision || 1),
+    scheduleEntryId: scheduleEntryId(sheet),
+    signals,
+  };
+}
+
+function projectionError(message, { status = 409, code, details = null } = {}) {
+  const error = new Error(message);
+  error.status = status;
+  error.code = code;
+  if (details) error.details = details;
+  return error;
+}
+
+function objectValue(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+function revisionMap(value, fieldName) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw projectionError(`${fieldName}缺失，请刷新后重试`, {
+      code: "SHEET_PROJECTION_RESOLUTION_STALE",
+    });
+  }
+  const result = new Map();
+  for (const [idText, revisionValue] of Object.entries(value)) {
+    const id = normalizedId(idText);
+    const revision = Number(revisionValue);
+    if (!id || !Number.isSafeInteger(revision) || revision < 1) {
+      throw projectionError(`${fieldName}无效，请刷新后重试`, {
+        code: "SHEET_PROJECTION_RESOLUTION_STALE",
+      });
+    }
+    result.set(id, revision);
+  }
+  return result;
+}
+
+function parseTaskDetails(value) {
+  if (!value) return {};
+  if (typeof value === "string") {
+    try {
+      return objectValue(JSON.parse(value));
+    } catch {
+      return {};
+    }
+  }
+  return objectValue(value);
+}
+
+function assertRevisionMapMatches(rows, expected, fieldName) {
+  const ids = [...new Set(rows.map((row) => normalizedId(row.id)).filter(Boolean))].sort(
+    (left, right) => left - right
+  );
+  if (expected.size !== ids.length || ids.some((id) => !expected.has(id))) {
+    throw projectionError(`${fieldName}已变化，请刷新后重试`, {
+      code: "SHEET_PROJECTION_RESOLUTION_STALE",
+    });
+  }
+  for (const row of rows) {
+    const id = normalizedId(row.id);
+    if (expected.get(id) !== Number(row.revision || 1)) {
+      throw projectionError(`${fieldName}已变化，请刷新后重试`, {
+        code: "SHEET_PROJECTION_RESOLUTION_STALE",
+        details: { sheetId: id, actualRevision: Number(row.revision || 1) },
+      });
+    }
+  }
+}
+
+async function loadResolutionRows(client, scheduleIds) {
+  const liveResult = await client.query(
+    `
+      SELECT *
+      FROM live_data_sheets
+      WHERE schedule_entry_id = ANY($1::bigint[])
+      ORDER BY id
+      FOR UPDATE
+    `,
+    [scheduleIds]
+  );
+  const liveRows = liveResult.rows;
+  const qianResult = await client.query(
+    `
+      SELECT *
+      FROM qianchuan_data_sheets
+      WHERE schedule_entry_id = ANY($1::bigint[])
+      ORDER BY id
+      FOR UPDATE
+    `,
+    [scheduleIds]
+  );
+  return { liveRows, qianchuanRows: qianResult.rows };
 }
 
 async function lockContinuityScopes(client, businessDate) {
@@ -189,7 +297,7 @@ async function listLiveRowsForProjection(client, businessDate) {
   return result.rows;
 }
 
-async function listQianchuanRowsForProjection(client, businessDate, liveSheetIds) {
+async function listQianchuanRowsForProjection(client, businessDate, scheduleIds) {
   const result = await client.query(
     `
       SELECT
@@ -210,12 +318,12 @@ async function listQianchuanRowsForProjection(client, businessDate, liveSheetIds
       WHERE sheet.business_date = $1::date
         OR (
           cardinality($2::bigint[]) > 0
-          AND sheet.live_data_sheet_id = ANY($2::bigint[])
+          AND sheet.schedule_entry_id = ANY($2::bigint[])
         )
       ORDER BY sheet.id
       FOR UPDATE OF sheet
     `,
-    [businessDate, liveSheetIds]
+    [businessDate, scheduleIds]
   );
   return result.rows;
 }
@@ -259,6 +367,38 @@ async function markTaskSucceeded(client, task) {
   return result.rows[0] || null;
 }
 
+async function blockTaskForConflict(client, task, conflicts) {
+  const details = { conflicts };
+  const result = await client.query(
+    `
+      UPDATE schedule_projection_tasks
+      SET status = 'blocked',
+          last_error = '排班变更会覆盖已存在的数据事实',
+          last_error_code = $5,
+          last_error_details = $6::jsonb,
+          next_attempt_at = NULL,
+          claim_token = NULL,
+          lease_until = NULL,
+          updated_at = NOW()
+      WHERE business_date = $1::date
+        AND projection_type = $2
+        AND generation = $3
+        AND status = 'claimed'
+        AND claim_token = $4::uuid
+      RETURNING *
+    `,
+    [
+      task.business_date,
+      task.projection_type,
+      task.generation,
+      task.claim_token,
+      FACTUAL_CONFLICT_CODE,
+      JSON.stringify(details),
+    ]
+  );
+  return result.rows[0] ? { status: "blocked", code: FACTUAL_CONFLICT_CODE, details } : { status: "stale" };
+}
+
 async function archiveDeletedScheduleSheets(client, rows, activeScheduleIds) {
   const ids = rows
     .filter((row) => {
@@ -270,47 +410,21 @@ async function archiveDeletedScheduleSheets(client, rows, activeScheduleIds) {
   const result = await client.query(
     `
       UPDATE live_data_sheets
-      SET schedule_entry_id = NULL,
+      SET status = 'not_started',
+          occurrence_state = 'not_started',
+          not_started_reason = '排班已取消或删除，未录入实际数据',
+          final_metrics = '{}'::jsonb,
+          error_message = NULL,
           updated_at = NOW(),
           revision = revision + 1
       WHERE id = ANY($1::bigint[])
+        AND occurrence_state = 'waiting'
+        AND has_actual_input = FALSE
       RETURNING id
     `,
     [ids]
   );
   return result.rowCount;
-}
-
-async function updateNewAutomaticContinuations(client, tableName, createdRows, businessDate) {
-  if (!createdRows.length) return 0;
-  const result = await client.query(
-    `
-      SELECT *
-      FROM ${tableName}
-      WHERE business_date >= ($1::date - INTERVAL '1 day')::date
-        AND business_date <= $1::date
-      ORDER BY business_date, start_minute, room_name, id
-    `,
-    [businessDate]
-  );
-  let updated = 0;
-  for (const row of createdRows) {
-    const predecessor = findAutomaticPredecessor(row, result.rows);
-    if (!predecessor) continue;
-    const change = await client.query(
-      `
-        UPDATE ${tableName}
-        SET predecessor_sheet_id = $1,
-            updated_at = NOW(),
-            revision = revision + 1
-        WHERE id = $2
-          AND continuation_mode = 'auto'
-      `,
-      [predecessor.id, row.id]
-    );
-    updated += change.rowCount;
-  }
-  return updated;
 }
 
 function createSheetDayProjection({
@@ -324,6 +438,139 @@ function createSheetDayProjection({
   }
 
   return {
+    async preserveFactsAndReproject({
+      businessDate,
+      projectionType = PROJECTION_TYPE,
+      generation,
+      scheduleRevisions,
+      sheetRevisions,
+    } = {}) {
+      if (projectionType !== PROJECTION_TYPE) {
+        throw projectionError("数据单投影类型无效", {
+          status: 400,
+          code: "SHEET_PROJECTION_RESOLUTION_INVALID",
+        });
+      }
+      const date = normalizeDate(businessDate);
+      const expectedGeneration = Number(generation);
+      if (!Number.isSafeInteger(expectedGeneration) || expectedGeneration < 1) {
+        throw projectionError("冲突投影版本缺失，请刷新后重试", {
+          code: "SHEET_PROJECTION_RESOLUTION_STALE",
+        });
+      }
+      const expectedScheduleRevisions = revisionMap(scheduleRevisions, "当前排班 revision");
+      const expectedLiveRevisions = revisionMap(
+        objectValue(sheetRevisions).live,
+        "直播数据单 revision"
+      );
+      const expectedQianchuanRevisions = revisionMap(
+        objectValue(sheetRevisions).qianchuan,
+        "千川数据单 revision"
+      );
+
+      return withTransaction(pool, async (client) => {
+        await lockContinuityScopes(client, date);
+        const taskResult = await client.query(
+          `
+            SELECT *
+            FROM schedule_projection_tasks
+            WHERE business_date = $1::date
+              AND projection_type = $2
+            FOR UPDATE
+          `,
+          [date, PROJECTION_TYPE]
+        );
+        const task = taskResult.rows[0] || null;
+        if (
+          !task ||
+          String(task.status) !== "blocked" ||
+          Number(task.generation) !== expectedGeneration ||
+          String(task.last_error_code || "") !== FACTUAL_CONFLICT_CODE
+        ) {
+          throw projectionError("投影冲突状态已变化，请刷新后重试", {
+            code: "SHEET_PROJECTION_RESOLUTION_STALE",
+          });
+        }
+
+        const conflicts = parseTaskDetails(task.last_error_details).conflicts;
+        if (!Array.isArray(conflicts) || !conflicts.length) {
+          throw projectionError("投影冲突上下文缺失，不能解除", {
+            code: "SHEET_PROJECTION_RESOLUTION_INVALID",
+          });
+        }
+        const scheduleIds = [
+          ...new Set(conflicts.map((item) => normalizedId(item.scheduleEntryId)).filter(Boolean)),
+        ].sort((left, right) => left - right);
+        if (!scheduleIds.length) {
+          throw projectionError("投影冲突缺少排班身份，不能解除", {
+            code: "SHEET_PROJECTION_RESOLUTION_INVALID",
+          });
+        }
+        const scheduleResult = await client.query(
+          `
+            SELECT id, revision
+            FROM schedule_entries
+            WHERE schedule_date = $1::date
+              AND id = ANY($2::bigint[])
+            ORDER BY id
+            FOR UPDATE
+          `,
+          [date, scheduleIds]
+        );
+        assertRevisionMapMatches(
+          scheduleResult.rows,
+          expectedScheduleRevisions,
+          "当前排班"
+        );
+
+        const { liveRows, qianchuanRows } = await loadResolutionRows(client, scheduleIds);
+        if (!liveRows.length) {
+          throw projectionError("冲突数据单已变化，请刷新后重试", {
+            code: "SHEET_PROJECTION_RESOLUTION_STALE",
+          });
+        }
+        assertRevisionMapMatches(liveRows, expectedLiveRevisions, "直播数据单");
+        assertRevisionMapMatches(qianchuanRows, expectedQianchuanRevisions, "千川数据单");
+
+        // 实际数据单仍保留排班关联作追溯；解除投影阻断只允许重新排队，
+        // 不能把既有实际事实改成没有来源的孤儿记录。
+        const preservedLiveSheetIds = liveRows.map((row) => Number(row.id));
+        const requeued = await client.query(
+          `
+            UPDATE schedule_projection_tasks
+            SET status = 'pending',
+                generation = generation + 1,
+                attempt_count = 0,
+                last_error = NULL,
+                last_error_code = NULL,
+                last_error_details = NULL,
+                next_attempt_at = NOW(),
+                claim_token = NULL,
+                lease_until = NULL,
+                updated_at = NOW()
+            WHERE business_date = $1::date
+              AND projection_type = $2
+              AND generation = $3
+              AND status = 'blocked'
+              AND last_error_code = $4
+            RETURNING *
+          `,
+          [date, PROJECTION_TYPE, expectedGeneration, FACTUAL_CONFLICT_CODE]
+        );
+        if (!requeued.rows[0]) {
+          throw projectionError("投影冲突状态已变化，请刷新后重试", {
+            code: "SHEET_PROJECTION_RESOLUTION_STALE",
+          });
+        }
+        return {
+          ...requeued.rows[0],
+          archivedLiveSheetIds: [],
+          preservedLiveSheetIds,
+          preservedQianchuanSheetIds: qianchuanRows.map((row) => Number(row.id)),
+        };
+      });
+    },
+
     async projectDay({ businessDate, projectionType = PROJECTION_TYPE, generation, claimToken } = {}) {
       if (projectionType !== PROJECTION_TYPE) {
         throw new Error("sheet day projection requires data_sheets projectionType");
@@ -360,11 +607,11 @@ function createSheetDayProjection({
         const qianRows = await listQianchuanRowsForProjection(
           client,
           date,
-          liveRows.map((row) => Number(row.id))
+          liveRows.map(scheduleEntryId).filter(Boolean)
         );
-        const qianByLiveId = new Map(
+        const qianByScheduleId = new Map(
           qianRows
-            .map((row) => [normalizedId(row.live_data_sheet_id), row])
+            .map((row) => [scheduleEntryId(row), row])
             .filter(([id]) => id)
         );
 
@@ -373,11 +620,13 @@ function createSheetDayProjection({
         for (const scheduleRow of scheduleRows) {
           const snapshot = createScheduleSnapshot(scheduleRow, { includeScheduleNotes: true });
           const existing = liveByScheduleId.get(snapshot.schedule_entry_id) || null;
-          const qian = existing ? qianByLiveId.get(Number(existing.id)) || null : null;
+          const qianchuan = existing
+            ? qianByScheduleId.get(snapshot.schedule_entry_id) || null
+            : null;
           const change = resolveScheduleProjectionChange({
             snapshot,
             existing,
-            qianchuan: qian,
+            qianchuan,
           });
           changes.push(change);
           if (change.preserved) preserved.push(change.preserved);
@@ -402,32 +651,27 @@ function createSheetDayProjection({
         }
 
         const createdQianchuan = [];
-        for (const liveSheet of [...createdLive, ...updatedLive, ...changes.filter((item) => item.operation === "none").map((item) => item.existing)]) {
-          if (!liveSheet) continue;
-          const qianSnapshot = qianchuanSnapshotFromLive(liveSheet);
-          const existing = qianByLiveId.get(Number(liveSheet.id)) || null;
+        for (const change of changes) {
+          if (change.operation === "preserve") continue;
+          const qianSnapshot = qianchuanSnapshotFromLive(change.snapshot);
+          const liveSheet = liveByScheduleId.get(change.snapshot.schedule_entry_id) || change.existing;
+          const existing = qianByScheduleId.get(change.snapshot.schedule_entry_id) || null;
           if (!existing) {
             const created = await qianRepository.createFromSchedule(qianSnapshot);
             if (created) createdQianchuan.push(created);
             continue;
           }
-          if (scheduleContextChanged(existing, qianSnapshot)) {
+          if (
+            isWaitingWithoutActualInput(liveSheet) &&
+            !classifySheetFact(existing).isFactual &&
+            scheduleContextChanged(existing, qianSnapshot)
+          ) {
             await qianRepository.updateFromSchedule(existing.id, qianSnapshot);
           }
         }
 
-        const liveContinuations = await updateNewAutomaticContinuations(
-          client,
-          "live_data_sheets",
-          createdLive,
-          date
-        );
-        const qianchuanContinuations = await updateNewAutomaticContinuations(
-          client,
-          "qianchuan_data_sheets",
-          createdQianchuan,
-          date
-        );
+        const liveContinuations = 0;
+        const qianchuanContinuations = 0;
         const completed = await markTaskSucceeded(client, task);
         if (!completed) return { status: "stale" };
         return {
@@ -446,9 +690,11 @@ function createSheetDayProjection({
 }
 
 module.exports = {
+  FACTUAL_CONFLICT_CODE,
   PROJECTION_TYPE,
   createSheetDayProjection,
   projectionBaselineByScheduleId,
+  isWaitingWithoutActualInput,
   qianchuanSnapshotFromLive,
   resolveScheduleProjectionChange,
   taskIdentityMatches,
