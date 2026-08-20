@@ -4,6 +4,7 @@ import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import {
   chooseSelectedRoom,
   chooseSelectedSheetId,
+  listVisibleLiveDataSheets,
 } from "@/live-data/lib/sheets";
 
 export function useSheets(selectedDate) {
@@ -72,7 +73,7 @@ export function useSheets(selectedDate) {
         ) {
           return { ok: false, superseded: true };
         }
-        const sheets = result.data.sheets || [];
+        const sheets = listVisibleLiveDataSheets(result.data.sheets || []);
         const issues = result.data.issues || [];
         const businessDate = result.data.businessDate || selectedDate;
         const nextSelectedRoom = chooseSelectedRoom(sheets, selectedRoomRef.current);

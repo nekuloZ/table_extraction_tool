@@ -94,7 +94,6 @@ export function SheetList({
             <option value="needs_review">待确认</option>
             <option value="waiting_predecessor">等待前序</option>
             <option value="completed">已完成</option>
-            <option value="not_started">未开播</option>
             <option value="failed">识别失败</option>
           </select>
         </label>

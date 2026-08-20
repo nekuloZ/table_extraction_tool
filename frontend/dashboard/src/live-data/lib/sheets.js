@@ -4,12 +4,23 @@ export function isProcessedSheet(sheet) {
   return PROCESSED_SHEET_STATUSES.has(sheet?.status);
 }
 
+// 未开播数据单保留在后端审计中，但不应占用运营当天的数据单队列。
+export function isHiddenLiveDataSheet(sheet) {
+  return sheet?.status === "not_started";
+}
+
+export function listVisibleLiveDataSheets(sheets = []) {
+  return sheets.filter((sheet) => !isHiddenLiveDataSheet(sheet));
+}
+
 export function canDeleteActualSegment(sheet) {
   return Number(sheet?.segmentNo ?? sheet?.segment_no ?? 1) > 1;
 }
 
 export function buildDayProgress(sheets = []) {
-  const activeSheets = sheets.filter((sheet) => !sheet.isScheduleOrphaned);
+  const activeSheets = listVisibleLiveDataSheets(sheets).filter(
+    (sheet) => !sheet.isScheduleOrphaned
+  );
   const total = activeSheets.length;
   const processed = activeSheets.filter(isProcessedSheet).length;
   const remaining = Math.max(0, total - processed);
@@ -31,12 +42,18 @@ export function buildDayProgress(sheets = []) {
   };
 }
 export function listSheetRooms(sheets = []) {
-  return [...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean))];
+  return [
+    ...new Set(
+      listVisibleLiveDataSheets(sheets)
+        .map((sheet) => sheet.roomName)
+        .filter(Boolean)
+    ),
+  ];
 }
 
 export function buildRoomTabs(sheets = [], selectedRoom = "") {
   const counts = new Map();
-  for (const sheet of sheets) {
+  for (const sheet of listVisibleLiveDataSheets(sheets)) {
     if (!sheet.roomName) continue;
     counts.set(sheet.roomName, (counts.get(sheet.roomName) || 0) + 1);
   }
@@ -47,8 +64,8 @@ export function buildRoomTabs(sheets = [], selectedRoom = "") {
 }
 
 export function chooseSelectedRoom(sheets = [], previousRoom = "") {
-  if (previousRoom) return previousRoom;
   const rooms = listSheetRooms(sheets);
+  if (previousRoom && rooms.includes(previousRoom)) return previousRoom;
   return rooms[0] || "";
 }
 
@@ -65,13 +82,20 @@ export function chooseSelectedSheetId(
 }
 
 export function filterSheetsForRoom(sheets = [], selectedRoom = "") {
+  const visibleSheets = listVisibleLiveDataSheets(sheets);
   return selectedRoom
-    ? sheets.filter((sheet) => sheet.roomName === selectedRoom)
-    : sheets;
+    ? visibleSheets.filter((sheet) => sheet.roomName === selectedRoom)
+    : visibleSheets;
 }
 
 export function listHostsForSheets(sheets = []) {
-  return [...new Set(sheets.map((sheet) => sheet.hostName).filter(Boolean))];
+  return [
+    ...new Set(
+      listVisibleLiveDataSheets(sheets)
+        .map((sheet) => sheet.hostName)
+        .filter(Boolean)
+    ),
+  ];
 }
 
 export function filterSheets(

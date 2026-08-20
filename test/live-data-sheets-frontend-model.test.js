@@ -59,16 +59,16 @@ test("只有手动新增的续播数据单可以删除", async () => {
   assert.equal(canDeleteActualSegment({ segmentNo: 2 }), true);
 });
 
-test("直播数据单前端模型按完成和未开播统计当天进度", async () => {
+test("直播数据单前端模型仅按可见数据单统计当天进度", async () => {
   const { buildDayProgress } = await import(modelUrl);
 
   const progress = buildDayProgress(sampleSheets);
 
-  assert.equal(progress.total, 4);
-  assert.equal(progress.processed, 2);
+  assert.equal(progress.total, 3);
+  assert.equal(progress.processed, 1);
   assert.equal(progress.remaining, 2);
-  assert.equal(progress.percent, 50);
-  assert.equal(progress.headerText, "4 场排班 · 2 场已处理");
+  assert.equal(progress.percent, 33);
+  assert.equal(progress.headerText, "3 场排班 · 1 场已处理");
   assert.equal(progress.listText, "还有 2 条数据单需要处理");
   assert.equal(
     buildDayProgress([]).headerText,
@@ -80,7 +80,6 @@ test("直播数据单前端模型生成房间 tab 和列表筛选结果", async 
 
   assert.deepEqual(buildRoomTabs(sampleSheets), [
     { roomName: "吹风机直播间", count: 3 },
-    { roomName: "水泵直播间", count: 1 },
   ]);
   assert.deepEqual(buildRoomTabs([], "水泵直播间"), [
     { roomName: "水泵直播间", count: 0 },
@@ -102,9 +101,9 @@ test("直播数据单前端模型生成房间 tab 和列表筛选结果", async 
 test("直播数据单前端模型选择默认房间和优先处理未完成场次", async () => {
   const { chooseSelectedRoom, chooseSelectedSheetId } = await import(modelUrl);
 
-  assert.equal(chooseSelectedRoom(sampleSheets, "水泵直播间"), "水泵直播间");
-  assert.equal(chooseSelectedRoom(sampleSheets, "不存在"), "不存在");
-  assert.equal(chooseSelectedRoom([], "水泵直播间"), "水泵直播间");
+  assert.equal(chooseSelectedRoom(sampleSheets, "水泵直播间"), "吹风机直播间");
+  assert.equal(chooseSelectedRoom(sampleSheets, "不存在"), "吹风机直播间");
+  assert.equal(chooseSelectedRoom([], "水泵直播间"), "");
 
   assert.equal(
     chooseSelectedSheetId(sampleSheets, 1, { preserveSelection: true }),
@@ -124,6 +123,6 @@ test("直播数据单前端模型选择默认房间和优先处理未完成场�
       preserveSelection: true,
       selectedRoom: "水泵直播间",
     }),
-    3
+    null
   );
 });
