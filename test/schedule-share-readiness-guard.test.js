@@ -33,7 +33,9 @@ test("share create 在同一事务重算 readiness，阻断时不写 record", as
         return {
           rows: [{
             id: 18,
-            schedule_date: "2026-08-20",
+            // 就绪度只会阻断尚未开始的场次；使用固定未来日期，避免测试
+            // 随真实日期推进而从 ACCOUNT_MISSING 偏离到后续 SQL 分支。
+            schedule_date: "2099-08-20",
             start_minute: 600,
             room_id: 1,
             account_name: null,
@@ -45,7 +47,7 @@ test("share create 在同一事务重算 readiness，阻断时不写 record", as
         };
       }
       if (sql.includes("FROM schedule_scope_revisions")) {
-        return { rows: [{ schedule_date: "2026-08-20", generation: 2 }] };
+        return { rows: [{ schedule_date: "2099-08-20", generation: 2 }] };
       }
       if (sql.includes("FROM schedule_share_records")) return { rows: [] };
       throw new Error(`unexpected SQL: ${sql}`);
@@ -56,7 +58,7 @@ test("share create 在同一事务重算 readiness，阻断时不写 record", as
     repository.createShareRecord({
       requestId: "share-readiness-guard",
       roomId: 1,
-      scheduleDate: "2026-08-20",
+      scheduleDate: "2099-08-20",
       expectedGeneration: 2,
       expectedRoomRevision: 3,
       idempotencyKey: "00000000-0000-4000-8000-000000000001",
