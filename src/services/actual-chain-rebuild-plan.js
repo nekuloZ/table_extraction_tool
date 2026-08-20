@@ -25,6 +25,10 @@ function sourceMetricsPresent(sheet) {
   );
 }
 
+function occurrenceState(sheet) {
+  return String(sheet?.occurrence_state ?? sheet?.occurrenceState ?? "").trim();
+}
+
 function chainSummary(chain, startDate, endDate) {
   const sheetIds = chain.sheets
     .map((sheet) => Number(sheet.sourceSheetId))
@@ -62,8 +66,11 @@ function buildActualChainRebuildPlan({ rows = [], startDate, endDate } = {}) {
   if (!normalizedStart || !normalizedEnd || normalizedStart > normalizedEnd) {
     throw new Error("实际链重算日期范围无效");
   }
+  // 该脚本只回放已经形成的实际数据。waiting/not_started 是排班或直播中
+  // 的数据单，不能作为历史实际链的端点，更不能把相邻的 recorded 链误判为分叉。
+  const recordedRows = rows.filter((row) => occurrenceState(row) === "recorded");
   const topologyChains = buildTopologyChains(
-    rows.map((row) => normalizeSheet("live", row))
+    recordedRows.map((row) => normalizeSheet("live", row))
   );
   const chains = topologyChains
     .map((chain) => chainSummary(chain, normalizedStart, normalizedEnd))
@@ -78,6 +85,8 @@ function buildActualChainRebuildPlan({ rows = [], startDate, endDate } = {}) {
       endDate: addDays(normalizedEnd, 1),
     },
     inspectedSheetCount: rows.length,
+    recordedSheetCount: recordedRows.length,
+    excludedNonRecordedSheetCount: rows.length - recordedRows.length,
     chainCount: chains.length,
     readyChainCount: ready.length,
     skippedChainCount: skipped.length,
@@ -90,5 +99,6 @@ function buildActualChainRebuildPlan({ rows = [], startDate, endDate } = {}) {
 module.exports = {
   addDays,
   buildActualChainRebuildPlan,
+  occurrenceState,
   sourceMetricsPresent,
 };

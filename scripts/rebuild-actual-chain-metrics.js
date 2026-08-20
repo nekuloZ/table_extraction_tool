@@ -19,6 +19,8 @@ function compactPlan(plan) {
     range: `${plan.startDate} ~ ${plan.endDate}`,
     topologyRange: plan.topologyRange,
     inspectedSheetCount: plan.inspectedSheetCount,
+    recordedSheetCount: plan.recordedSheetCount,
+    excludedNonRecordedSheetCount: plan.excludedNonRecordedSheetCount,
     chainCount: plan.chainCount,
     readyChainCount: plan.readyChainCount,
     skippedChainCount: plan.skippedChainCount,

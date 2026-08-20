@@ -59,7 +59,7 @@ test("实际链重算遇到端点分叉只报告 topology_unconfirmed，不会�
   assert.deepEqual(plan.skipped[0].sheetIds, [1, 2, 3]);
 });
 
-test("实际链重算不把 waiting 输入当作可切换记录", () => {
+test("实际链重算排除 waiting 数据单，避免它阻塞已录入实际链", () => {
   const plan = buildActualChainRebuildPlan({
     startDate: "2026-08-17",
     endDate: "2026-08-17",
@@ -75,6 +75,9 @@ test("实际链重算不把 waiting 输入当作可切换记录", () => {
     ],
   });
 
-  assert.equal(plan.readyChainCount, 0);
-  assert.equal(plan.skipped[0].reason, "chain_not_recorded");
+  assert.equal(plan.recordedSheetCount, 1);
+  assert.equal(plan.excludedNonRecordedSheetCount, 1);
+  assert.equal(plan.readyChainCount, 1);
+  assert.equal(plan.skippedChainCount, 0);
+  assert.deepEqual(plan.ready[0].sheetIds, [1]);
 });
