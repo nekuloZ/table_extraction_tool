@@ -2,6 +2,7 @@ const { withTransaction } = require("../db/repositories/transaction");
 const { dayLockKey } = require("../db/repositories/schedule-mutation-repository");
 const {
   dateText,
+  isScheduleContextOverridden,
   normalizeDate,
   scheduleContextChanged,
   scheduleSnapshot: createScheduleSnapshot,
@@ -50,27 +51,33 @@ function taskIdentityMatches(task, { generation, claimToken }) {
   );
 }
 
-function qianchuanSnapshotFromLive(sheet = {}) {
+function qianchuanSnapshotFromSchedule(
+  scheduleSnapshot = {},
+  { liveDataSheetId = null } = {}
+) {
   return {
-    schedule_entry_id: scheduleEntryId(sheet),
-    room_id: normalizedId(sheet.room_id ?? sheet.roomId),
+    // 千川指标与实际上下文独立；此处仅用排班快照创建其自身预填上下文，
+    // 再以 live_data_sheet_id 关联到对应的实际直播单。
+    schedule_entry_id: scheduleEntryId(scheduleSnapshot),
+    live_data_sheet_id: normalizedId(liveDataSheetId),
+    room_id: normalizedId(scheduleSnapshot.room_id ?? scheduleSnapshot.roomId),
     room_name_snapshot: String(
-      sheet.room_name_snapshot ?? sheet.roomNameSnapshot ?? sheet.room_name ?? sheet.roomName ?? ""
+      scheduleSnapshot.room_name_snapshot ?? scheduleSnapshot.roomNameSnapshot ?? scheduleSnapshot.room_name ?? scheduleSnapshot.roomName ?? ""
     ),
-    business_date: dateText(sheet.business_date ?? sheet.businessDate),
-    room_name: String(sheet.room_name ?? sheet.roomName ?? ""),
-    host_name: String(sheet.host_name ?? sheet.hostName ?? ""),
-    account_name: String(sheet.account_name ?? sheet.accountName ?? ""),
-    operator_name: String(sheet.operator_name ?? sheet.operatorName ?? ""),
-    start_minute: Number(sheet.start_minute ?? sheet.startMinute),
-    end_minute: Number(sheet.end_minute ?? sheet.endMinute),
-    schedule_context: sheet.schedule_context ?? sheet.scheduleContext ?? {},
+    business_date: dateText(scheduleSnapshot.business_date ?? scheduleSnapshot.businessDate),
+    room_name: String(scheduleSnapshot.room_name ?? scheduleSnapshot.roomName ?? ""),
+    host_name: String(scheduleSnapshot.host_name ?? scheduleSnapshot.hostName ?? ""),
+    account_name: String(scheduleSnapshot.account_name ?? scheduleSnapshot.accountName ?? ""),
+    operator_name: String(scheduleSnapshot.operator_name ?? scheduleSnapshot.operatorName ?? ""),
+    start_minute: Number(scheduleSnapshot.start_minute ?? scheduleSnapshot.startMinute),
+    end_minute: Number(scheduleSnapshot.end_minute ?? scheduleSnapshot.endMinute),
+    schedule_context: scheduleSnapshot.schedule_context ?? scheduleSnapshot.scheduleContext ?? {},
     actual_context: {},
     schedule_revision: Number(
-      sheet.source_schedule_revision ?? sheet.sourceScheduleRevision ?? 0
+      scheduleSnapshot.schedule_revision ?? scheduleSnapshot.scheduleRevision ?? 0
     ),
     schedule_fingerprint:
-      sheet.source_schedule_fingerprint ?? sheet.sourceScheduleFingerprint ?? "",
+      scheduleSnapshot.schedule_fingerprint ?? scheduleSnapshot.scheduleFingerprint ?? "",
   };
 }
 
@@ -86,10 +93,17 @@ function preservedFactItem(domain, sheet, signals) {
 function resolveScheduleProjectionChange({ snapshot, existing, qianchuan = null }) {
   if (!existing) return { snapshot, existing: null, operation: "create" };
 
-  const liveChanged = scheduleContextChanged(existing, snapshot, {
+  const scheduleIdentityChanged =
+    isWaitingWithoutActualInput(existing) &&
+    !isScheduleContextOverridden(existing) &&
+    normalizedId(existing.actual_streamer_id ?? existing.actualStreamerId) !==
+      normalizedId(snapshot.streamer_id ?? snapshot.streamerId);
+  const liveChanged = scheduleIdentityChanged || scheduleContextChanged(existing, snapshot, {
     compareScheduleNotes: true,
   });
-  const qianchuanSnapshot = qianchuanSnapshotFromLive(existing);
+  const qianchuanSnapshot = qianchuanSnapshotFromSchedule(snapshot, {
+    liveDataSheetId: existing?.id ?? null,
+  });
   const qianchuanChanged = Boolean(
     qianchuan && scheduleContextChanged(qianchuan, qianchuanSnapshot)
   );
@@ -641,26 +655,37 @@ function createSheetDayProjection({
         for (const change of changes) {
           if (change.operation === "create") {
             const created = await liveRepository.createFromSchedule(change.snapshot);
-            if (created) createdLive.push(created);
+            if (created) {
+              createdLive.push(created);
+              liveByScheduleId.set(change.snapshot.schedule_entry_id, created);
+            }
             continue;
           }
           if (change.operation === "update") {
             const updated = await liveRepository.updateFromSchedule(change.existing.id, change.snapshot);
-            if (updated) updatedLive.push(updated);
+            if (updated) {
+              updatedLive.push(updated);
+              liveByScheduleId.set(change.snapshot.schedule_entry_id, updated);
+            }
           }
         }
 
         const createdQianchuan = [];
         for (const change of changes) {
           if (change.operation === "preserve") continue;
-          const qianSnapshot = qianchuanSnapshotFromLive(change.snapshot);
           const liveSheet = liveByScheduleId.get(change.snapshot.schedule_entry_id) || change.existing;
           const existing = qianByScheduleId.get(change.snapshot.schedule_entry_id) || null;
+          if (!liveSheet) continue;
+          const qianSnapshot = qianchuanSnapshotFromSchedule(change.snapshot, {
+            liveDataSheetId: liveSheet.id,
+          });
           if (!existing) {
             const created = await qianRepository.createFromSchedule(qianSnapshot);
             if (created) createdQianchuan.push(created);
             continue;
           }
+          // 旧千川单的缺失/不同关联只能走显式人工关联命令，投影不得猜测或改绑。
+          if (Number(existing.live_data_sheet_id) !== Number(liveSheet.id)) continue;
           if (
             isWaitingWithoutActualInput(liveSheet) &&
             !classifySheetFact(existing).isFactual &&
@@ -695,7 +720,7 @@ module.exports = {
   createSheetDayProjection,
   projectionBaselineByScheduleId,
   isWaitingWithoutActualInput,
-  qianchuanSnapshotFromLive,
+  qianchuanSnapshotFromSchedule,
   resolveScheduleProjectionChange,
   taskIdentityMatches,
 };

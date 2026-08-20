@@ -175,6 +175,46 @@ function createLiveDataSheetService({
     };
   }
 
+  async function resolveActualStreamerIdentity({ client, context }) {
+    if (!Object.prototype.hasOwnProperty.call(context, "actual_streamer_id")) {
+      return context;
+    }
+    if (context.actual_streamer_id === null) {
+      return {
+        ...context,
+        actual_streamer_name_snapshot: null,
+      };
+    }
+    if (!client) {
+      throw sheetError("实际主播档案校验服务未启用", {
+        status: 503,
+        code: "ACTUAL_STREAMER_LOOKUP_UNAVAILABLE",
+      });
+    }
+    const result = await client.query(
+      `
+        SELECT id, name
+        FROM schedule_streamers
+        WHERE id = $1
+        LIMIT 1
+        FOR KEY SHARE
+      `,
+      [context.actual_streamer_id]
+    );
+    const streamer = result.rows[0] || null;
+    if (!streamer) {
+      throw sheetError("实际主播档案不存在，请从主播名册重新选择", {
+        status: 409,
+        code: "ACTUAL_STREAMER_NOT_FOUND",
+      });
+    }
+    return {
+      ...context,
+      actual_streamer_id: Number(streamer.id),
+      actual_streamer_name_snapshot: String(streamer.name || "").trim(),
+    };
+  }
+
   async function getRequiredSheet(id) {
     const row = await repository.getSheet(id);
     if (!row) throw sheetError("数据单不存在", 404);
@@ -1444,12 +1484,15 @@ function createLiveDataSheetService({
       }) => {
         const sheet = assertSheetCanAcceptUpdates(lockedSheet);
         if (actualSegmentRepository?.updateLiveContext) {
-          const context = {
-            ...normalizeSheetContextInput(sheet, input, {
-              includeProductName: true,
-            }),
-            expected_revision: input.expectedRevision,
-          };
+          const context = await resolveActualStreamerIdentity({
+            client,
+            context: {
+              ...normalizeSheetContextInput(sheet, input, {
+                includeProductName: true,
+              }),
+              expected_revision: input.expectedRevision,
+            },
+          });
           const actualContext = await resolveActualContext({ client, sheet, context });
           topologyBlocked(await lockActualTopology({
             activeRepository: transactionRepository,
@@ -1581,12 +1624,15 @@ function createLiveDataSheetService({
       }) => {
         const sheet = assertSheetCanAcceptUpdates(lockedSheet);
         if (actualSegmentRepository?.updateLiveContext) {
-          const context = {
-            ...normalizeSheetContextInput(sheet, input.context || {}, {
-              includeProductName: true,
-            }),
-            expected_revision: input.expectedRevision,
-          };
+          const context = await resolveActualStreamerIdentity({
+            client,
+            context: {
+              ...normalizeSheetContextInput(sheet, input.context || {}, {
+                includeProductName: true,
+              }),
+              expected_revision: input.expectedRevision,
+            },
+          });
           const actualContext = await resolveActualContext({ client, sheet, context });
           topologyBlocked(await lockActualTopology({
             activeRepository: transactionRepository,

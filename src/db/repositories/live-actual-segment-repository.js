@@ -207,7 +207,7 @@ function createLiveActualSegmentRepository() {
             JSON.stringify(actualContext),
             Object.prototype.hasOwnProperty.call(context, "actual_streamer_id"),
             context.actual_streamer_id ?? null,
-            context.actual_streamer_name_snapshot ?? context.host_name ?? null,
+            context.actual_streamer_name_snapshot ?? null,
           ]
         );
       const liveSheet = updated.rows[0] || null;

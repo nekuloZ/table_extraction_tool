@@ -241,6 +241,7 @@ function scheduleSnapshot(
   }
   const accountName = String(row.account_name || row.accountName || "").trim();
   if (!accountName) throw sheetError("排班缺少直播账号");
+  const streamerId = nullableInteger(row.streamer_id ?? row.streamerId);
 
   const snapshot = {
     schedule_entry_id: Number(row.id),
@@ -250,6 +251,8 @@ function scheduleSnapshot(
       row.room_name_snapshot || row.roomNameSnapshot || row.room_name || row.roomName || ""
     ),
     host_name: String(hostNames[0] || "").trim(),
+    // 排班身份只用于创建或刷新尚未发生的主数据单；之后由实际数据单自己持有。
+    streamer_id: streamerId,
     account_name: accountName,
     start_minute: Number(row.start_minute ?? row.startMinute),
     end_minute: Number(row.end_minute ?? row.endMinute),
@@ -319,19 +322,6 @@ function scheduleContextChanged(
   );
 }
 
-function predecessorMetricsForCalculation(
-  predecessor,
-  metricsField,
-  metricsOverride = null,
-  prepareMetrics = ({ metrics }) => metrics
-) {
-  if (!predecessor || predecessor.status === "not_started") return null;
-  const metrics = hasMetricValues(metricsOverride)
-    ? metricsOverride
-    : metricMap(predecessor, metricsField);
-  return prepareMetrics({ sheet: predecessor, metrics });
-}
-
 function sheetScheduleEntryId(row) {
   const value = readField(row, "schedule_entry_id");
   return value === null || value === undefined ? null : Number(value);
@@ -362,28 +352,6 @@ function assertSheetCanAcceptUpdates(row) {
   return row;
 }
 
-function findAutomaticPredecessors(current, candidates) {
-  const currentStart = absoluteMinute(current, "start_minute");
-  const currentRoomId = nullableInteger(readField(current, "room_id"));
-  const currentAccount = String(readField(current, "account_name") || "").trim();
-  if (!currentRoomId || !currentAccount) return [];
-  return candidates
-    .filter(
-      (candidate) =>
-        Number(candidate.id) !== Number(current.id) &&
-        nullableInteger(readField(candidate, "room_id")) === currentRoomId &&
-        String(readField(candidate, "account_name") || "").trim() ===
-          currentAccount &&
-        absoluteMinute(candidate, "end_minute") === currentStart
-    )
-    .sort((left, right) => Number(left.id) - Number(right.id));
-}
-
-function findAutomaticPredecessor(current, candidates) {
-  const matches = findAutomaticPredecessors(current, candidates);
-  return matches.length === 1 ? matches[0] : null;
-}
-
 function sortSheetsByStartAndRoom(rows) {
   return rows.sort(
     (left, right) =>
@@ -396,155 +364,8 @@ function sortSheetsByStartAndRoom(rows) {
   );
 }
 
-async function calculateSheetResult({
-  repository,
-  sheet,
-  sourceMetrics,
-  predecessorMetricsField,
-  predecessorMetricsOverride = null,
-  calculateMetrics,
-  buildOptions = () => ({}),
-  prepareSourceMetrics = ({ metrics }) => metrics,
-  preparePredecessorMetrics = ({ metrics }) => metrics,
-}) {
-  const predecessorId =
-    sheet.predecessor_sheet_id || sheet.predecessorSheetId || null;
-  const predecessor = predecessorId
-    ? await repository.getSheet(predecessorId)
-    : null;
-  const isContinuation =
-    Boolean(predecessorId) && predecessor?.status !== "not_started";
-  const forceContinuation =
-    (sheet.continuation_mode || sheet.continuationMode) === "manual_yes";
-  const predecessorReady =
-    !isContinuation || predecessor?.status === "completed";
-  const effectiveSourceMetrics = prepareSourceMetrics({
-    sheet,
-    metrics: sourceMetrics,
-  });
-  return predecessorReady
-    ? calculateMetrics(
-        effectiveSourceMetrics,
-        isContinuation
-          ? predecessorMetricsForCalculation(
-              predecessor,
-              predecessorMetricsField,
-              predecessorMetricsOverride,
-              preparePredecessorMetrics
-            )
-          : null,
-        buildOptions({ sheet, isContinuation, forceContinuation })
-      )
-    : {
-        metrics: {},
-        warnings: [],
-        waitingPredecessor: true,
-      };
-}
-
 function statusAfterCalculation(calculation, keepCompleted = false) {
-  if (calculation.waitingPredecessor) return "waiting_predecessor";
   return keepCompleted ? "completed" : "needs_review";
-}
-
-async function recalculateSheetMetrics({
-  repository,
-  sheet,
-  calculateMetrics,
-  sourceMetricsField,
-  predecessorMetricsField,
-  saveMetricsField,
-  buildOptions = () => ({}),
-  prepareSourceMetrics = ({ metrics }) => metrics,
-  preparePredecessorMetrics = ({ metrics }) => metrics,
-  preserveCompletion = false,
-  buildFinalMetricsForCompleted = ({ metrics }) => metrics,
-}) {
-  const sourceMetrics = metricMap(sheet, sourceMetricsField);
-  if (!hasMetricValues(sourceMetrics)) return sheet;
-
-  const calculation = await calculateSheetResult({
-    repository,
-    sheet,
-    sourceMetrics,
-    predecessorMetricsField,
-    calculateMetrics,
-    buildOptions,
-    prepareSourceMetrics,
-    preparePredecessorMetrics,
-  });
-  const keepCompleted = preserveCompletion && sheet.status === "completed";
-  return repository.saveRecalculation(sheet.id, {
-    [saveMetricsField]: calculation.metrics,
-    calculation_warnings: calculation.warnings,
-    final_metrics: keepCompleted
-      ? buildFinalMetricsForCompleted({
-          metrics: calculation.metrics,
-          manualOverrides: metricMap(sheet, "manual_overrides"),
-          sheet,
-        })
-      : {},
-    upstream_changed: false,
-    status: statusAfterCalculation(calculation, keepCompleted),
-  });
-}
-
-async function applySheetRecognition({
-  repository,
-  sheet,
-  sourceMetrics,
-  calculateMetrics,
-  predecessorMetricsField,
-  buildOptions = () => ({}),
-  prepareSourceMetrics = ({ metrics }) => metrics,
-  preparePredecessorMetrics = ({ metrics }) => metrics,
-  buildSaveInput,
-}) {
-  const calculation = await calculateSheetResult({
-    repository,
-    sheet,
-    sourceMetrics,
-    predecessorMetricsField,
-    calculateMetrics,
-    buildOptions,
-    prepareSourceMetrics,
-    preparePredecessorMetrics,
-  });
-  return repository.saveRecognition(sheet.id, {
-    ...buildSaveInput(calculation),
-    final_metrics: {},
-    manual_overrides: {},
-    calculation_warnings: calculation.warnings,
-    upstream_changed: false,
-    status: statusAfterCalculation(calculation),
-  });
-}
-
-async function applySheetRecognitionUpdate({
-  repository,
-  sheet,
-  sourceMetrics,
-  calculateMetrics,
-  predecessorMetricsField,
-  buildOptions = () => ({}),
-  prepareSourceMetrics = ({ metrics }) => metrics,
-  preparePredecessorMetrics = ({ metrics }) => metrics,
-  buildSaveInput,
-  recalculateDependents,
-}) {
-  const updated = await applySheetRecognition({
-    repository,
-    sheet,
-    sourceMetrics,
-    calculateMetrics,
-    predecessorMetricsField,
-    buildOptions,
-    prepareSourceMetrics,
-    preparePredecessorMetrics,
-    buildSaveInput,
-  });
-  await recalculateDependents(updated);
-  return updated;
 }
 
 async function runSheetProcessing({ repository, sheet, action }) {
@@ -555,76 +376,6 @@ async function runSheetProcessing({ repository, sheet, action }) {
     await repository.markFailed(sheet.id, error.message);
     throw error;
   }
-}
-
-function metricsForConfirmation(
-  sheet,
-  metricsField,
-  emptyMessage = "请先上传并完成截图识别"
-) {
-  if (sheet.status === "waiting_predecessor") {
-    throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存", {
-      status: 409,
-      code: "SHEET_PREDECESSOR_PENDING",
-    });
-  }
-  const metrics = metricMap(sheet, metricsField);
-  if (!hasMetricValues(metrics)) {
-    throw sheetError(emptyMessage);
-  }
-  return metrics;
-}
-
-async function confirmSheetWithMetrics({
-  repository,
-  sheet,
-  input = {},
-  metricsField,
-  emptyMessage,
-  buildFinalMetrics = ({ metrics }) => metrics,
-}) {
-  const metrics = metricsForConfirmation(sheet, metricsField, emptyMessage);
-  const manualOverrides = {
-    ...(readField(sheet, "manual_overrides") || {}),
-    ...(input.manualOverrides || {}),
-  };
-  const finalMetrics = await buildFinalMetrics({
-    metrics,
-    manualOverrides,
-    sheet,
-  });
-  const updated = await repository.confirmSheet(sheet.id, {
-    manual_overrides: manualOverrides,
-    final_metrics: finalMetrics,
-    notes: String(input.notes || readField(sheet, "notes") || ""),
-    upstream_changed: false,
-    ...(Number.isInteger(input.expectedRevision)
-      ? { expected_revision: input.expectedRevision }
-      : {}),
-  });
-  if (!updated) throw sheetRevisionConflict();
-  return updated;
-}
-
-async function applySheetConfirmation({
-  repository,
-  sheet,
-  input = {},
-  metricsField,
-  emptyMessage,
-  buildFinalMetrics = ({ metrics }) => metrics,
-  recalculateDependents,
-}) {
-  const updated = await confirmSheetWithMetrics({
-    repository,
-    sheet,
-    input,
-    metricsField,
-    emptyMessage,
-    buildFinalMetrics,
-  });
-  await recalculateDependents(updated);
-  return updated;
 }
 
 async function applySheetContextUpdate({
@@ -646,39 +397,6 @@ async function applySheetContextUpdate({
   return updated;
 }
 
-async function applySheetActualInfoUpdate({
-  repository,
-  sheet,
-  input = {},
-  includeProductName = false,
-  listContinuationCandidates = async () => [],
-  recalculateSheet,
-  recalculateDependents,
-}) {
-  if (!repository?.updateActualInfo) {
-    throw sheetError("实际信息保存能力不可用", 503);
-  }
-  const context = normalizeSheetContextInput(sheet, input.context || {}, {
-    includeProductName,
-  });
-  const { mode, predecessorSheetId } = await resolveContinuationSetting({
-    sheet: { ...sheet, ...context },
-    input: input.continuation || {},
-    listContinuationCandidates,
-  });
-  const updated = await repository.updateActualInfo(sheet.id, {
-    ...context,
-    continuation_mode: mode,
-    predecessor_sheet_id: predecessorSheetId,
-    ...(Number.isInteger(input.expectedRevision)
-      ? { expected_revision: input.expectedRevision }
-      : {}),
-  });
-  if (!updated) throw sheetRevisionConflict();
-  const recalculated = await recalculateSheet(updated);
-  await recalculateDependents(recalculated);
-  return recalculated;
-}
 async function resetSheetMetrics({
   repository,
   sheet,
@@ -733,17 +451,21 @@ function normalizeSheetContextInput(
   });
   if (hasInput(input, "actualStreamerId")) {
     const actualStreamerId = input.actualStreamerId;
-    if (
-      actualStreamerId !== null &&
-      (!Number.isInteger(Number(actualStreamerId)) || Number(actualStreamerId) <= 0)
+    if (actualStreamerId === null) {
+      if (input.markActualStreamerUnresolved !== true) {
+        throw sheetError("清空实际主播前请明确标记为身份未确认");
+      }
+      context.actual_streamer_id = null;
+      context.actual_streamer_name_snapshot = null;
+    } else if (
+      !Number.isInteger(Number(actualStreamerId)) ||
+      Number(actualStreamerId) <= 0
     ) {
       throw sheetError("实际主播必须使用主播档案的稳定 ID");
+    } else {
+      // 名称快照只能由同一事务中的服务端档案查询填充，不能信任客户端名称。
+      context.actual_streamer_id = Number(actualStreamerId);
     }
-    context.actual_streamer_id =
-      actualStreamerId === null ? null : Number(actualStreamerId);
-    context.actual_streamer_name_snapshot = String(
-      input.actualStreamerName ?? context.host_name
-    ).trim();
   }
   context.audit_reason = String(input.auditReason ?? "").trim();
   context.actor_id = input.actorId ? String(input.actorId).trim() : null;
@@ -751,237 +473,22 @@ function normalizeSheetContextInput(
   return context;
 }
 
-async function resolveContinuationSetting({
-  sheet,
-  input = {},
-  listContinuationCandidates = async () => [],
-}) {
-  const mode = String(input.mode || "");
-  if (!["auto", "manual_yes", "manual_no"].includes(mode)) {
-    throw sheetError("接播设置无效");
-  }
-  if (mode === "manual_yes") {
-    const predecessorSheetId = Number(input.predecessorSheetId);
-    if (!Number.isInteger(predecessorSheetId) || predecessorSheetId <= 0) {
-      throw sheetError("请选择前序数据单");
-    }
-    return { mode, predecessorSheetId };
-  }
-  if (mode === "manual_no") {
-    return { mode, predecessorSheetId: null };
-  }
-
-  const candidates =
-    (await listContinuationCandidates(
-      dateText(readField(sheet, "business_date"))
-    )) || [];
-  const matches = findAutomaticPredecessors(sheet, candidates);
-  if (matches.length > 1) {
-    throw sheetError("存在多个可自动匹配的前序数据单，请手动指定", {
-      status: 409,
-      code: "SHEET_PREDECESSOR_AMBIGUOUS",
-      details: { candidateSheetIds: matches.map((candidate) => Number(candidate.id)) },
-    });
-  }
-  return {
-    mode,
-    predecessorSheetId: matches[0]?.id || null,
-  };
-}
-
-async function assertManualContinuationEdge({ repository, sheet, predecessorSheetId }) {
-  const predecessor = await repository.getSheet(predecessorSheetId);
-  if (!predecessor) {
-    throw sheetError("前序数据单不存在", {
-      status: 409,
-      code: "SHEET_PREDECESSOR_INVALID",
-    });
-  }
-  const sheetRoomId = nullableInteger(readField(sheet, "room_id"));
-  const predecessorRoomId = nullableInteger(readField(predecessor, "room_id"));
-  const sheetAccount = String(readField(sheet, "account_name") || "").trim();
-  const predecessorAccount = String(
-    readField(predecessor, "account_name") || ""
-  ).trim();
-  if (
-    !sheetRoomId ||
-    !predecessorRoomId ||
-    sheetRoomId !== predecessorRoomId ||
-    !sheetAccount ||
-    sheetAccount !== predecessorAccount ||
-    absoluteMinute(predecessor, "start_minute") >=
-      absoluteMinute(sheet, "start_minute")
-  ) {
-    throw sheetError("前序数据单必须是同直播间、同账号且更早开始的直播", {
-      status: 409,
-      code: "SHEET_PREDECESSOR_INVALID",
-    });
-  }
-  const visited = new Set([Number(sheet.id)]);
-  let current = predecessor;
-  while (current) {
-    const currentId = Number(current.id);
-    if (visited.has(currentId)) {
-      throw sheetError("接播关系不能形成循环", {
-        status: 409,
-        code: "SHEET_PREDECESSOR_CYCLE",
-      });
-    }
-    visited.add(currentId);
-    const nextId = nullableInteger(readField(current, "predecessor_sheet_id"));
-    current = nextId ? await repository.getSheet(nextId) : null;
-  }
-  return predecessor;
-}
-
-async function applySheetContinuationSetting({
-  repository,
-  sheet,
-  input = {},
-  listContinuationCandidates = async () => [],
-  recalculateSheet,
-  recalculateDependents,
-}) {
-  const { mode, predecessorSheetId } = await resolveContinuationSetting({
-    sheet,
-    input,
-    listContinuationCandidates,
-  });
-  if (mode === "manual_yes") {
-    await assertManualContinuationEdge({
-      repository,
-      sheet,
-      predecessorSheetId,
-    });
-  }
-  const updated = await repository.setContinuation(
-    sheet.id,
-    mode,
-    predecessorSheetId,
-    input.expectedRevision
-  );
-  if (!updated) throw sheetRevisionConflict();
-  const recalculated = await recalculateSheet(updated);
-  await recalculateDependents(recalculated);
-  return recalculated;
-}
-async function recalculateDependents({
-  repository,
-  predecessor,
-  calculateMetrics,
-  sourceMetricsField,
-  predecessorMetricsField,
-  saveMetricsField,
-  buildOptions = () => ({}),
-  prepareSourceMetrics = ({ metrics }) => metrics,
-  preparePredecessorMetrics = ({ metrics }) => metrics,
-  buildFinalMetricsForCompleted = ({ metrics }) => metrics,
-  visited = new Set(),
-}) {
-  if (!repository.listDependents || visited.has(Number(predecessor.id))) {
-    return;
-  }
-  visited.add(Number(predecessor.id));
-  const dependents = await repository.listDependents(predecessor.id);
-  for (const dependent of dependents) {
-    const manualOverrides =
-      dependent.manual_overrides || dependent.manualOverrides || {};
-    const needsManualReview = Object.keys(manualOverrides).length > 0;
-    const predecessorCompleted =
-      predecessor.status === "completed" ||
-      predecessor.status === "not_started";
-    const isContinuation = predecessor.status !== "not_started";
-    const forceContinuation =
-      (dependent.continuation_mode || dependent.continuationMode) ===
-      "manual_yes";
-    const result = predecessorCompleted
-      ? calculateMetrics(
-          prepareSourceMetrics({
-            sheet: dependent,
-            metrics: metricMap(dependent, sourceMetricsField),
-          }),
-          isContinuation
-            ? predecessorMetricsForCalculation(
-                predecessor,
-                predecessorMetricsField,
-                null,
-                preparePredecessorMetrics
-              )
-            : null,
-          buildOptions({ sheet: dependent, isContinuation, forceContinuation })
-        )
-      : {
-          metrics: {},
-          warnings: [],
-          waitingPredecessor: true,
-        };
-    const keepCompleted =
-      !needsManualReview && dependent.status === "completed";
-    let status = statusAfterCalculation(result, keepCompleted);
-    if (!result.waitingPredecessor && needsManualReview) {
-      status = "needs_review";
-    }
-    const updated = await repository.saveRecalculation(dependent.id, {
-      [saveMetricsField]: result.metrics,
-      calculation_warnings: result.warnings,
-      final_metrics: keepCompleted
-        ? buildFinalMetricsForCompleted({
-            metrics: result.metrics,
-            manualOverrides,
-            sheet: dependent,
-          })
-        : {},
-      upstream_changed: needsManualReview && !result.waitingPredecessor,
-      status,
-    });
-    if (updated?.status === "completed") {
-      await recalculateDependents({
-        repository,
-        predecessor: updated,
-        calculateMetrics,
-        sourceMetricsField,
-        predecessorMetricsField,
-        saveMetricsField,
-        buildOptions,
-        prepareSourceMetrics,
-        preparePredecessorMetrics,
-        buildFinalMetricsForCompleted,
-        visited,
-      });
-    }
-  }
-}
-
 module.exports = {
   SCHEDULE_CONTEXT_FIELDS,
   actualContextForInput,
   absoluteMinute,
   assertSheetCanAcceptUpdates,
-  applySheetConfirmation,
   applySheetContextUpdate,
-  applySheetActualInfoUpdate,
-  assertManualContinuationEdge,
-  applySheetContinuationSetting,
-  applySheetRecognition,
-  applySheetRecognitionUpdate,
-  calculateSheetResult,
-  confirmSheetWithMetrics,
   dateText,
   durationMinutes,
-  findAutomaticPredecessor,
-  findAutomaticPredecessors,
   hasMetricValues,
   isScheduleContextOverridden,
   isScheduleOrphanedSheet,
   metricMap,
-  metricsForConfirmation,
   normalizeSheetContextInput,
   normalizeDate,
   readField,
-  recalculateDependents,
-  recalculateSheetMetrics,
   resetSheetMetrics,
-  resolveContinuationSetting,
   runSheetProcessing,
   scheduleContextChanged,
   scheduleContextFingerprint,

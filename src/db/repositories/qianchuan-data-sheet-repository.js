@@ -263,17 +263,18 @@ function createQianchuanDataSheetRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO qianchuan_data_sheets (
-            schedule_entry_id, room_id, room_name_snapshot,
+            schedule_entry_id, live_data_sheet_id, room_id, room_name_snapshot,
             business_date, room_name, host_name, account_name, operator_name,
             start_minute, end_minute, schedule_context, actual_context,
             source_schedule_revision, source_schedule_fingerprint,
             context_overridden
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14, $15)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16)
           RETURNING *
         `,
         [
           snapshot.schedule_entry_id,
+          snapshot.live_data_sheet_id ?? null,
           snapshot.room_id,
           snapshot.room_name_snapshot || snapshot.room_name,
           snapshot.business_date,

@@ -71,7 +71,9 @@
 | POST | `/api/live-data-sheets/:id/actual-segments` | 在已记录实际结束时间后新增续播数据单，body：`startMinute`、`endMinute` |
 | PATCH | `/api/live-data-sheets/:id/continuation` | 覆盖接播判断 |
 
-同一 `scheduleEntryId` 可关联多张直播数据单，响应中的 `segmentNo` 从 1 开始递增。续播段不能与同一原排班的已有实际时段重叠；创建时锁定来源数据单和同排班范围，但不使用来源数据单的 `revision` 拒绝创建，避免采集刷新造成误拦截；创建和实际时间修改会在同一数据库事务内同步关联的千川数据单。
+同一 `scheduleEntryId` 可关联多张直播数据单，响应中的 `segmentNo` 从 1 开始递增。续播段不能与同一原排班的已有实际时段重叠；创建时锁定来源数据单和同排班范围，但不使用来源数据单的 `revision` 拒绝创建，避免采集刷新造成误拦截。千川数据单的指标与实际上下文独立；直播单创建或实际时间修改不会复制或同步千川字段。
+
+`PATCH /api/live-data-sheets/:id/context` 的实际主播只接收 `actualStreamerId`。服务端在同一事务中从 `schedule_streamers` 读取档案并写入不可伪造的名称快照；客户端提交的名称不作为身份依据。要清除已确认身份，必须同时提交 `actualStreamerId: null` 与 `markActualStreamerUnresolved: true`；未知 ID 返回 `409 ACTUAL_STREAMER_NOT_FOUND`。
 
 ### 4.1 数据单输入、版本与所有权
 

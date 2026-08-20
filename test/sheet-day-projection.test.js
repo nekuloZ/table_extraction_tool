@@ -3,10 +3,11 @@ const test = require("node:test");
 
 const {
   projectionBaselineByScheduleId,
+  qianchuanSnapshotFromSchedule,
   resolveScheduleProjectionChange,
 } = require("../src/services/sheet-day-projection");
 
-function snapshot({ endMinute = 720, scheduleRevision = 1 } = {}) {
+function snapshot({ endMinute = 720, scheduleRevision = 1, streamerId = null } = {}) {
   return {
     schedule_entry_id: 101,
     room_id: 1,
@@ -18,6 +19,7 @@ function snapshot({ endMinute = 720, scheduleRevision = 1 } = {}) {
     end_minute: endMinute,
     schedule_revision: scheduleRevision,
     schedule_notes: "",
+    streamer_id: streamerId,
   };
 }
 
@@ -141,4 +143,35 @@ test("千川或直播已有实际事实时，只保留本条排班的数据单�
   assert.equal(liveFact.operation, "preserve");
   assert.equal(liveFact.preserved.facts[0].domain, "live");
   assert.deepEqual(liveFact.preserved.facts[0].signals, ["actual_context"]);
+});
+
+test("主播档案变更只安全预填无实际输入的等待中主数据单", () => {
+  const pending = resolveScheduleProjectionChange({
+    snapshot: snapshot({ streamerId: 42 }),
+    existing: liveSheet({ actual_streamer_id: 12 }),
+    qianchuan: qianchuanSheet(),
+  });
+  assert.equal(pending.operation, "update");
+
+  const recorded = resolveScheduleProjectionChange({
+    snapshot: snapshot({ streamerId: 42 }),
+    existing: liveSheet({
+      actual_streamer_id: 12,
+      occurrence_state: "recorded",
+      has_actual_input: true,
+    }),
+    qianchuan: qianchuanSheet(),
+  });
+  assert.equal(recorded.operation, "none");
+});
+
+test("新建千川预填单只保存显式实际数据单关联，不复制实际上下文", () => {
+  const qianchuan = qianchuanSnapshotFromSchedule(snapshot({ streamerId: 42 }), {
+    liveDataSheetId: 11,
+  });
+
+  assert.equal(qianchuan.live_data_sheet_id, 11);
+  assert.deepEqual(qianchuan.actual_context, {});
+  assert.equal(Object.hasOwn(qianchuan, "actual_streamer_id"), false);
+  assert.equal(Object.hasOwn(qianchuan, "actual_streamer_name_snapshot"), false);
 });

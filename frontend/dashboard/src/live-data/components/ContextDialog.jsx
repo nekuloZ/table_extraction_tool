@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { minuteToInput, inputToMinute } from "@/lib/date";
 import { accountOptionsForRoom, configuredAccountNames } from "@/lib/roomAccounts";
-import { filterStreamersForRoom, isStreamerInRoom } from "@/lib/streamers";
+import { filterStreamersForRoom } from "@/lib/streamers";
 
 export function ContextDialog({
   isOpen,
@@ -14,6 +14,7 @@ export function ContextDialog({
 }) {
   const [roomName, setRoomName] = useState("");
   const [hostName, setHostName] = useState("");
+  const [actualStreamerId, setActualStreamerId] = useState("");
   const [accountName, setAccountName] = useState("大号");
   const [productName, setProductName] = useState("");
   const [start, setStart] = useState("");
@@ -27,6 +28,9 @@ export function ContextDialog({
     const roomStreamers = filterStreamersForRoom(streamers, nextRoomName);
     setRoomName(nextRoomName);
     setHostName(sheet.hostName || roomStreamers[0]?.name || "");
+    setActualStreamerId(
+      sheet.actualStreamerId == null ? "" : String(sheet.actualStreamerId)
+    );
     setAccountName(sheet.accountName || "大号");
     setProductName(sheet.productName || "");
     setStart(minuteToInput(sheet.startMinute));
@@ -34,13 +38,23 @@ export function ContextDialog({
     setNotes(sheet.notes || "");
   }, [sheet, rooms, streamers]);
 
-  const hostOptions = (() => {
+  const streamerOptions = (() => {
     const roomStreamers = filterStreamersForRoom(streamers, roomName);
+    const selectedStreamer = streamers.find(
+      (streamer) => String(streamer.id) === actualStreamerId
+    ) || (actualStreamerId
+      ? {
+          id: actualStreamerId,
+          name: sheet?.actualStreamerNameSnapshot || sheet?.hostName || "历史主播档案",
+        }
+      : null);
     if (
-      hostName &&
-      !roomStreamers.some((streamer) => streamer.name === hostName)
+      selectedStreamer &&
+      !roomStreamers.some(
+        (streamer) => String(streamer.id) === String(selectedStreamer.id)
+      )
     ) {
-      return [{ id: `current-${hostName}`, name: hostName }, ...roomStreamers];
+      return [selectedStreamer, ...roomStreamers];
     }
     return roomStreamers;
   })();
@@ -53,15 +67,12 @@ export function ContextDialog({
       const nextAccounts = configuredAccountNames(rooms, value);
       return nextAccounts.includes(current) ? current : nextAccounts[0] || current;
     });
-    setHostName((current) => {
-      const currentStreamer = streamers.find(
-        (streamer) => streamer.name === current
-      );
-      if (currentStreamer && isStreamerInRoom(currentStreamer, value)) {
-        return current;
-      }
-      return filterStreamersForRoom(streamers, value)[0]?.name || "";
-    });
+  };
+
+  const handleActualStreamerChange = (value) => {
+    setActualStreamerId(value);
+    const streamer = streamers.find((candidate) => String(candidate.id) === value);
+    if (streamer) setHostName(streamer.name);
   };
 
   const handleSubmit = async (e) => {
@@ -71,17 +82,22 @@ export function ContextDialog({
       let startMinute = inputToMinute(start);
       let endMinute = inputToMinute(end);
       if (endMinute <= startMinute) endMinute += 1440;
-      await onSave({
-        context: {
-          roomName,
-          hostName,
-          accountName,
-          productName,
-          startMinute,
-          endMinute,
-          notes,
-        },
-      });
+      const context = {
+        roomName,
+        hostName,
+        accountName,
+        productName,
+        startMinute,
+        endMinute,
+        notes,
+      };
+      if (actualStreamerId) {
+        context.actualStreamerId = Number(actualStreamerId);
+      } else if (sheet.actualStreamerId != null) {
+        context.actualStreamerId = null;
+        context.markActualStreamerUnresolved = true;
+      }
+      await onSave({ context });
       onClose();
     } finally {
       setSaving(false);
@@ -119,7 +135,7 @@ export function ContextDialog({
                 编辑数据单
               </Dialog.Title>
               <Dialog.Description className="text-sm text-ed-muted mt-1">
-                此处维护实际直播信息，保存后影响实际数据导出，不会修改排班或已发送的飞书计划。接播会按同直播间、同账号且前后时段精确相接自动核对；保存本段实际结束时间后，可新增续播补录下一段。
+                此处维护实际直播信息，保存后影响实际数据导出，不会修改排班或已发送的飞书计划。主播身份使用名册的稳定 ID；未确认的场次仍保留直播数据，但不进入主播对比。接播会按同直播间、同账号且前后时段精确相接自动核对；保存本段实际结束时间后可新增续播。
               </Dialog.Description>
 
               <form onSubmit={handleSubmit} className="mt-4 space-y-4">
@@ -143,16 +159,16 @@ export function ContextDialog({
                   </label>
                   <label className="block text-sm">
                     <span className="block text-xs text-ed-muted mb-1">
-                      主播
+                      实际主播
                     </span>
                     <select
-                      value={hostName}
-                      onChange={(e) => setHostName(e.target.value)}
-                      required
+                      value={actualStreamerId}
+                      onChange={(e) => handleActualStreamerChange(e.target.value)}
                       className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     >
-                      {hostOptions.map((streamer) => (
-                        <option key={streamer.id} value={streamer.name}>
+                      <option value="">身份未确认（不参与主播对比）</option>
+                      {streamerOptions.map((streamer) => (
+                        <option key={streamer.id} value={String(streamer.id)}>
                           {streamer.name}
                         </option>
                       ))}

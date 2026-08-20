@@ -204,9 +204,10 @@ function createLiveDataSheetRepository(pool) {
             schedule_entry_id, segment_no, room_id, room_name_snapshot,
             business_date, room_name, host_name, account_name, operator_name,
             start_minute, end_minute, schedule_notes, schedule_context,
-            source_schedule_revision, source_schedule_fingerprint
+            source_schedule_revision, source_schedule_fingerprint,
+            actual_streamer_id, actual_streamer_name_snapshot
           )
-          VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14)
+          VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16)
           ON CONFLICT (schedule_entry_id, segment_no)
             WHERE schedule_entry_id IS NOT NULL
           DO NOTHING
@@ -227,6 +228,8 @@ function createLiveDataSheetRepository(pool) {
           JSON.stringify(snapshot.schedule_context || {}),
           Number(snapshot.schedule_revision || 0),
           snapshot.schedule_fingerprint || "",
+          snapshot.streamer_id ?? null,
+          snapshot.streamer_id ? snapshot.host_name : null,
         ]
       );
       if (result.rows[0]) return result.rows[0];
@@ -271,8 +274,22 @@ function createLiveDataSheetRepository(pool) {
             source_schedule_revision = $11,
             source_schedule_fingerprint = $12,
             context_overridden = (actual_context <> '{}'::jsonb),
+            actual_streamer_id = CASE
+              WHEN occurrence_state = 'waiting'
+                AND has_actual_input = FALSE
+                AND actual_context = '{}'::jsonb
+              THEN $13::bigint
+              ELSE actual_streamer_id
+            END,
+            actual_streamer_name_snapshot = CASE
+              WHEN occurrence_state = 'waiting'
+                AND has_actual_input = FALSE
+                AND actual_context = '{}'::jsonb
+              THEN $14::text
+              ELSE actual_streamer_name_snapshot
+            END,
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $13
+          WHERE id = $15
           RETURNING *
         `,
         [
@@ -288,6 +305,8 @@ function createLiveDataSheetRepository(pool) {
           JSON.stringify(snapshot.schedule_context || {}),
           Number(snapshot.schedule_revision || 0),
           snapshot.schedule_fingerprint || "",
+          snapshot.streamer_id ?? null,
+          snapshot.streamer_id ? snapshot.host_name : null,
           id,
         ]
       );
@@ -624,7 +643,7 @@ function createLiveDataSheetRepository(pool) {
           input.expected_revision ?? null,
           Object.prototype.hasOwnProperty.call(input, "actual_streamer_id"),
           input.actual_streamer_id ?? null,
-          input.actual_streamer_name_snapshot ?? input.host_name ?? null,
+          input.actual_streamer_name_snapshot ?? null,
         ]
       );
       return result.rows[0] || null;

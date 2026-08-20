@@ -256,6 +256,112 @@ test("调整数据单实际信息后标记为人工覆盖", async () => {
   assert.equal(result.contextOverridden, true);
 });
 
+test("实际主播由服务端档案事务校验并写入名称快照", async () => {
+  const sheet = {
+    id: 88,
+    revision: 3,
+    business_date: "2026-08-20",
+    room_id: 1,
+    room_name: "水泵直播间",
+    host_name: "排班主播",
+    account_name: "小号",
+    start_minute: 600,
+    end_minute: 720,
+    occurrence_state: "waiting",
+    has_actual_input: false,
+    actual_context: {},
+  };
+  const queries = [];
+  const client = {
+    async query(text, params = []) {
+      queries.push({ text, params });
+      if (/FROM schedule_streamers/.test(text)) {
+        return { rows: [{ id: 42, name: "实际主播" }] };
+      }
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const repository = {
+    withClient() { return this; },
+    async getSheet(id) { return Number(id) === 88 ? sheet : null; },
+    async getSheetForUpdate(id) { return Number(id) === 88 ? sheet : null; },
+    async listActualTopologyCandidates() { return [sheet]; },
+  };
+  let savedContext;
+  const stop = new Error("stop after identity capture");
+  const service = createLiveDataSheetService({
+    pool: { async connect() { return client; } },
+    repository,
+    scheduleRepository: {},
+    actualSegmentRepository: {
+      async resolveActualContext() { return { room_id: 1 }; },
+      async updateLiveContext({ context }) {
+        savedContext = context;
+        throw stop;
+      },
+    },
+  });
+
+  await assert.rejects(
+    () => service.updateContext(88, {
+      expectedRevision: 3,
+      actualStreamerId: 42,
+      actualStreamerName: "客户端伪造名称",
+    }),
+    (error) => error === stop
+  );
+  assert.equal(savedContext.actual_streamer_id, 42);
+  assert.equal(savedContext.actual_streamer_name_snapshot, "实际主播");
+  assert.equal(queries.some(({ text }) => /FROM schedule_streamers/.test(text)), true);
+});
+
+test("实际主播档案不存在时不写实际上下文", async () => {
+  const sheet = {
+    id: 89,
+    revision: 1,
+    business_date: "2026-08-20",
+    room_id: 1,
+    room_name: "水泵直播间",
+    host_name: "排班主播",
+    account_name: "小号",
+    start_minute: 600,
+    end_minute: 720,
+    occurrence_state: "waiting",
+    has_actual_input: false,
+    actual_context: {},
+  };
+  const client = {
+    async query(text) {
+      if (/FROM schedule_streamers/.test(text)) return { rows: [] };
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const repository = {
+    withClient() { return this; },
+    async getSheet(id) { return Number(id) === 89 ? sheet : null; },
+    async getSheetForUpdate(id) { return Number(id) === 89 ? sheet : null; },
+    async listActualTopologyCandidates() { return [sheet]; },
+  };
+  let updateCalled = false;
+  const service = createLiveDataSheetService({
+    pool: { async connect() { return client; } },
+    repository,
+    scheduleRepository: {},
+    actualSegmentRepository: {
+      async resolveActualContext() { return { room_id: 1 }; },
+      async updateLiveContext() { updateCalled = true; },
+    },
+  });
+
+  await assert.rejects(
+    () => service.updateContext(89, { expectedRevision: 1, actualStreamerId: 404 }),
+    (error) => error.code === "ACTUAL_STREAMER_NOT_FOUND"
+  );
+  assert.equal(updateCalled, false);
+});
+
 test("编辑实际信息后将已采用输入同步为新的可确认指标版本", async () => {
   const repository = createLifecycleRepository([
     {
