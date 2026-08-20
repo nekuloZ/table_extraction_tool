@@ -794,6 +794,19 @@ test("排班编辑器按单主播、账号选项和跨日结束归属约束输�
   assert.doesNotMatch(view, /segment\.isLastSegment/);
 });
 
+test("编辑排班以稳定身份提交，历史名称快照交由服务端派生", () => {
+  assert.match(
+    shiftEditor,
+    /const selectHost = \(streamer\) => \{[\s\S]*?hostNames: \[streamer\.name\],[\s\S]*?streamerId: streamer\.id,[\s\S]*?hostNameSnapshot: streamer\.name/
+  );
+  assert.match(
+    shiftEditor,
+    /function scheduleMutationPayload\(form\) \{[\s\S]*?const \{ hostNameSnapshot, \.\.\.payload \} = form;[\s\S]*?return payload;/
+  );
+  assert.match(shiftEditor, /api\.put\(`\/api\/schedules\/\$\{form\.id\}`, payload\)/);
+  assert.match(shiftEditorSections, /onSelectHost\(streamer\)/);
+  assert.doesNotMatch(shiftEditorSections, /onSelectHost\(streamer\.name\)/);
+});
 test("排班编辑器移除单场中控输入，保留常用时长模板", () => {
   assert.doesNotMatch(shiftEditor, /operatorHandoff/);
   assert.doesNotMatch(shiftEditor, /handoffOperatorName/);

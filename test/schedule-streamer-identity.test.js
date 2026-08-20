@@ -100,6 +100,69 @@ test("新排班按 streamerId 写入稳定关系，同时保留名称快照", as
   assert.equal(saved.hostNameSnapshot, "Alicia");
 });
 
+test("排班服务端按 streamerId 派生名称快照，并拒绝陈旧页面的名称与 ID 不一致", async () => {
+  const created = [];
+  const service = createScheduleService({
+    repository: {
+      async findRoomByName(name) {
+        return { slot_index: 1, name };
+      },
+      async findStreamersByIds(ids) {
+        return ids.map((id) => ({
+          id,
+          name: "Alicia",
+          aliases: ["Alice"],
+          room_ids: [1],
+          is_active: true,
+        }));
+      },
+      async findOverlap() {
+        return null;
+      },
+      async createEntry(entry) {
+        created.push(entry);
+        return { id: 10, ...entry };
+      },
+    },
+  });
+
+  const saved = await service.create({
+    scheduleDate: "2026-10-12",
+    roomName: "直播间 1",
+    startMinute: 600,
+    endMinute: 720,
+    streamerId: 7,
+    accountName: "大号",
+  });
+
+  assert.deepEqual(created[0].hostNames, ["Alicia"]);
+  assert.equal(created[0].hostNameSnapshot, "Alicia");
+  assert.equal(saved.hostNameSnapshot, "Alicia");
+
+  await assert.rejects(
+    service.create({
+      scheduleDate: "2026-10-12",
+      roomName: "直播间 1",
+      startMinute: 780,
+      endMinute: 900,
+      streamerId: 7,
+      hostNames: ["其他主播"],
+      accountName: "大号",
+    }),
+    (error) => {
+      assert.equal(error.status, 409);
+      assert.equal(error.code, "SCHEDULE_STREAMER_IDENTITY_CONFLICT");
+      assert.deepEqual(error.details, {
+        streamerId: 7,
+        submittedHostNames: ["其他主播"],
+        canonicalName: "Alicia",
+      });
+      return true;
+    }
+  );
+  assert.equal(created.length, 1);
+});
+
 test("旧名称只能在边界解析为显式别名，歧义返回可行动错误码", async () => {
   const service = createScheduleService({
     repository: {

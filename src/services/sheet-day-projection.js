@@ -21,6 +21,19 @@ function scheduleEntryId(row = {}) {
   return normalizedId(row.schedule_entry_id ?? row.scheduleEntryId);
 }
 
+function projectionBaselineByScheduleId(rows = []) {
+  const result = new Map();
+  for (const row of rows) {
+    const id = scheduleEntryId(row);
+    const segmentNo = Number(row.segment_no ?? row.segmentNo ?? 1);
+    // 排班只能创建和更新第 1 段计划基线。后续段是实际续播，
+    // 即使仍关联同一排班，也不允许投影把它当作可覆盖的计划数据。
+    if (!id || segmentNo !== 1) continue;
+    result.set(id, row);
+  }
+  return result;
+}
+
 function taskIdentityMatches(task, { generation, claimToken }) {
   return (
     task &&
@@ -565,11 +578,7 @@ function createSheetDayProjection({
         );
         const scheduleRows = scheduleResult.rows;
         const liveRows = await listLiveRowsForProjection(client, date);
-        const liveByScheduleId = new Map(
-          liveRows
-            .map((row) => [scheduleEntryId(row), row])
-            .filter(([id]) => id)
-        );
+        const liveByScheduleId = projectionBaselineByScheduleId(liveRows);
         const qianRows = await listQianchuanRowsForProjection(
           client,
           date,
@@ -676,6 +685,7 @@ module.exports = {
   FACTUAL_CONFLICT_CODE,
   PROJECTION_TYPE,
   createSheetDayProjection,
+  projectionBaselineByScheduleId,
   qianchuanSnapshotFromLive,
   taskIdentityMatches,
 };

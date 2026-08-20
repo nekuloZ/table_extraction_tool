@@ -117,6 +117,13 @@ function draftFingerprint(form) {
   });
 }
 
+function scheduleMutationPayload(form) {
+  const { hostNameSnapshot, ...payload } = form;
+  // hostNames 仅作为客户端选择与 streamerId 的一致性校验；
+  // 历史名称快照必须由服务端按稳定主播 ID 生成。
+  return payload;
+}
+
 function shiftConflictFields(form, latest) {
   if (!latest) return [];
   const fields = [
@@ -299,14 +306,20 @@ export function ShiftEditor({
     const eligibleHostNames = new Set(
       filterStreamersForRoom(streamers, value).map((streamer) => streamer.name)
     );
-    setForm((prev) => ({
-      ...prev,
-      roomName: value,
-      hostNames: prev.hostNames.filter((name) => eligibleHostNames.has(name)),
-      accountName: accountOptionsForRoom(rooms, value).includes(prev.accountName)
-        ? prev.accountName
-        : "",
-    }));
+    setForm((prev) => {
+      const hostNames = prev.hostNames.filter((name) => eligibleHostNames.has(name));
+      const keepsSelectedHost = hostNames.length === 1;
+      return {
+        ...prev,
+        roomName: value,
+        hostNames,
+        streamerId: keepsSelectedHost ? prev.streamerId : null,
+        hostNameSnapshot: keepsSelectedHost ? prev.hostNameSnapshot : "",
+        accountName: accountOptionsForRoom(rooms, value).includes(prev.accountName)
+          ? prev.accountName
+          : "",
+      };
+    });
   };
 
   const selectHost = (name) => {
@@ -334,15 +347,16 @@ export function ShiftEditor({
     setError(null);
     try {
       let result;
+      const payload = scheduleMutationPayload(form);
       if (isNew) {
-        result = await api.post("/api/schedules", form);
+        result = await api.post("/api/schedules", payload);
       } else if (isCorrection) {
         result = await api.patch(`/api/schedules/${form.id}/correction`, {
-          ...form,
+          ...payload,
           reason: form.correctionReason,
         });
       } else {
-        result = await api.put(`/api/schedules/${form.id}`, form);
+        result = await api.put(`/api/schedules/${form.id}`, payload);
       }
       onSaved(result?.data ?? result);
       onClose();

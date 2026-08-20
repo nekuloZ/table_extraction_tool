@@ -86,18 +86,18 @@ function normalizeEntry(input, { source = "manual" } = {}) {
   const hostNames = Array.isArray(input.hostNames)
     ? [...new Set(input.hostNames.map((name) => String(name).trim()).filter(Boolean))]
     : splitHosts(input.hostNames);
-  if (hostNames.length !== 1) {
-    throw scheduleError("一条排班只能选择一位主播");
-  }
   const accountName = String(input.accountName || "").trim();
   const requestedStreamerId = Number(input.streamerId ?? input.streamer_id);
   const streamerId = Number.isSafeInteger(requestedStreamerId) && requestedStreamerId > 0
     ? requestedStreamerId
     : null;
+  if (hostNames.length > 1 || (!streamerId && hostNames.length !== 1)) {
+    throw scheduleError("一条排班只能选择一位主播");
+  }
   const hostNameSnapshot = String(
     input.hostNameSnapshot ?? input.host_name_snapshot ?? hostNames[0] ?? ""
   ).trim();
-  if (!hostNameSnapshot) throw scheduleError("请选择一位主播");
+  if (!streamerId && !hostNameSnapshot) throw scheduleError("请选择一位主播");
   return {
     scheduleDate,
     roomId,
@@ -948,7 +948,9 @@ function createScheduleService({
     { allowedInactiveNames = [], allowedInactiveStreamerIds = [] } = {}
   ) {
     const snapshot = String(entry.hostNameSnapshot || entry.hostNames?.[0] || "").trim();
-    if (!snapshot) throw scheduleError("排班缺少主播历史名称", 409, "AMBIGUOUS_IDENTITY");
+    if (!snapshot && !hasStreamerId(entry.streamerId)) {
+      throw scheduleError("排班缺少主播身份", 409, "AMBIGUOUS_IDENTITY");
+    }
     const allowedNames = new Set(
       allowedInactiveNames.map((name) => String(name).toLowerCase())
     );
@@ -976,6 +978,27 @@ function createScheduleService({
       );
     }
     const streamer = matches[0];
+    const submittedHostNames = [...new Set((entry.hostNames || []).map((name) => String(name).trim()).filter(Boolean))];
+    const acceptedHostNames = new Set(
+      [streamer.name, ...(streamer.aliases || [])]
+        .map((name) => String(name || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+    if (
+      hasStreamerId(entry.streamerId) &&
+      submittedHostNames.some((name) => !acceptedHostNames.has(name.toLowerCase()))
+    ) {
+      throw scheduleError(
+        "主播身份已变化，请刷新后重新选择主播",
+        409,
+        "SCHEDULE_STREAMER_IDENTITY_CONFLICT",
+        {
+          streamerId: Number(streamer.id),
+          submittedHostNames,
+          canonicalName: String(streamer.name || "").trim(),
+        }
+      );
+    }
     const isAllowedInactive =
       allowedIds.has(Number(streamer.id)) ||
       allowedNames.has(snapshot.toLowerCase());
@@ -997,9 +1020,11 @@ function createScheduleService({
         `主播不属于当前直播间：${snapshot}`
       );
     }
+    // 排班的主播身份只由稳定 ID 决定；名称字段全部由服务端派生，
+    // 防止陈旧页面把“新名称 + 旧 ID”写成看似成功的错误排班。
     entry.streamerId = Number(streamer.id);
-    entry.hostNameSnapshot = snapshot;
-    entry.hostNames = [snapshot];
+    entry.hostNameSnapshot = String(streamer.name || "").trim();
+    entry.hostNames = [entry.hostNameSnapshot];
   }
 
   async function validateReferences(
