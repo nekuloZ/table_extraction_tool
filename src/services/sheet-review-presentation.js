@@ -4,6 +4,7 @@ const {
 const {
   CUMULATIVE_METRIC_KEYS: QIANCHUAN_CUMULATIVE_METRIC_KEYS,
 } = require("../domain/qianchuan-sheet-metrics");
+const { loadActualTopologyScope } = require("./actual-chain-topology");
 
 const CUMULATIVE_METRIC_KEYS_BY_SHEET_TYPE = {
   live: LIVE_CUMULATIVE_METRIC_KEYS,
@@ -299,34 +300,6 @@ function buildWorkflow({ sheet, displayed, currentVersion, completionBlockers, r
   };
 }
 
-async function listCompletedClosure(repository, rootSheet) {
-  if (!repository?.listDependents) return [];
-  const visited = new Set([Number(rootSheet.id)]);
-  const rows = [];
-  async function visit(sheetId) {
-    const dependents = await repository.listDependents(sheetId);
-    for (const item of dependents || []) {
-      const id = Number(item.id);
-      if (!Number.isInteger(id) || visited.has(id)) continue;
-      visited.add(id);
-      rows.push(item);
-      await visit(id);
-    }
-  }
-  await visit(rootSheet.id);
-  return rows
-    .filter((item) => String(value(item, "status")) === "completed")
-    .map((item) => ({
-      id: Number(item.id),
-      revision: Number(value(item, "revision") || 0),
-      hostName: String(value(item, "host_name") || ""),
-      roomName: String(value(item, "room_name") || ""),
-      startMinute: Number(value(item, "start_minute") || 0),
-      endMinute: Number(value(item, "end_minute") || 0),
-      role: "downstream",
-    }));
-}
-
 async function buildSheetReviewPresentation({
   sheetType,
   sheet,
@@ -363,11 +336,14 @@ async function buildSheetReviewPresentation({
       : [];
   displayed.readOnlyReason = readOnlyReason || null;
   displayed.completionBlockers = completionBlockers;
-  const predecessorSheetId = Number(value(sheet, "predecessor_sheet_id"));
-  const predecessorSheet =
-    Number.isInteger(predecessorSheetId) && predecessorSheetId > 0 && repository?.getSheet
-      ? await repository.getSheet(predecessorSheetId)
+  // 仅直播数据单沿“实际直播间 + 账号 + 时间连续”展示接播审计；
+  // 千川的 live_data_sheet_id 只是显式来源绑定，不能被误解释为接播扣减。
+  const actualTopology =
+    sheetType === "live" && repository?.listActualTopologyCandidates
+      ? await loadActualTopologyScope(repository, sheet.id)
       : null;
+  const predecessorSheet = actualTopology?.predecessor || null;
+  const predecessorSheetId = Number(value(predecessorSheet, "id"));
   const predecessorVersion = predecessorSheet && versionRepository?.findCurrentVersion
     ? serializeMetricVersion(
       await versionRepository.findCurrentVersion({
@@ -377,7 +353,20 @@ async function buildSheetReviewPresentation({
       value(predecessorSheet, "status")
     )
     : null;
-  const completedDownstream = await listCompletedClosure(repository, sheet);
+  const completedDownstream = actualTopology
+    ? actualTopology.affectedRows
+        .slice(1)
+        .filter((item) => String(value(item, "status")) === "completed")
+        .map((item) => ({
+          id: Number(value(item, "id")),
+          revision: Number(value(item, "revision") || 0),
+          hostName: String(value(item, "host_name") || ""),
+          roomName: String(value(item, "room_name") || ""),
+          startMinute: Number(value(item, "start_minute") || 0),
+          endMinute: Number(value(item, "end_minute") || 0),
+          role: "downstream",
+        }))
+    : [];
   const completedSheets = [
     ...(displayed.status === "completed"
       ? [{

@@ -53,7 +53,6 @@ function normalizeSheet(sheet = {}) {
     streamerId: numberOrNull(sheet.streamerId),
     startMinute: numberOrNull(sheet.startMinute),
     endMinute: numberOrNull(sheet.endMinute),
-    predecessorSheetId: numberOrNull(sheet.predecessorSheetId),
     topologyLiveSheetId: numberOrNull(sheet.topologyLiveSheetId),
     predecessorLiveSheetId: numberOrNull(sheet.predecessorLiveSheetId),
     status: sheet.status || "pending",

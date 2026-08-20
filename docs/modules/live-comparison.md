@@ -58,19 +58,19 @@ source + 日期范围 + roomId
 
 接播在审计中显示“本场累计值 → 前序值 → 系统计算值”。历史 OCR 修正显示“OCR 原值 → 修正值 → 前序值 → 系统计算值”。审计版本属于原来源数据单，只在展开时加载，避免范围查询携带全量版本载荷。
 
-若已完成的历史接播曾把累计值直接保存为分段值，可使用受控维护脚本先预览候选项：
+切换 Wave 3 实际链入口前，必须用受控发布任务先对实际数据单链进行干跑：
 
 ```powershell
-node scripts\repair-live-continuation-metrics.js --start-date 2026-08-17 --end-date 2026-08-17
+node scripts\rebuild-actual-chain-metrics.js --start-date 2026-08-17 --end-date 2026-08-17
 ```
 
-预览不会写入数据库。确认候选项后才追加 `system_recalculation` 指标版本：
+干跑不会写入数据库；任何 `skipped` 链（端点歧义、未确认或来源版本不完整）都必须先修正。确认全部链可安全重建后才显式执行：
 
 ```powershell
-node scripts\repair-live-continuation-metrics.js --start-date 2026-08-17 --end-date 2026-08-17 --apply
+node scripts\rebuild-actual-chain-metrics.js --start-date 2026-08-17 --end-date 2026-08-17 --apply
 ```
 
-该修复只更新 `calculated_metrics`、`final_metrics` 与当前指标版本，原始插件/OCR/人工输入版本及已确认状态保持不变。
+任务按实际链事务化写入 `calculated_metrics`、`final_metrics` 与新的 `system_recalculation` 当前版本；单链失败整体回滚并停止后续链。原始插件/OCR/人工输入版本及已确认状态保持不变。
 
 ## 5. 验收
 

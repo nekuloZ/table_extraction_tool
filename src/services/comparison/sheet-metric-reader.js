@@ -206,7 +206,7 @@ function isInterpretableSheet(sheet, metricsExtractor = getActiveMetrics) {
 
 function isContinuation(sheet) {
   const predecessorId = toIntegerId(
-    getField(sheet, "predecessor_sheet_id", "predecessorSheetId")
+    getField(sheet, "predecessor_live_sheet_id", "predecessorLiveSheetId")
   );
   return predecessorId !== null && predecessorId > 0;
 }

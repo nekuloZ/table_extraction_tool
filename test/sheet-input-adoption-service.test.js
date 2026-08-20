@@ -299,8 +299,19 @@ test("候选证据不可读时采用在写入指标版本前被阻断", async ()
   assert.deepEqual(calls, ["evidence-check"]);
 });
 
-test("采用候选显式使用领域 repository 读取接播闭包", async () => {
-  const sheet = { id: 18, revision: 7, status: "needs_review" };
+test("采用候选显式使用领域 repository 读取实际时间拓扑", async () => {
+  const sheet = {
+    id: 18,
+    revision: 7,
+    status: "needs_review",
+    occurrence_state: "waiting",
+    has_actual_input: true,
+    business_date: "2026-08-18",
+    room_id: 2,
+    account_name: "小号",
+    start_minute: 600,
+    end_minute: 720,
+  };
   const candidate = {
     id: 95,
     sheet_type: "live",
@@ -317,9 +328,9 @@ test("采用候选显式使用领域 repository 读取接播闭包", async () =>
         calls.push(`sheet:${id}`);
         return sheet;
       },
-      async listDependents(id) {
-        calls.push(`dependents:${id}`);
-        return [];
+      async listActualTopologyCandidates(date) {
+        calls.push(`topology:${date}`);
+        return [sheet];
       },
     },
     inputService: {},
@@ -361,5 +372,5 @@ test("采用候选显式使用领域 repository 读取接播闭包", async () =>
 
   assert.equal(result.code, "SHEET_INPUT_ADOPTED");
   assert.deepEqual(result.affectedSheetIds, [18]);
-  assert.deepEqual(calls, ["dependents:18", "append:input_adoption"]);
+  assert.deepEqual(calls, ["sheet:18", "topology:2026-08-18", "append:input_adoption"]);
 });

@@ -207,11 +207,10 @@ export function useSheets(selectedDate) {
   }, [refreshMutationIfCurrent, selectedDate, selectedSheet]);
 
   const saveActualInfo = useCallback(
-    async ({ context, continuation }) => {
+    async ({ context }) => {
       if (!selectedSheet) return;
       await api.patch(`/api/live-data-sheets/${selectedSheet.id}/actual-info`, {
         context,
-        continuation,
         expectedRevision: selectedSheet.revision,
       });
       await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
@@ -247,17 +246,6 @@ export function useSheets(selectedDate) {
     },
     [refreshMutationIfCurrent, selectedDate, selectedSheet]
   );
-  const setContinuation = useCallback(
-    async (continuation) => {
-      if (!selectedSheet) return;
-      await api.patch(
-        `/api/live-data-sheets/${selectedSheet.id}/continuation`,
-        { ...continuation, expectedRevision: selectedSheet.revision }
-      );
-      await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
-    },
-    [refreshMutationIfCurrent, selectedDate, selectedSheet]
-  );
   return {
     day,
     initialLoading,
@@ -285,6 +273,5 @@ export function useSheets(selectedDate) {
     saveActualInfo,
     createActualSegment,
     updateContext,
-    setContinuation,
   };
 }

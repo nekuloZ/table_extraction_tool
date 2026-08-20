@@ -92,10 +92,7 @@ test("主播对比先构建完整接播链，再按 stable streamerId 聚合", a
     type: "live",
     params: { startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2, accountName: null },
   });
-  assert.deepEqual(calls[1], {
-    type: "schedule",
-    args: ["2026-08-17", "2026-08-18", 2, null],
-  });
+  assert.equal(calls.length, 1);
   assert.deepEqual(result.roster.map((item) => item.streamerId).sort((a, b) => a - b), [8, 9]);
   assert.equal(result.focusedProfile.metrics.liveRevenue.value, 200);
   assert.equal(result.history.length, 1);
@@ -135,7 +132,7 @@ test("千川来源不回退直播字段，身份未确认不进入主播名册",
   assert.equal(result.focusedProfile.metrics.qianchuanCostPerThousandExposure.value, 100);
 });
 
-test("账号范围被完整传给拓扑、来源与排班查询", async () => {
+test("账号范围只传给实际数据单拓扑查询", async () => {
   const { service, calls } = createService({ liveSheets: [] });
   await service.getOverview({
     source: "live", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
@@ -145,7 +142,7 @@ test("账号范围被完整传给拓扑、来源与排班查询", async () => {
   assert.deepEqual(calls[0].params, {
     startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2, accountName: "大号",
   });
-  assert.deepEqual(calls[1].args, ["2026-08-17", "2026-08-18", 2, "大号"]);
+  assert.equal(calls.length, 1);
 });
 
 test("缺少或未知来源按可行动的 400 返回，不泄露为内部错误", async () => {

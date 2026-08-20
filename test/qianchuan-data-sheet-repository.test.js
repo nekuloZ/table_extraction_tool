@@ -45,3 +45,33 @@ test("千川审核候选可单独递增数据单 revision", async () => {
   assert.match(call.text, /revision = revision \+ 1/);
   assert.deepEqual(call.params, [8]);
 });
+
+test("千川显式关联实际直播数据单时锁定双方冲突并追加关联审计", async () => {
+  const calls = [];
+  const responses = [
+    { rows: [{ id: 8, revision: 4, live_data_sheet_id: null }] },
+    { rows: [] },
+    { rows: [{ id: 8, revision: 5, live_data_sheet_id: 31 }] },
+    { rows: [] },
+  ];
+  const repository = createQianchuanDataSheetRepository({
+    async query(text, params) {
+      calls.push({ text, params });
+      return responses.shift();
+    },
+  });
+
+  const result = await repository.bindLiveDataSheet({
+    qianchuanDataSheetId: 8,
+    liveDataSheetId: 31,
+    expectedRevision: 4,
+    reason: "运营核对",
+    actorName: "运营",
+  });
+
+  assert.equal(result.status, "bound");
+  assert.match(calls[0].text, /FOR UPDATE/);
+  assert.match(calls[1].text, /live_data_sheet_id = \$1/);
+  assert.match(calls[3].text, /qianchuan_live_sheet_link_versions/);
+  assert.deepEqual(calls[3].params, [8, null, 31, "运营核对", null, "运营"]);
+});

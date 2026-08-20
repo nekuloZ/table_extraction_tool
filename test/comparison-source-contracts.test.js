@@ -70,14 +70,14 @@ test("千川来源只消费千川 contract，并自动计算千次曝光成本",
   assert.equal(result.metrics.qianchuanHourlySpend.value, 150);
 });
 
-test("仅实际 predecessorSheetId 连续接播合并为一条直播链；下播后重开拆成另一条链", () => {
+test("同账号、同直播间且实际时间严格相接的接播合并；有空档则拆链", () => {
   const tree = buildLiveChainTree({
     source: "live",
     sheets: [
       sheet({ id: 1, host_name: "刘洋", streamer_id: 11, start_minute: 600, end_minute: 720 }),
-      sheet({ id: 2, predecessor_sheet_id: 1, host_name: "张三", streamer_id: 12, start_minute: 720, end_minute: 840 }),
+      sheet({ id: 2, host_name: "张三", streamer_id: 12, start_minute: 720, end_minute: 840 }),
       sheet({ id: 3, host_name: "刘洋", streamer_id: 11, start_minute: 960, end_minute: 1080 }),
-      sheet({ id: 4, predecessor_sheet_id: 3, host_name: "刘洋", streamer_id: 11, start_minute: 1080, end_minute: 1200 }),
+      sheet({ id: 4, host_name: "刘洋", streamer_id: 11, start_minute: 1080, end_minute: 1200 }),
     ],
   });
 
@@ -91,7 +91,7 @@ test("仅实际 predecessorSheetId 连续接播合并为一条直播链；下播
   );
 });
 
-test("时间相接但没有 predecessorSheetId 必须拆成两条 confirmed 直播链", () => {
+test("实际时间相接不依赖 predecessorSheetId", () => {
   const tree = buildLiveChainTree({
     source: "live",
     sheets: [
@@ -101,17 +101,12 @@ test("时间相接但没有 predecessorSheetId 必须拆成两条 confirmed 直�
   });
 
   const chains = tree.accounts[0].dates[0].chains;
-  assert.deepEqual(chains.map((chain) => chain.chainId), [
-    "live-chain:11",
-    "live-chain:12",
-  ]);
-  assert.deepEqual(chains.map((chain) => chain.topologyStatus), [
-    "confirmed",
-    "confirmed",
-  ]);
+  assert.deepEqual(chains.map((chain) => chain.chainId), ["live-chain:11"]);
+  assert.equal(chains[0].topologyStatus, "confirmed");
+  assert.deepEqual(chains[0].segments.map((item) => item.sourceSheetId), [11, 12]);
 });
 
-test("有时间空档但 predecessorSheetId 有效仍必须归入同一 confirmed 直播链", () => {
+test("实际时间有空档即使历史 predecessorSheetId 存在也必须拆链", () => {
   const tree = buildLiveChainTree({
     source: "live",
     sheets: [
@@ -120,16 +115,12 @@ test("有时间空档但 predecessorSheetId 有效仍必须归入同一 confirme
     ],
   });
 
-  const [chain] = tree.accounts[0].dates[0].chains;
-  assert.equal(chain.chainId, "live-chain:21");
-  assert.equal(chain.topologyStatus, "confirmed");
-  assert.deepEqual(
-    chain.hostSessions[0].sheets.map((item) => item.sourceSheetId),
-    [21, 22]
-  );
+  const chains = tree.accounts[0].dates[0].chains;
+  assert.deepEqual(chains.map((chain) => chain.chainId), ["live-chain:21", "live-chain:22"]);
+  assert.deepEqual(chains.map((chain) => chain.topologyStatus), ["confirmed", "confirmed"]);
 });
 
-test("缺失或不可信 predecessorSheetId 必须保留为 topology_unconfirmed，不按时间兜底", () => {
+test("历史 predecessorSheetId 不参与实际时间拓扑", () => {
   const tree = buildLiveChainTree({
     source: "live",
     sheets: [
@@ -139,9 +130,38 @@ test("缺失或不可信 predecessorSheetId 必须保留为 topology_unconfirmed
   });
 
   const chains = tree.accounts[0].dates[0].chains;
+  assert.equal(chains.length, 1);
   assert.equal(chains[0].topologyStatus, "confirmed");
-  assert.equal(chains[1].topologyStatus, "topology_unconfirmed");
-  assert.deepEqual(chains[1].hostSessions[0].sheets.map((item) => item.sourceSheetId), [32]);
+  assert.deepEqual(chains[0].segments.map((item) => item.sourceSheetId), [31, 32]);
+});
+
+test("同一实际结束点出现多条候选接播时整条证据标为 topology_unconfirmed", () => {
+  const tree = buildLiveChainTree({
+    source: "live",
+    sheets: [
+      sheet({ id: 61, start_minute: 600, end_minute: 720 }),
+      sheet({ id: 62, start_minute: 720, end_minute: 840 }),
+      sheet({ id: 63, start_minute: 720, end_minute: 900 }),
+    ],
+  });
+
+  const [chain] = tree.accounts[0].dates[0].chains;
+  assert.equal(chain.topologyStatus, "topology_unconfirmed");
+  assert.deepEqual(chain.segments.map((item) => item.sourceSheetId), [61, 62, 63]);
+});
+
+test("not_started 不参与实际链，等待但已录入实际数据仍可用于采纳前拓扑", () => {
+  const tree = buildLiveChainTree({
+    source: "live",
+    sheets: [
+      sheet({ id: 71, start_minute: 600, end_minute: 720, occurrence_state: "not_started", status: "not_started" }),
+      sheet({ id: 72, start_minute: 720, end_minute: 840, occurrence_state: "waiting", has_actual_input: true, status: "pending" }),
+    ],
+  });
+
+  const [chain] = tree.accounts[0].dates[0].chains;
+  assert.equal(chain.chainId, "live-chain:72");
+  assert.equal(chain.coverage.pending, 1);
 });
 
 test("跨午夜链保留开始业务日期且时段不被截断", () => {

@@ -20,12 +20,6 @@ function normalizeDate(value, field) {
   return date;
 }
 
-function addDays(date, amount) {
-  const value = new Date(`${date}T00:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + amount);
-  return value.toISOString().slice(0, 10);
-}
-
 function normalizeRoomId(value) {
   const roomId = Number(value);
   if (!Number.isInteger(roomId) || roomId < 1 || roomId > 5) {
@@ -51,51 +45,6 @@ function normalizeAccountName(value) {
     throw comparisonError("accountName 不能超过 120 个字符");
   }
   return accountName;
-}
-
-function firstHostName(entry) {
-  if (entry.host_name_snapshot) return String(entry.host_name_snapshot);
-  if (Array.isArray(entry.host_names)) return String(entry.host_names[0] || "");
-  if (typeof entry.host_names === "string") {
-    try {
-      const names = JSON.parse(entry.host_names);
-      if (Array.isArray(names)) return String(names[0] || "");
-    } catch {
-      return "";
-    }
-  }
-  return "";
-}
-
-function toInteger(value) {
-  const number = Number(value);
-  return Number.isInteger(number) ? number : null;
-}
-
-function missingSourceSheets({ source, sheets, topologySheets, expectedEntries }) {
-  const existingScheduleIds = new Set(
-    [...sheets, ...topologySheets]
-      .map((sheet) => toInteger(sheet.schedule_entry_id ?? sheet.scheduleEntryId))
-      .filter((id) => id !== null)
-  );
-
-  return expectedEntries
-    .filter((entry) => !existingScheduleIds.has(toInteger(entry.id)))
-    .map((entry) => ({
-      id: null,
-      schedule_entry_id: entry.id,
-      business_date: entry.schedule_date,
-      room_id: entry.room_id,
-      room_name_snapshot: entry.room_name,
-      account_name: entry.account_name || "",
-      host_name: firstHostName(entry),
-      streamer_id: entry.streamer_id ?? null,
-      start_minute: entry.start_minute,
-      end_minute: entry.end_minute,
-      status: "missing_source",
-      final_metrics: {},
-      source,
-    }));
 }
 
 function mergeCoverage(target, source) {
@@ -181,7 +130,6 @@ function requireComparisonRepository(repository, source) {
 function createLiveComparisonChainsService({
   liveRepository,
   qianchuanRepository,
-  scheduleRepository,
 } = {}) {
   function sourceRepository(source) {
     assertSource(source);
@@ -199,10 +147,6 @@ function createLiveComparisonChainsService({
     }
     const normalizedRoomId = normalizeRoomId(roomId);
     const normalizedAccountName = normalizeAccountName(accountName);
-    if (!scheduleRepository?.listEntriesRange) {
-      throw comparisonError("schedule comparison repository 未配置", 503);
-    }
-
     const repository = sourceRepository(source);
     requireComparisonRepository(liveRepository, "live topology");
     const topologyPromise = liveRepository.listComparisonRange({
@@ -219,30 +163,14 @@ function createLiveComparisonChainsService({
         roomId: normalizedRoomId,
         accountName: normalizedAccountName,
       });
-    const [topologySheets, sheets, expectedEntries] = await Promise.all([
+    const [topologySheets, sheets] = await Promise.all([
       topologyPromise,
       sourcePromise,
-      scheduleRepository.listEntriesRange(
-        normalizedStartDate,
-        addDays(normalizedEndDate, 1),
-        normalizedRoomId,
-        normalizedAccountName
-      ),
     ]);
-
-    const sourceSheets = [
-      ...(sheets || []),
-      ...missingSourceSheets({
-        source,
-        sheets: sheets || [],
-        topologySheets: topologySheets || [],
-        expectedEntries: expectedEntries || [],
-      }),
-    ];
     const tree = buildLiveChainTree({
       source,
       topologySheets: topologySheets || [],
-      sheets: sourceSheets,
+      sheets: sheets || [],
     });
     const data = {
       source,
@@ -262,7 +190,6 @@ function createLiveComparisonChainsService({
       data,
       sourceSheets: sheets || [],
       topologySheets: topologySheets || [],
-      expectedEntries: expectedEntries || [],
     };
   }
 
@@ -282,7 +209,6 @@ function createLiveComparisonChainsService({
 
 module.exports = {
   createLiveComparisonChainsService,
-  missingSourceSheets,
   buildRangeSummary,
   normalizeAccountName,
   normalizeStreamerId,

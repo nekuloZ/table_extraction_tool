@@ -203,7 +203,7 @@ function createLiveDataSheetsRouter({ service, config, collaboration = null }) {
   router.patch("/:id/actual-info", async (req, res, next) => {
     try {
       const data = await service.saveActualInfo(req.params.id, req.body);
-      await notify(req, data, "save_actual_info", ["context", "continuation"]);
+      await notify(req, data, "save_actual_info", ["context"]);
       res.json({ data });
     } catch (error) {
       next(error);
@@ -326,16 +326,6 @@ function createLiveDataSheetsRouter({ service, config, collaboration = null }) {
     try {
       const data = await service.deleteActualSegment(req.params.id, req.body);
       await notify(req, data, "delete_actual_segment", ["segmentNo"]);
-      res.json({ data });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.patch("/:id/continuation", async (req, res, next) => {
-    try {
-      const data = await service.setContinuation(req.params.id, req.body);
-      await notify(req, data, "set_continuation", ["continuation"]);
       res.json({ data });
     } catch (error) {
       next(error);

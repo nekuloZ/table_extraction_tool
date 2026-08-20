@@ -65,32 +65,31 @@ function createQianchuanDataSheetRepository(pool) {
         `
           SELECT
             sheet.*,
-            entry.streamer_id,
-            entry.host_name_snapshot AS schedule_host_name_snapshot
+            source.id AS live_data_sheet_id,
+            source.business_date,
+            source.room_id,
+            source.room_name_snapshot,
+            source.room_name,
+            source.account_name,
+            source.start_minute,
+            source.end_minute,
+            source.occurrence_state,
+            source.actual_streamer_id AS streamer_id,
+            COALESCE(
+              source.actual_streamer_name_snapshot,
+              source.host_name
+            ) AS actual_streamer_name_snapshot
           FROM qianchuan_data_sheets AS sheet
-          LEFT JOIN schedule_entries AS entry
-            ON entry.id = sheet.schedule_entry_id
-          WHERE sheet.business_date >= $1::date
-            AND sheet.business_date <= $2::date
-            AND sheet.room_id = $3::smallint
-            AND ($4::text IS NULL OR sheet.account_name = $4::text)
-          ORDER BY sheet.business_date, sheet.start_minute, sheet.end_minute, sheet.id
+          INNER JOIN live_data_sheets AS source
+            ON source.id = sheet.live_data_sheet_id
+          WHERE source.business_date >= $1::date
+            AND source.business_date <= $2::date
+            AND source.room_id = $3::smallint
+            AND ($4::text IS NULL OR source.account_name = $4::text)
+            AND source.occurrence_state = 'recorded'
+          ORDER BY source.business_date, source.start_minute, source.end_minute, sheet.id
         `,
         [startDate, endDate, roomId, accountName]
-      );
-      return result.rows;
-    },
-
-    async listContinuationCandidates(businessDate) {
-      const result = await pool.query(
-        `
-          SELECT *
-          FROM qianchuan_data_sheets
-          WHERE business_date >= ($1::date - INTERVAL '1 day')::date
-            AND business_date <= $1::date
-          ORDER BY business_date, start_minute, room_name, id
-        `,
-        [businessDate]
       );
       return result.rows;
     },
@@ -124,6 +123,83 @@ function createQianchuanDataSheetRepository(pool) {
         [liveDataSheetId]
       );
       return result.rows[0] || null;
+    },
+
+    async bindLiveDataSheet({
+      qianchuanDataSheetId,
+      liveDataSheetId,
+      expectedRevision = null,
+      reason,
+      actorId = null,
+      actorName = null,
+    }) {
+      const current = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_data_sheets
+          WHERE id = $1
+          FOR UPDATE
+        `,
+        [qianchuanDataSheetId]
+      );
+      const sheet = current.rows[0] || null;
+      if (!sheet) return { status: "not_found", sheet: null };
+      if (
+        expectedRevision !== null &&
+        expectedRevision !== undefined &&
+        Number(sheet.revision) !== Number(expectedRevision)
+      ) {
+        return { status: "revision_conflict", sheet };
+      }
+      const existing = await pool.query(
+        `
+          SELECT id
+          FROM qianchuan_data_sheets
+          WHERE live_data_sheet_id = $1
+            AND id <> $2
+          FOR UPDATE
+        `,
+        [liveDataSheetId, qianchuanDataSheetId]
+      );
+      if (existing.rows[0]) {
+        return { status: "live_sheet_already_bound", sheet };
+      }
+      const updated = await pool.query(
+        `
+          UPDATE qianchuan_data_sheets
+          SET
+            live_data_sheet_id = $1,
+            updated_at = NOW(),
+            revision = revision + 1
+          WHERE id = $2
+          RETURNING *
+        `,
+        [liveDataSheetId, qianchuanDataSheetId]
+      );
+      const next = updated.rows[0] || null;
+      if (!next) return { status: "not_found", sheet: null };
+      await pool.query(
+        `
+          INSERT INTO qianchuan_live_sheet_link_versions (
+            qianchuan_data_sheet_id,
+            previous_live_data_sheet_id,
+            next_live_data_sheet_id,
+            reason,
+            actor_id,
+            actor_name
+          )
+          VALUES ($1, $2, $3, $4, $5, $6)
+        `,
+        [
+          qianchuanDataSheetId,
+          sheet.live_data_sheet_id || null,
+          liveDataSheetId,
+          String(reason || "人工关联实际直播数据单"),
+          actorId || null,
+          actorName || null,
+        ]
+      );
+      return { status: "bound", sheet: next };
     },
 
     async getSheetForUpdate(id) {
@@ -187,19 +263,17 @@ function createQianchuanDataSheetRepository(pool) {
       const result = await pool.query(
         `
           INSERT INTO qianchuan_data_sheets (
-            schedule_entry_id, live_data_sheet_id, room_id, room_name_snapshot,
+            schedule_entry_id, room_id, room_name_snapshot,
             business_date, room_name, host_name, account_name, operator_name,
             start_minute, end_minute, schedule_context, actual_context,
             source_schedule_revision, source_schedule_fingerprint,
             context_overridden
           )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16)
-          ON CONFLICT (live_data_sheet_id) DO NOTHING
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13, $14, $15)
           RETURNING *
         `,
         [
           snapshot.schedule_entry_id,
-          snapshot.live_data_sheet_id || null,
           snapshot.room_id,
           snapshot.room_name_snapshot || snapshot.room_name,
           snapshot.business_date,
@@ -217,16 +291,7 @@ function createQianchuanDataSheetRepository(pool) {
         ]
       );
       if (result.rows[0]) return result.rows[0];
-      const existing = await pool.query(
-        `
-          SELECT *
-          FROM qianchuan_data_sheets
-          WHERE live_data_sheet_id = $1
-          LIMIT 1
-        `,
-        [snapshot.live_data_sheet_id]
-      );
-      return existing.rows[0] || null;
+      return null;
     },
 
     async updateFromSchedule(id, snapshot) {
@@ -251,14 +316,13 @@ function createQianchuanDataSheetRepository(pool) {
               NULLIF(actual_context ->> 'end_minute', '')::smallint,
               $8::smallint
             ),
-            live_data_sheet_id = COALESCE($9, live_data_sheet_id),
             room_name_snapshot = $3,
-            schedule_context = $10::jsonb,
-            source_schedule_revision = $11,
-            source_schedule_fingerprint = $12,
+            schedule_context = $9::jsonb,
+            source_schedule_revision = $10,
+            source_schedule_fingerprint = $11,
             context_overridden = (actual_context <> '{}'::jsonb),
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $13
+          WHERE id = $12
           RETURNING *
         `,
         [
@@ -270,7 +334,6 @@ function createQianchuanDataSheetRepository(pool) {
           snapshot.operator_name || null,
           snapshot.start_minute,
           snapshot.end_minute,
-          snapshot.live_data_sheet_id || null,
           JSON.stringify(snapshot.schedule_context || {}),
           Number(snapshot.schedule_revision || 0),
           snapshot.schedule_fingerprint || "",
@@ -487,32 +550,6 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async updateContinuation(id, predecessorSheetId) {
-      const result = await pool.query(
-        `
-          UPDATE qianchuan_data_sheets
-          SET predecessor_sheet_id = $1, updated_at = NOW(), revision = revision + 1
-          WHERE id = $2 AND continuation_mode = 'auto'
-          RETURNING *
-        `,
-        [predecessorSheetId, id]
-      );
-      return result.rows[0] || null;
-    },
-
-    async listDependents(id) {
-      const result = await pool.query(
-        `
-          SELECT *
-          FROM qianchuan_data_sheets
-          WHERE predecessor_sheet_id = $1
-          ORDER BY business_date, start_minute, id
-        `,
-        [id]
-      );
-      return result.rows;
-    },
-
     async saveRecalculation(id, input) {
       const result = await pool.query(
         `
@@ -569,21 +606,6 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async setContinuation(id, mode, predecessorSheetId, expectedRevision = null) {
-      const result = await pool.query(
-        `
-          UPDATE qianchuan_data_sheets
-          SET
-            continuation_mode = $1,
-            predecessor_sheet_id = $2,
-            updated_at = NOW(), revision = revision + 1
-          WHERE id = $3 AND ($4::bigint IS NULL OR revision = $4)
-          RETURNING *
-        `,
-        [mode, predecessorSheetId, id, expectedRevision]
-      );
-      return result.rows[0] || null;
-    },
   };
 }
 

@@ -4,6 +4,7 @@ import { useQianchuanSheets } from "@/qianchuan-data/hooks/useSheets";
 import { SheetList } from "@/qianchuan-data/components/SheetList";
 import { SheetDetail } from "@/qianchuan-data/components/SheetDetail";
 import { ContextDialog } from "@/qianchuan-data/components/ContextDialog";
+import { LiveDataSheetLinkDialog } from "@/qianchuan-data/components/LiveDataSheetLinkDialog";
 import { useSheetReview } from "@/sheets/useSheetReview";
 import { useUnresolvedPluginInputs } from "@/sheets/useUnresolvedPluginInputs";
 import { UnresolvedPluginInputsPanel } from "@/sheets/UnresolvedPluginInputsPanel";
@@ -46,6 +47,9 @@ export function QianchuanDataView() {
   const [statusFilter, setStatusFilter] = useState("");
   const [unresolvedOpen, setUnresolvedOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
+  const [liveDataSheetLinkOpen, setLiveDataSheetLinkOpen] = useState(false);
+  const [liveDataSheetLinkCandidates, setLiveDataSheetLinkCandidates] = useState([]);
+  const [liveDataSheetLinkLoading, setLiveDataSheetLinkLoading] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [mobilePane, setMobilePane] = useState("list");
   const detailFocusRef = useRef(null);
@@ -73,6 +77,8 @@ export function QianchuanDataView() {
     confirmSheet,
     resetSheet,
     updateContext,
+    loadLiveDataSheetLinkCandidates,
+    linkLiveDataSheet,
     remotePending,
     applyPending,
   } = useQianchuanSheets(selectedDate);
@@ -204,6 +210,30 @@ export function QianchuanDataView() {
     if (isWeekView) await sheetWeek.refresh();
     else await refresh();
   }, [isWeekView, refresh, sheetWeek]);
+  const handleOpenLiveDataSheetLink = useCallback(async () => {
+    if (!selectedSheet) return;
+    setLiveDataSheetLinkOpen(true);
+    setLiveDataSheetLinkLoading(true);
+    setLiveDataSheetLinkCandidates([]);
+    try {
+      const candidates = await loadLiveDataSheetLinkCandidates(selectedSheet);
+      setLiveDataSheetLinkCandidates(candidates);
+    } catch (error) {
+      setFeedback({ message: error?.message || "实际直播数据单候选加载失败", mode: "error" });
+      setLiveDataSheetLinkOpen(false);
+    } finally {
+      setLiveDataSheetLinkLoading(false);
+    }
+  }, [loadLiveDataSheetLinkCandidates, selectedSheet]);
+  const handleLinkLiveDataSheet = useCallback(async (input) => {
+    try {
+      await linkLiveDataSheet(input);
+      setFeedback({ message: "已关联实际直播数据单；千川指标保持独立。", mode: "success" });
+    } catch (error) {
+      setFeedback({ message: error?.message || "关联实际直播数据单失败", mode: "error" });
+      throw error;
+    }
+  }, [linkLiveDataSheet]);
 
   const handleWeekSheetSelect = useCallback((businessDate, sheetId) => {
     setPendingWeekSelection({ businessDate, sheetId });
@@ -498,6 +528,7 @@ export function QianchuanDataView() {
                 onConfirm={confirmSheet}
                 onReset={resetSheet}
                 onContextOpen={() => setContextOpen(true)}
+                onLiveDataSheetLinkOpen={handleOpenLiveDataSheetLink}
                 onRefresh={handleRefresh}
                 revisionConflict={sheetReview.revisionConflict}
                 onRefreshAfterConflict={sheetReview.refreshAfterConflict}
@@ -518,6 +549,14 @@ export function QianchuanDataView() {
         rooms={rooms}
         streamers={streamers}
         onSave={updateContext}
+      />
+      <LiveDataSheetLinkDialog
+        isOpen={liveDataSheetLinkOpen}
+        onClose={() => setLiveDataSheetLinkOpen(false)}
+        sheet={selectedSheet}
+        candidates={liveDataSheetLinkCandidates}
+        loading={liveDataSheetLinkLoading}
+        onSave={handleLinkLiveDataSheet}
       />
     </Layout>
   );

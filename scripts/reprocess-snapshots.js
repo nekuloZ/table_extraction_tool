@@ -26,6 +26,25 @@ async function main() {
         );
         return sheetResult.rows[0] || null;
       },
+      async getActualPredecessor(sheet) {
+        const result = await client.query(
+          `
+            SELECT *
+            FROM live_data_sheets
+            WHERE id <> $1
+              AND room_id = $2
+              AND account_name = $3
+              AND (occurrence_state = 'recorded' OR (occurrence_state = 'waiting' AND has_actual_input = TRUE))
+              AND (business_date::timestamp + end_minute * INTERVAL '1 minute')
+                = ($4::date::timestamp + $5 * INTERVAL '1 minute')
+            ORDER BY id
+            LIMIT 2
+          `,
+          [sheet.id, sheet.room_id, sheet.account_name, sheet.business_date, sheet.start_minute]
+        );
+        // 多条前序代表实际拓扑歧义；重放只更新 OCR，不猜测扣减关系。
+        return result.rows.length === 1 ? result.rows[0] : null;
+      },
       async updateSnapshot(id, extracted) {
         await client.query(
           "UPDATE snapshots SET metrics = $1, modules = $2 WHERE id = $3",

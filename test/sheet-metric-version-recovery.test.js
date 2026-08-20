@@ -6,8 +6,30 @@ const {
 } = require("../src/services/sheet-input-adoption-service");
 
 test("恢复已完成数据单时只保留旧输入来源审计，并重算接播下游", async () => {
-  const root = { id: 1, status: "completed", revision: 4, raw_metrics: { liveRevenue: 100 } };
-  const child = { id: 2, status: "completed", revision: 3, predecessor_sheet_id: 1, raw_metrics: { liveRevenue: 20 } };
+  const root = {
+    id: 1,
+    status: "completed",
+    occurrence_state: "recorded",
+    revision: 4,
+    business_date: "2026-08-18",
+    room_id: 2,
+    account_name: "小号",
+    start_minute: 600,
+    end_minute: 720,
+    raw_metrics: { liveRevenue: 100 },
+  };
+  const child = {
+    id: 2,
+    status: "completed",
+    occurrence_state: "recorded",
+    revision: 3,
+    business_date: "2026-08-18",
+    room_id: 2,
+    account_name: "小号",
+    start_minute: 720,
+    end_minute: 840,
+    raw_metrics: { liveRevenue: 20 },
+  };
   const appended = [];
   let nextVersionId = 200;
   const current = new Map([[1, { id: 101, base_metrics: { liveRevenue: 100 } }], [2, { id: 102, base_metrics: { liveRevenue: 20 } }]]);
@@ -39,8 +61,8 @@ test("恢复已完成数据单时只保留旧输入来源审计，并重算接�
       async getSheet(id) {
         return Number(id) === 1 ? root : Number(id) === 2 ? child : null;
       },
-      async listDependents(id) {
-        return Number(id) === 1 ? [child] : [];
+      async listActualTopologyCandidates() {
+        return [root, child];
       },
     },
     inputService: {},

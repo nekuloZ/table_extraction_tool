@@ -80,7 +80,7 @@ test("W3-HIST-03：脱敏真实千川缺失来源保留为 missing_source，不�
 
   assert.deepEqual(sample.pairedLiveStatuses, ["completed", "completed"]);
   assert.deepEqual(result.coverage, sample.expectedCoverage);
-  assert.equal(chains.length, 2);
+  assert.equal(chains.length, 1);
   assert.ok(chains.every((chain) => chain.topologyStatus === "confirmed"));
   assert.ok(chains.every((chain) => chain.metrics.qianchuanSpend === undefined));
   assert.ok(chains.every((chain) => chain.metrics.liveRevenue === undefined));

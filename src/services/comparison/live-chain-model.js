@@ -9,9 +9,6 @@ function getField(sheet, snake, camel = snake) {
 }
 
 function normalizeDate(value) {
-  // pg returns PostgreSQL DATE columns as JavaScript Date instances. String(Date)
-  // yields a locale-formatted weekday instead of the ISO business date, which
-  // makes the absolute timeline invalid and hides every database-backed chain.
   if (value instanceof Date) {
     return Number.isNaN(value.getTime()) ? "" : value.toISOString().slice(0, 10);
   }
@@ -32,13 +29,33 @@ function absoluteMinute(date, minute) {
     : null;
 }
 
+function occurrenceState(sheet) {
+  const explicit = String(getField(sheet, "occurrence_state", "occurrenceState") || "");
+  if (["waiting", "recorded", "not_started"].includes(explicit)) return explicit;
+  const status = String(getField(sheet, "status") || "");
+  if (status === "not_started") return "not_started";
+  return status === "completed" || getField(sheet, "confirmed_at", "confirmedAt")
+    ? "recorded"
+    : "waiting";
+}
+
+function hasActualInput(sheet, state = occurrenceState(sheet)) {
+  const explicit = getField(sheet, "has_actual_input", "hasActualInput");
+  if (explicit !== undefined && explicit !== null) return Boolean(explicit);
+  return state === "recorded";
+}
+
 function normalizeSheet(source, sheet) {
   const businessDate = normalizeDate(getField(sheet, "business_date", "businessDate"));
   const startMinute = Number(getField(sheet, "start_minute", "startMinute"));
   const endMinute = Number(getField(sheet, "end_minute", "endMinute"));
+  const state = occurrenceState(sheet);
   const roomId = toInteger(getField(sheet, "room_id", "roomId"));
   const sourceSheetId = toInteger(getField(sheet, "id"));
-  const streamerId = toInteger(getField(sheet, "streamer_id", "streamerId"));
+  const streamerId = toInteger(
+    getField(sheet, "actual_streamer_id", "actualStreamerId") ??
+      getField(sheet, "streamer_id", "streamerId")
+  );
 
   return {
     source,
@@ -52,34 +69,37 @@ function normalizeSheet(source, sheet) {
         ""
     ),
     accountName: String(getField(sheet, "account_name", "accountName") || ""),
-    hostName: String(getField(sheet, "host_name", "hostName") || ""),
+    hostName: String(
+      getField(sheet, "actual_streamer_name_snapshot", "actualStreamerNameSnapshot") ||
+        getField(sheet, "host_name", "hostName") ||
+        ""
+    ),
     streamerId,
     startMinute,
     endMinute,
     startAtMinute: absoluteMinute(businessDate, startMinute),
     endAtMinute: absoluteMinute(businessDate, endMinute),
-    predecessorSheetId: toInteger(
-      getField(sheet, "predecessor_sheet_id", "predecessorSheetId")
-    ),
-    liveDataSheetId: toInteger(
-      getField(sheet, "live_data_sheet_id", "liveDataSheetId")
-    ),
+    occurrenceState: state,
+    hasActualInput: hasActualInput(sheet, state),
+    liveDataSheetId: toInteger(getField(sheet, "live_data_sheet_id", "liveDataSheetId")),
     status: String(getField(sheet, "status") || "pending"),
     metrics: readFinalSourceMetrics(source, sheet),
     rawSheet: sheet,
   };
 }
 
+function isActualTopologyCandidate(sheet) {
+  return (
+    sheet.occurrenceState === "recorded" ||
+    (sheet.occurrenceState === "waiting" && sheet.hasActualInput)
+  );
+}
+
 function coverageStatus(sheet) {
   if (sheet.status === "missing_source") return "missing_source";
-  if (sheet.status === "completed") {
-    return Object.keys(sheet.metrics).length > 0 ? "included" : "needs_review";
-  }
-  if (sheet.status === "needs_review") return "needs_review";
-  if (["pending", "processing", "waiting_predecessor"].includes(sheet.status)) {
-    return "pending";
-  }
-  return "pending";
+  if (sheet.occurrenceState !== "recorded") return "pending";
+  if (Object.keys(sheet.metrics).length > 0) return "included";
+  return "needs_review";
 }
 
 function sourceSheetOutput(sheet) {
@@ -95,9 +115,9 @@ function sourceSheetOutput(sheet) {
     streamerId: sheet.streamerId,
     startMinute: sheet.startMinute,
     endMinute: sheet.endMinute,
-    predecessorSheetId: sheet.sourcePredecessorSheetId,
     topologyLiveSheetId: sheet.topologyLiveSheetId,
     predecessorLiveSheetId: sheet.predecessorLiveSheetId,
+    occurrenceState: sheet.occurrenceState,
     status: sheet.status,
     coverageStatus: coverageStatus(sheet),
     metrics: sheet.metrics,
@@ -118,9 +138,8 @@ function contextKey(sheet) {
 }
 
 function hostIdentityKey(sheet) {
-  // 未确认身份不得因为同名而合并；每一张数据单单独保留为证据。
   return sheet.streamerId === null
-    ? `unresolved:${sheet.sourceSheetId ?? `schedule:${sheet.scheduleEntryId ?? "unknown"}`}`
+    ? `unresolved:${sheet.topologyLiveSheetId ?? sheet.sourceSheetId ?? "unknown"}`
     : `streamer:${sheet.streamerId}`;
 }
 
@@ -174,104 +193,106 @@ function buildHostSessions(source, sheets) {
   });
 }
 
-function sameTopologyContext(left, right) {
-  return contextKey(left) === contextKey(right);
+function addNeighbor(graph, leftId, rightId) {
+  if (!graph.has(leftId)) graph.set(leftId, new Set());
+  if (!graph.has(rightId)) graph.set(rightId, new Set());
+  graph.get(leftId).add(rightId);
+  graph.get(rightId).add(leftId);
 }
 
-function findCycleIds(sheetsById, predecessorById) {
-  const cycleIds = new Set();
-
-  for (const sheetId of sheetsById.keys()) {
-    const path = [];
-    const indexById = new Map();
-    let currentId = sheetId;
-    while (predecessorById.has(currentId)) {
-      if (indexById.has(currentId)) {
-        for (const cycleId of path.slice(indexById.get(currentId))) {
-          cycleIds.add(cycleId);
-        }
-        break;
+function connectedComponents(ids, graph) {
+  const remaining = new Set(ids);
+  const components = [];
+  while (remaining.size) {
+    const root = remaining.values().next().value;
+    const component = new Set();
+    const queue = [root];
+    remaining.delete(root);
+    while (queue.length) {
+      const id = queue.shift();
+      component.add(id);
+      for (const neighbor of graph.get(id) || []) {
+        if (!remaining.has(neighbor)) continue;
+        remaining.delete(neighbor);
+        queue.push(neighbor);
       }
-      indexById.set(currentId, path.length);
-      path.push(currentId);
-      currentId = predecessorById.get(currentId);
     }
+    components.push(component);
   }
-
-  return cycleIds;
+  return components;
 }
 
-// `predecessorSheetId` is the only business fact that may connect two
-// segments. Clock adjacency only orders the result; it never creates a link.
-function buildTopologyChains(sheets) {
-  const sheetsWithoutActualRelation = sheets.filter(
-    (sheet) => sheet.sourceSheetId === null
-  );
-  const sheetsById = new Map(
-    sheets
-      .filter((sheet) => sheet.sourceSheetId !== null)
-      .map((sheet) => [sheet.sourceSheetId, sheet])
-  );
-  const predecessorById = new Map();
-  const invalidIds = new Set();
-
-  for (const sheet of sheets) {
-    if (sheet.sourceSheetId === null || sheet.predecessorSheetId === null) continue;
-    const predecessor = sheetsById.get(sheet.predecessorSheetId);
-    const valid =
-      predecessor &&
-      predecessor.sourceSheetId !== sheet.sourceSheetId &&
-      sameTopologyContext(predecessor, sheet) &&
-      predecessor.endAtMinute !== null &&
+function buildTopologyForContext(sheets) {
+  const candidates = sheets.filter(
+    (sheet) =>
+      sheet.sourceSheetId !== null &&
+      isActualTopologyCandidate(sheet) &&
       sheet.startAtMinute !== null &&
-      predecessor.endAtMinute <= sheet.startAtMinute;
-    if (!valid) {
-      invalidIds.add(sheet.sourceSheetId);
-      continue;
+      sheet.endAtMinute !== null &&
+      sheet.endAtMinute > sheet.startAtMinute
+  );
+  const sheetById = new Map(candidates.map((sheet) => [sheet.sourceSheetId, sheet]));
+  const allCandidateRelations = new Map();
+  const incomingById = new Map();
+  const outgoingById = new Map();
+  const invalidRows = sheets.filter(
+    (sheet) =>
+      sheet.sourceSheetId !== null &&
+      (!isActualTopologyCandidate(sheet) ||
+        sheet.startAtMinute === null ||
+        sheet.endAtMinute === null ||
+        sheet.endAtMinute <= sheet.startAtMinute)
+  );
+  const invalid = new Set(invalidRows.map((sheet) => sheet.sourceSheetId));
+
+  for (const sheet of candidates) {
+    const incoming = candidates.filter(
+      (candidate) => candidate.endAtMinute === sheet.startAtMinute
+    );
+    const outgoing = candidates.filter(
+      (candidate) => candidate.startAtMinute === sheet.endAtMinute
+    );
+    incomingById.set(sheet.sourceSheetId, incoming);
+    outgoingById.set(sheet.sourceSheetId, outgoing);
+    for (const candidate of [...incoming, ...outgoing]) {
+      addNeighbor(allCandidateRelations, sheet.sourceSheetId, candidate.sourceSheetId);
     }
-    predecessorById.set(sheet.sourceSheetId, predecessor.sourceSheetId);
-  }
-
-  for (const cycleId of findCycleIds(sheetsById, predecessorById)) {
-    invalidIds.add(cycleId);
-  }
-
-  const childrenById = new Map();
-  for (const [sheetId, predecessorId] of predecessorById) {
-    if (!childrenById.has(predecessorId)) childrenById.set(predecessorId, []);
-    childrenById.get(predecessorId).push(sheetId);
-  }
-  for (const [predecessorId, childIds] of childrenById) {
-    if (childIds.length > 1) {
-      invalidIds.add(predecessorId);
-      for (const childId of childIds) invalidIds.add(childId);
+    if (incoming.length > 1 || outgoing.length > 1) {
+      invalid.add(sheet.sourceSheetId);
+      for (const candidate of [...incoming, ...outgoing]) invalid.add(candidate.sourceSheetId);
     }
   }
 
-  // A child of an unconfirmed relationship cannot claim a confirmed root.
+  // 连通分量里出现分叉/多前序时，整条实际证据链都不能声称拓扑已确认。
   let changed = true;
   while (changed) {
     changed = false;
-    for (const [sheetId, predecessorId] of predecessorById) {
-      if (!invalidIds.has(sheetId) && invalidIds.has(predecessorId)) {
-        invalidIds.add(sheetId);
+    for (const [id, neighbors] of allCandidateRelations) {
+      if (!invalid.has(id) && [...neighbors].some((neighbor) => invalid.has(neighbor))) {
+        invalid.add(id);
         changed = true;
       }
     }
   }
 
-  const confirmedChildrenById = new Map();
-  for (const [sheetId, predecessorId] of predecessorById) {
-    if (invalidIds.has(sheetId) || invalidIds.has(predecessorId)) continue;
-    confirmedChildrenById.set(predecessorId, sheetId);
+  const confirmedEdges = new Map();
+  for (const sheet of candidates) {
+    if (invalid.has(sheet.sourceSheetId)) continue;
+    const incoming = (incomingById.get(sheet.sourceSheetId) || []).filter(
+      (candidate) => !invalid.has(candidate.sourceSheetId)
+    );
+    const outgoing = (outgoingById.get(sheet.sourceSheetId) || []).filter(
+      (candidate) => !invalid.has(candidate.sourceSheetId)
+    );
+    if (incoming.length === 1 && outgoing.length <= 1) {
+      confirmedEdges.set(sheet.sourceSheetId, incoming[0].sourceSheetId);
+    }
   }
 
-  const confirmed = [...sheetsById.values()].filter(
-    (sheet) => !invalidIds.has(sheet.sourceSheetId)
-  );
-  const roots = confirmed.filter(
-    (sheet) => !predecessorById.has(sheet.sourceSheetId) || invalidIds.has(predecessorById.get(sheet.sourceSheetId))
-  );
+  const childByParent = new Map();
+  for (const [childId, parentId] of confirmedEdges) childByParent.set(parentId, childId);
+  const confirmed = candidates.filter((sheet) => !invalid.has(sheet.sourceSheetId));
+  const roots = confirmed.filter((sheet) => !confirmedEdges.has(sheet.sourceSheetId));
   const chains = [];
   const visited = new Set();
 
@@ -280,8 +301,11 @@ function buildTopologyChains(sheets) {
     let current = root;
     while (current && !visited.has(current.sourceSheetId)) {
       visited.add(current.sourceSheetId);
-      chainSheets.push(current);
-      current = sheetsById.get(confirmedChildrenById.get(current.sourceSheetId));
+      chainSheets.push({
+        ...current,
+        predecessorLiveSheetId: confirmedEdges.get(current.sourceSheetId) || null,
+      });
+      current = sheetById.get(childByParent.get(current.sourceSheetId));
     }
     chains.push({
       chainId: `live-chain:${root.sourceSheetId}`,
@@ -295,27 +319,54 @@ function buildTopologyChains(sheets) {
     chains.push({
       chainId: `live-chain:unconfirmed:${sheet.sourceSheetId}`,
       topologyStatus: "topology_unconfirmed",
-      sheets: [sheet],
+      sheets: [{ ...sheet, predecessorLiveSheetId: null }],
     });
   }
 
-  for (const sheet of sheets.filter((item) => invalidIds.has(item.sourceSheetId)).sort(timelineSort)) {
+  const invalidIds = [...invalid].filter((id) => sheetById.has(id));
+  for (const component of connectedComponents(invalidIds, allCandidateRelations)) {
+    const chainSheets = [...component]
+      .map((id) => ({ ...sheetById.get(id), predecessorLiveSheetId: null }))
+      .sort(timelineSort);
+    if (!chainSheets.length) continue;
+    chains.push({
+      chainId: `live-chain:unconfirmed:${chainSheets[0].sourceSheetId}`,
+      topologyStatus: "topology_unconfirmed",
+      sheets: chainSheets,
+    });
+  }
+
+  for (const sheet of invalidRows) {
     chains.push({
       chainId: `live-chain:unconfirmed:${sheet.sourceSheetId}`,
       topologyStatus: "topology_unconfirmed",
-      sheets: [sheet],
+      sheets: [{ ...sheet, predecessorLiveSheetId: null }],
     });
   }
 
-  for (const sheet of sheetsWithoutActualRelation.sort(timelineSort)) {
+  for (const sheet of sheets.filter((item) => item.sourceSheetId === null)) {
     chains.push({
-      chainId: `live-chain:unconfirmed:schedule:${sheet.scheduleEntryId ?? "unknown"}`,
+      chainId: "live-chain:unconfirmed:unknown",
       topologyStatus: "topology_unconfirmed",
-      sheets: [sheet],
+      sheets: [{ ...sheet, predecessorLiveSheetId: null }],
     });
   }
 
-  return chains.sort((left, right) => timelineSort(left.sheets[0], right.sheets[0]));
+  return chains;
+}
+
+// 实际账号、实际直播间、实际时间严格相接才是接播。排班与历史 predecessor
+// 只作审计，不参与此处的运行时拓扑。
+function buildTopologyChains(sheets) {
+  const contexts = new Map();
+  for (const sheet of sheets) {
+    const key = contextKey(sheet);
+    if (!contexts.has(key)) contexts.set(key, []);
+    contexts.get(key).push(sheet);
+  }
+  return [...contexts.values()]
+    .flatMap(buildTopologyForContext)
+    .sort((left, right) => timelineSort(left.sheets[0], right.sheets[0]));
 }
 
 function summarizeCoverage(sheets) {
@@ -351,20 +402,9 @@ function onlySource(index, key) {
 
 function missingSourceForTopology(source, topologySheet) {
   return {
+    ...topologySheet,
     source,
     sourceSheetId: null,
-    scheduleEntryId: topologySheet.scheduleEntryId,
-    businessDate: topologySheet.businessDate,
-    roomId: topologySheet.roomId,
-    roomName: topologySheet.roomName,
-    accountName: topologySheet.accountName,
-    hostName: topologySheet.hostName,
-    streamerId: topologySheet.streamerId,
-    startMinute: topologySheet.startMinute,
-    endMinute: topologySheet.endMinute,
-    startAtMinute: topologySheet.startAtMinute,
-    endAtMinute: topologySheet.endAtMinute,
-    predecessorSheetId: null,
     liveDataSheetId: topologySheet.sourceSheetId,
     status: "missing_source",
     metrics: {},
@@ -378,12 +418,11 @@ function sourceNode(source, topologySheet, sourceSheet) {
     ...topologySheet,
     source,
     sourceSheetId: selected.sourceSheetId,
-    sourcePredecessorSheetId: selected.predecessorSheetId,
     status: selected.status,
     metrics: selected.metrics,
     rawSheet: selected.rawSheet,
     topologyLiveSheetId: topologySheet.sourceSheetId,
-    predecessorLiveSheetId: topologySheet.predecessorSheetId,
+    predecessorLiveSheetId: topologySheet.predecessorLiveSheetId || null,
   };
 }
 
@@ -414,21 +453,13 @@ function outputChain(source, topologyChain, sheets) {
 function buildChainsForContext(source, topologySheets, sourceSheets) {
   const bySourceId = sourceSheetsByKey(sourceSheets, "sourceSheetId");
   const byLiveSheetId = sourceSheetsByKey(sourceSheets, "liveDataSheetId");
-  const byScheduleEntryId = sourceSheetsByKey(sourceSheets, "scheduleEntryId");
-  const topologyByScheduleEntryId = sourceSheetsByKey(topologySheets, "scheduleEntryId");
   const usedSourceSheets = new Set();
 
   const chains = buildTopologyChains(topologySheets).map((topologyChain) => {
     const mappedSheets = topologyChain.sheets.map((topologySheet) => {
-      let selected = null;
-      if (source === "live") {
-        selected = onlySource(bySourceId, topologySheet.sourceSheetId);
-      } else {
-        selected = onlySource(byLiveSheetId, topologySheet.sourceSheetId);
-        if (!selected && (topologyByScheduleEntryId.get(topologySheet.scheduleEntryId) || []).length === 1) {
-          selected = onlySource(byScheduleEntryId, topologySheet.scheduleEntryId);
-        }
-      }
+      const selected = source === "live"
+        ? onlySource(bySourceId, topologySheet.sourceSheetId)
+        : onlySource(byLiveSheetId, topologySheet.sourceSheetId);
       if (selected) usedSourceSheets.add(selected);
       return sourceNode(source, topologySheet, selected);
     });
@@ -460,14 +491,13 @@ function buildLiveChainTree({ source, sheets = [], topologySheets = sheets } = {
 
   for (const rawSheet of topologySheets) {
     const sheet = normalizeSheet("live", rawSheet);
-    if (sheet.startAtMinute === null || sheet.endAtMinute === null) continue;
+    if (!isActualTopologyCandidate(sheet)) continue;
     const key = contextKey(sheet);
     if (!topologyContexts.has(key)) topologyContexts.set(key, []);
     topologyContexts.get(key).push(sheet);
   }
   for (const rawSheet of sheets) {
     const sheet = normalizeSheet(source, rawSheet);
-    if (sheet.startAtMinute === null || sheet.endAtMinute === null) continue;
     const key = contextKey(sheet);
     if (!sourceContexts.has(key)) sourceContexts.set(key, []);
     sourceContexts.get(key).push(sheet);
@@ -485,14 +515,12 @@ function buildLiveChainTree({ source, sheets = [], topologySheets = sheets } = {
     for (const sourceSheet of result.usedSourceSheets) usedSourceSheets.add(sourceSheet);
   }
 
-  // A source row without a trustworthy live topology remains visible, but it
-  // must not be joined by time or made eligible for the comparison matrix.
+  // 千川仅按 live_data_sheet_id 绑定；无法映射到实际直播数据单的行不能参加比较。
   for (const sheetsInContext of sourceContexts.values()) {
     for (const sourceSheet of sheetsInContext) {
-      if (usedSourceSheets.has(sourceSheet)) continue;
+      if (usedSourceSheets.has(sourceSheet) || source === "live") continue;
       const node = {
         ...sourceSheet,
-        sourcePredecessorSheetId: sourceSheet.predecessorSheetId,
         topologyLiveSheetId: null,
         predecessorLiveSheetId: null,
       };
@@ -501,7 +529,7 @@ function buildLiveChainTree({ source, sheets = [], topologySheets = sheets } = {
         outputChain(
           source,
           {
-            chainId: `live-chain:unconfirmed:source:${sourceSheet.sourceSheetId ?? `schedule:${sourceSheet.scheduleEntryId ?? "unknown"}`}`,
+            chainId: `live-chain:unconfirmed:source:${sourceSheet.sourceSheetId ?? "unknown"}`,
             topologyStatus: "topology_unconfirmed",
             sheets: [node],
           },
@@ -518,7 +546,10 @@ function buildLiveChainTree({ source, sheets = [], topologySheets = sheets } = {
       roomName: account.roomName,
       dates: [...account.dates.entries()]
         .sort(([left], [right]) => left.localeCompare(right))
-        .map(([businessDate, chains]) => ({ businessDate, chains })),
+        .map(([businessDate, chains]) => ({
+          businessDate,
+          chains: chains.sort((left, right) => left.startMinute - right.startMinute),
+        })),
     }))
     .sort((left, right) => left.accountName.localeCompare(right.accountName));
 
@@ -529,5 +560,8 @@ module.exports = {
   buildTopologyChains,
   buildLiveChainTree,
   coverageStatus,
+  hasActualInput,
+  isActualTopologyCandidate,
   normalizeSheet,
+  occurrenceState,
 };

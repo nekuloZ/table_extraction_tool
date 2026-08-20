@@ -14,6 +14,7 @@ function numberValue(value) {
 
 function factSignals(sheet = {}) {
   const signals = [];
+  if (sheet.has_actual_input ?? sheet.hasActualInput) signals.push("actual_input");
   if (objectWithValues(sheet.actual_context ?? sheet.actualContext)) signals.push("actual_context");
   if (objectWithValues(sheet.raw_metrics ?? sheet.rawMetrics)) signals.push("raw_metrics");
   if (objectWithValues(sheet.normalized_metrics ?? sheet.normalizedMetrics)) signals.push("normalized_metrics");
@@ -24,9 +25,6 @@ function factSignals(sheet = {}) {
   if (numberValue(sheet.metric_version_count ?? sheet.metricVersionCount)) signals.push("metric_versions");
   if (numberValue(sheet.input_version_count ?? sheet.inputVersionCount)) signals.push("input_evidence");
   if (numberValue(sheet.material_batch_count ?? sheet.materialBatchCount)) signals.push("material_facts");
-  if (String(sheet.continuation_mode ?? sheet.continuationMode ?? "auto") !== "auto") {
-    signals.push("manual_continuation");
-  }
   if (sheet.confirmed_at ?? sheet.confirmedAt) signals.push("completion_record");
   // `processing` / `needs_review` 只是数据单工作流状态。尤其接播等待时，
   // 系统会写入一个没有指标的 continuation_recompute 占位版本；不能把这种

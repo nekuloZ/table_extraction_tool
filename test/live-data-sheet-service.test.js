@@ -44,6 +44,8 @@ function createMemoryRepository(initial = []) {
       const row = {
         id: nextId,
         status: "pending",
+        occurrence_state: "waiting",
+        has_actual_input: false,
         continuation_mode: "auto",
         predecessor_sheet_id: null,
         current_snapshot_id: null,
@@ -77,16 +79,29 @@ function createMemoryRepository(initial = []) {
 }
 
 function createLifecycleRepository(initial) {
-  const rows = initial.map((row) => ({
-    raw_metrics: {},
-    normalized_metrics: {},
-    calculated_metrics: {},
-    final_metrics: {},
-    manual_overrides: {},
-    calculation_warnings: [],
-    upstream_changed: false,
-    ...row,
-  }));
+  const rows = initial.map((row) => {
+    const normalized = row.normalized_metrics || {};
+    const raw = row.raw_metrics || {};
+    const hasMetrics = Object.keys(normalized).length > 0 || Object.keys(raw).length > 0;
+    const status = String(row.status || "pending");
+    return {
+      raw_metrics: {},
+      normalized_metrics: {},
+      calculated_metrics: {},
+      final_metrics: {},
+      manual_overrides: {},
+      calculation_warnings: [],
+      upstream_changed: false,
+      occurrence_state:
+        row.occurrence_state ||
+        (status === "not_started" ? "not_started" : status === "completed" ? "recorded" : "waiting"),
+      has_actual_input:
+        row.has_actual_input === undefined
+          ? status === "completed" || hasMetrics
+          : row.has_actual_input,
+      ...row,
+    };
+  });
   const get = (id) => rows.find((row) => Number(row.id) === Number(id));
   return {
     rows,
@@ -129,7 +144,10 @@ function createLifecycleRepository(initial) {
       return get(id);
     },
     async saveRecognition(id, input) {
-      Object.assign(get(id), input);
+      Object.assign(get(id), input, {
+        occurrence_state: "waiting",
+        has_actual_input: true,
+      });
       return get(id);
     },
     async saveSnapshotVersions(id, snapshotVersions) {
@@ -151,6 +169,8 @@ function createLifecycleRepository(initial) {
         calculation_warnings: [],
         upstream_changed: false,
         status: "pending",
+        occurrence_state: "waiting",
+        has_actual_input: false,
         error_message: null,
         not_started_reason: null,
         confirmed_at: null,
@@ -162,6 +182,8 @@ function createLifecycleRepository(initial) {
       Object.assign(get(id), {
         ...input,
         status: "completed",
+        occurrence_state: "recorded",
+        has_actual_input: true,
         confirmed_at: new Date(),
         locked_at: new Date(),
       });
@@ -171,6 +193,7 @@ function createLifecycleRepository(initial) {
       Object.assign(get(id), {
         ...input,
         status: "not_started",
+        occurrence_state: "not_started",
         final_metrics: {},
         locked_at: new Date(),
       });
@@ -179,6 +202,13 @@ function createLifecycleRepository(initial) {
     async listDependents(id) {
       return rows.filter(
         (row) => Number(row.predecessor_sheet_id) === Number(id)
+      );
+    },
+    async listActualTopologyCandidates() {
+      return rows.filter(
+        (row) =>
+          row.occurrence_state === "recorded" ||
+          (row.occurrence_state === "waiting" && row.has_actual_input)
       );
     },
     async saveRecalculation(id, input) {
@@ -288,8 +318,6 @@ test("编辑实际信息后将已采用输入同步为新的可确认指标版�
       async updateLiveContext(input) {
         const row = repository.rows[0];
         Object.assign(row, input.context, {
-          continuation_mode: input.continuation.mode,
-          predecessor_sheet_id: input.continuation.predecessorSheetId,
           context_overridden: true,
         });
         return { liveSheet: row, qianchuanSheet: { id: 18 } };
@@ -299,11 +327,10 @@ test("编辑实际信息后将已采用输入同步为新的可确认指标版�
 
   const result = await service.saveActualInfo(8, {
     context: { startMinute: 515, endMinute: 600 },
-    continuation: { mode: "manual_no" },
   });
 
   assert.equal(result.status, "needs_review");
-  assert.equal(repository.rows[0].predecessor_sheet_id, null);
+  assert.equal(repository.rows[0].predecessor_sheet_id, 1);
   assert.equal(versionCalls.length, 1);
   assert.equal(versionCalls[0].origin, "system_recalculation");
   assert.equal(versionCalls[0].inputVersionId, null);
@@ -402,14 +429,14 @@ test("实际数据单续播段拒绝与已有段次重叠", async () => {
     scheduleRepository: {},
     actualSegmentRepository: {
       async createActualSegment() {
-        throw new Error("不应写入重叠段次");
+        throw new Error("实际直播时段重叠，不能新增场次");
       },
     },
   });
 
   await assert.rejects(
     () => service.createActualSegment(8, { startMinute: 700, endMinute: 780 }),
-    /不能与同一排班的已有数据单重叠/
+    /实际直播时段重叠/
   );
 });
 
@@ -451,7 +478,7 @@ test("只能删除手动新增的续播数据单，并交给续播事务清理�
   assert.deepEqual(deletedInputs, [{ liveDataSheetId: 9 }]);
 });
 
-test("修改直播数据单实际时间时，同步调用千川事务写入", async () => {
+test("修改直播数据单实际时间不自动写入千川数据单", async () => {
   const rows = [
     {
       id: 8,
@@ -479,7 +506,7 @@ test("修改直播数据单实际时间时，同步调用千川事务写入", as
       async updateLiveContext(input) {
         synchronizedContext = input.context;
         Object.assign(rows[0], input.context, { context_overridden: true });
-        return { liveSheet: rows[0], qianchuanSheet: { id: 18 } };
+        return { liveSheet: rows[0] };
       },
     },
   });
@@ -739,112 +766,6 @@ test("确认插件数据时从前序不可变基础指标扣减累计值", async
   assert.equal(persistedVersion.versionData.calculatedMetrics.qianchuanSpend.value, 1239.87);
 });
 
-test("历史已完成接播只追加系统重算版本，保留原始累计值和确认状态", async () => {
-  const repository = createLifecycleRepository([
-    {
-      id: 1,
-      revision: 2,
-      business_date: "2026-08-17",
-      room_id: 1,
-      room_name: "直播间 1",
-      host_name: "前序主播",
-      account_name: "小小号",
-      start_minute: 720,
-      end_minute: 840,
-      status: "completed",
-      normalized_metrics: {
-        liveRevenue: { value: 1000, kind: "currency" },
-        dealPeople: { value: 10, kind: "counter" },
-      },
-      calculated_metrics: {
-        liveRevenue: { value: 1000, kind: "currency" },
-        dealPeople: { value: 10, kind: "counter" },
-      },
-      final_metrics: {
-        liveRevenue: { value: 1000, kind: "currency" },
-        dealPeople: { value: 10, kind: "counter" },
-      },
-    },
-    {
-      id: 2,
-      revision: 4,
-      business_date: "2026-08-17",
-      room_id: 1,
-      room_name: "直播间 1",
-      host_name: "接播主播",
-      account_name: "小小号",
-      start_minute: 840,
-      end_minute: 960,
-      status: "completed",
-      predecessor_sheet_id: 1,
-      normalized_metrics: {
-        liveRevenue: { value: 1500, kind: "currency" },
-        dealPeople: { value: 14, kind: "counter" },
-      },
-      // 模拟历史版本错误地直接保存累计值，未作接播扣减。
-      calculated_metrics: {
-        liveRevenue: { value: 1500, kind: "currency" },
-        dealPeople: { value: 14, kind: "counter" },
-      },
-      final_metrics: {
-        liveRevenue: { value: 1500, kind: "currency" },
-        dealPeople: { value: 14, kind: "counter" },
-      },
-    },
-  ]);
-  repository.listByDateRange = async () => repository.rows;
-  const versions = new Map([
-    [2, {
-      id: 41,
-      version_data: {
-        baseMetrics: {
-          liveRevenue: { value: 1500, kind: "currency" },
-          dealPeople: { value: 14, kind: "counter" },
-        },
-        sourceType: "plugin_auto",
-      },
-    }],
-  ]);
-  const appended = [];
-  const service = createLiveDataSheetService({
-    repository,
-    scheduleRepository: {},
-    versionRepository: {
-      async findCurrentVersion({ sheetId }) {
-        return versions.get(Number(sheetId)) || null;
-      },
-      async appendCurrentVersion(input) {
-        appended.push(input);
-        const next = { id: 42, version_data: input.versionData };
-        versions.set(Number(input.sheetId), next);
-        return { version: next, sheet: repository.rows.find((row) => row.id === input.sheetId) };
-      },
-    },
-  });
-
-  const preview = await service.inspectHistoricalContinuationRepairs({
-    startDate: "2026-08-17",
-    endDate: "2026-08-17",
-  });
-  assert.deepEqual(preview.candidates.map((item) => item.sheetId), [2]);
-  assert.equal(preview.candidates[0].changedMetricKeys.includes("liveRevenue"), true);
-
-  const result = await service.repairHistoricalContinuationMetrics({
-    startDate: "2026-08-17",
-    endDate: "2026-08-17",
-  });
-  assert.deepEqual(result.repaired.map((item) => item.sheetId), [2]);
-  assert.equal(repository.rows[1].status, "completed");
-  assert.equal(repository.rows[1].normalized_metrics.liveRevenue.value, 1500);
-  assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 500);
-  assert.equal(repository.rows[1].final_metrics.liveRevenue.value, 500);
-  assert.equal(appended.length, 1);
-  assert.equal(appended[0].origin, "system_recalculation");
-  assert.equal(appended[0].calculationVersion, "live-continuation-repair-v1");
-  assert.equal(appended[0].versionData.recalculationReason, "reapply_continuation_delta");
-  assert.equal(appended[0].versionData.baseMetrics.liveRevenue.value, 1500);
-});
-
 test("三主播接播时第三个主播扣减前序 OCR 累计值", async () => {
   const repository = createLifecycleRepository([
     {
@@ -1096,6 +1017,10 @@ test("下游已有人工修正时，上游变化仍重算并等待复核", async
     {
       id: 1,
       business_date: "2026-06-22",
+      room_name: "直播间 1",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
       status: "needs_review",
       normalized_metrics: {
         liveRevenue: { value: 1000, kind: "currency" },
@@ -1107,6 +1032,10 @@ test("下游已有人工修正时，上游变化仍重算并等待复核", async
     {
       id: 2,
       business_date: "2026-06-22",
+      room_name: "直播间 1",
+      account_name: "大号",
+      start_minute: 720,
+      end_minute: 840,
       status: "completed",
       predecessor_sheet_id: 1,
       normalized_metrics: {
@@ -1198,7 +1127,10 @@ test("直播数据单按直播间账号列出截图，切换已有 OCR 截图时
   });
 
   const candidates = await service.listSnapshots(1, { includeAdjacentDays: true });
-  const updated = await service.setCurrentSnapshot(1, { snapshotId: 10 });
+  await assert.rejects(
+    () => service.setCurrentSnapshot(1, { snapshotId: 10 }),
+    /输入版本服务未启用/
+  );
 
   assert.deepEqual(listInput, {
     businessDate: "2026-06-22",
@@ -1208,9 +1140,7 @@ test("直播数据单按直播间账号列出截图，切换已有 OCR 截图时
     includeAdjacentDays: true,
   });
   assert.equal(candidates.snapshots.length, 1);
-  assert.equal(repository.rows[0].current_snapshot_id, 10);
-  assert.equal(repository.rows[0].product_name, "测试商品");
-  assert.equal(updated.calculatedMetrics.liveRevenue.value, 1000);
+  assert.equal(repository.rows[0].current_snapshot_id, null);
   assert.equal(rerunCount, 0);
 });
 
@@ -1260,13 +1190,11 @@ test("直播数据单切换未 OCR 截图时只更新当前截图，不沿用旧
     },
   });
 
-  const updated = await service.setCurrentSnapshot(1, { snapshotId: 11 });
-
-  assert.equal(updated.currentSnapshotId, 11);
-  assert.equal(updated.status, "pending");
-  assert.deepEqual(repository.rows[0].raw_metrics, {});
-  assert.deepEqual(repository.rows[0].manual_overrides, {});
-  assert.deepEqual(repository.rows[0].final_metrics, {});
+  await assert.rejects(
+    () => service.setCurrentSnapshot(1, { snapshotId: 11 }),
+    /输入版本服务未启用/
+  );
+  assert.equal(repository.rows[0].current_snapshot_id, 9);
 });
 
 test("直播数据单切回旧截图时恢复该截图对应的人工修正版本", async () => {
@@ -1335,15 +1263,12 @@ test("直播数据单切回旧截图时恢复该截图对应的人工修正版�
     },
   });
 
-  await service.setCurrentSnapshot(1, { snapshotId: 11 });
-  assert.equal(repository.rows[0].current_snapshot_id, 11);
-  assert.deepEqual(repository.rows[0].manual_overrides, {});
-
-  const restored = await service.setCurrentSnapshot(1, { snapshotId: 9 });
-
-  assert.equal(restored.currentSnapshotId, 9);
-  assert.equal(restored.finalMetrics.liveRevenue.value, 980);
-  assert.deepEqual(restored.manualOverrides, { liveRevenue: 980 });
+  await assert.rejects(
+    () => service.setCurrentSnapshot(1, { snapshotId: 11 }),
+    /输入版本服务未启用/
+  );
+  assert.equal(repository.rows[0].current_snapshot_id, 9);
+  assert.deepEqual(repository.rows[0].manual_overrides, { liveRevenue: 980 });
 });
 
 test("罗盘结构化导入先校验浏览器容器，人工导入保持兼容", async () => {

@@ -50,10 +50,25 @@ test("审核读模型返回 OCR 原始值、前序版本和不可变指标版本
     },
     repository: {
       async getSheet(id) {
-        return Number(id) === 7 ? { id: 7, status: "completed" } : null;
+        return Number(id) === 7
+          ? {
+              id: 7, status: "completed", occurrence_state: "recorded",
+              business_date: "2026-08-20", room_id: 1, room_name: "水泵直播间",
+              account_name: "小号", start_minute: 600, end_minute: 720,
+            }
+          : Number(id) === 8
+            ? {
+                id: 8, status: "needs_review", occurrence_state: "waiting", has_actual_input: true,
+                business_date: "2026-08-20", room_id: 1, room_name: "水泵直播间",
+                account_name: "小号", start_minute: 720, end_minute: 840,
+              }
+            : null;
       },
-      async listDependents() {
-        return [];
+      async listActualTopologyCandidates() {
+        return [
+          await this.getSheet(7),
+          await this.getSheet(8),
+        ];
       },
     },
   });
@@ -100,8 +115,24 @@ test("未实际扣减的累计值不标记为接播扣减", async () => {
     },
     inputVersionRepository: { async listInputsForSheet() { return []; } },
     repository: {
-      async getSheet(id) { return Number(id) === 7 ? { id: 7, status: "completed" } : null; },
-      async listDependents() { return []; },
+      async getSheet(id) {
+        return Number(id) === 7
+          ? {
+              id: 7, status: "completed", occurrence_state: "recorded",
+              business_date: "2026-08-20", room_id: 1, room_name: "水泵直播间",
+              account_name: "小号", start_minute: 600, end_minute: 720,
+            }
+          : Number(id) === 8
+            ? {
+                id: 8, status: "completed", occurrence_state: "recorded",
+                business_date: "2026-08-20", room_id: 1, room_name: "水泵直播间",
+                account_name: "小号", start_minute: 720, end_minute: 840,
+              }
+            : null;
+      },
+      async listActualTopologyCandidates() {
+        return [await this.getSheet(7), await this.getSheet(8)];
+      },
     },
   });
 

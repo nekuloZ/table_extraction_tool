@@ -88,8 +88,6 @@ export function ContextDialog({
 
   if (!sheet) return null;
 
-  const isLiveLinked = Boolean(sheet.liveDataSheetId);
-
   return (
     <Transition show={isOpen} as={Fragment}>
       <Dialog onClose={onClose} className="relative z-50">
@@ -116,25 +114,12 @@ export function ContextDialog({
           >
             <Dialog.Panel className="w-full max-w-xl rounded-xl bg-ed-surface p-6 shadow-xl">
               <Dialog.Title className="text-lg font-bold text-ed-ink">
-                {isLiveLinked ? "实际信息由直播数据单管理" : "调整千川数据单信息"}
+                调整千川数据单信息
               </Dialog.Title>
               <Dialog.Description className="text-sm text-ed-muted mt-1">
-                {isLiveLinked
-                  ? "此千川数据单已关联直播数据单。实际时间及上下文会自动同步，请到直播数据单修改。"
-                  : "直播间、主播、账号和时间与排班同步，特殊情况下可人工修正。"}
+                千川数据独立录入与计算；如已关联直播数据单，该关联只用于对比归属，不会同步或覆盖本单数据。
               </Dialog.Description>
 
-              {isLiveLinked ? (
-                <div className="mt-5 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="px-4 py-2 rounded-md border border-ed-border bg-ed-surface text-sm text-ed-ink hover:bg-ed-surface-soft"
-                  >
-                    知道了
-                  </button>
-                </div>
-              ) : (
               <form onSubmit={handleSubmit} className="mt-4 space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <label className="block text-sm">
@@ -255,7 +240,6 @@ export function ContextDialog({
                   </button>
                 </div>
               </form>
-              )}
             </Dialog.Panel>
           </Transition.Child>
         </div>

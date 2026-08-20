@@ -116,14 +116,13 @@ test("排班已删除的数据单在详情中只读", async () => {
   assert.equal(state.notStartedDisabled, true);
 });
 
-test("数据单详情模型匹配前序并过滤无效计算警告", async () => {
+test("数据单详情模型不再读取旧前序字段，并过滤无效计算警告", async () => {
   const { buildSheetDetailState } = await import(modelUrl);
 
   const state = buildSheetDetailState({
     sheet: {
       id: 6,
       status: "needs_review",
-      predecessorSheetId: "5",
       upstreamChanged: true,
       calculationWarnings: [
         { message: "成交金额小于前序，已按 0 处理" },
@@ -131,14 +130,10 @@ test("数据单详情模型匹配前序并过滤无效计算警告", async () =>
         null,
       ],
     },
-    sheets: [
-      { id: 4, hostName: "旧场" },
-      { id: 5, hostName: "前序主播" },
-    ],
     statusMeta,
   });
 
-  assert.equal(state.predecessor.hostName, "前序主播");
+  assert.equal(Object.hasOwn(state, "predecessor"), false);
   assert.equal(state.hasCalculationNotice, true);
   assert.deepEqual(state.calculationWarnings, [
     { message: "成交金额小于前序，已按 0 处理" },

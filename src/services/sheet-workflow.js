@@ -186,8 +186,9 @@ function serializeSheetBase(row) {
     startMinute: Number(readField(row, "start_minute")),
     endMinute: Number(readField(row, "end_minute")),
     status: String(readField(row, "status") || "pending"),
-    predecessorSheetId: nullableNumberField(row, "predecessor_sheet_id"),
-    continuationMode: String(readField(row, "continuation_mode") || "auto"),
+    occurrenceState: String(readField(row, "occurrence_state") || "waiting"),
+    hasActualInput: Boolean(readField(row, "has_actual_input")),
+    actualInputAt: readField(row, "actual_input_at") || null,
     currentSnapshotId: nullableNumberField(row, "current_snapshot_id"),
     rawMetrics: readField(row, "raw_metrics") || {},
     normalizedMetrics: readField(row, "normalized_metrics") || {},
@@ -211,6 +212,14 @@ function serializeSheetBase(row) {
   }
   if (Object.keys(scheduleContext).length) serialized.scheduleContext = scheduleContext;
   if (Object.keys(actualContext).length) serialized.actualContext = actualContext;
+  const actualStreamerId = nullableNumberField(row, "actual_streamer_id");
+  if (actualStreamerId !== null) serialized.actualStreamerId = actualStreamerId;
+  const actualStreamerName = String(
+    readField(row, "actual_streamer_name_snapshot") || ""
+  ).trim();
+  if (actualStreamerName) {
+    serialized.actualStreamerNameSnapshot = actualStreamerName;
+  }
   return serialized;
 }
 
@@ -336,7 +345,11 @@ function hasScheduleEntryReference(row) {
 }
 
 function isScheduleOrphanedSheet(row) {
-  return hasScheduleEntryReference(row) && sheetScheduleEntryId(row) === null;
+  return (
+    hasScheduleEntryReference(row) &&
+    sheetScheduleEntryId(row) === null &&
+    !Boolean(readField(row, "has_actual_input"))
+  );
 }
 
 function assertSheetCanAcceptUpdates(row) {
@@ -718,6 +731,23 @@ function normalizeSheetContextInput(
   context.actual_context = actualContextForInput(sheet, context, input, {
     includeProductName,
   });
+  if (hasInput(input, "actualStreamerId")) {
+    const actualStreamerId = input.actualStreamerId;
+    if (
+      actualStreamerId !== null &&
+      (!Number.isInteger(Number(actualStreamerId)) || Number(actualStreamerId) <= 0)
+    ) {
+      throw sheetError("实际主播必须使用主播档案的稳定 ID");
+    }
+    context.actual_streamer_id =
+      actualStreamerId === null ? null : Number(actualStreamerId);
+    context.actual_streamer_name_snapshot = String(
+      input.actualStreamerName ?? context.host_name
+    ).trim();
+  }
+  context.audit_reason = String(input.auditReason ?? "").trim();
+  context.actor_id = input.actorId ? String(input.actorId).trim() : null;
+  context.actor_name = input.actorName ? String(input.actorName).trim() : null;
   return context;
 }
 

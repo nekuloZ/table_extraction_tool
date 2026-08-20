@@ -30,7 +30,6 @@ export function buildDayProgress(sheets = []) {
           : `还有 ${remaining} 条数据单需要处理`,
   };
 }
-
 export function listSheetRooms(sheets = []) {
   return [...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean))];
 }
@@ -101,15 +100,4 @@ export function buildSheetListModel(
       statusFilter,
     }),
   };
-}
-
-export function buildContinuationCandidates(sheets = [], selectedSheet = null) {
-  if (!selectedSheet) return [];
-  return sheets.filter(
-    (item) =>
-      Number(item.id) !== Number(selectedSheet.id) &&
-      item.roomName === selectedSheet.roomName &&
-      item.accountName === selectedSheet.accountName &&
-      item.startMinute < selectedSheet.startMinute
-  );
 }

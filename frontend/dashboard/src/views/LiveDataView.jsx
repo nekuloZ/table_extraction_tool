@@ -25,7 +25,6 @@ import {
 } from "@/lib/sheet-week";
 import { STATUS_META } from "@/lib/metrics";
 import {
-  buildContinuationCandidates,
   buildDayProgress,
   buildRoomTabs,
 } from "@/live-data/lib/sheets";
@@ -207,10 +206,6 @@ export function LiveDataView() {
 
   const dayProgress = buildDayProgress(visibleDaySheets);
   const roomTabs = buildRoomTabs(day.sheets, selectedRoom);
-  const continuationCandidates = buildContinuationCandidates(
-    day.sheets,
-    selectedSheet
-  );
   const navigationSheets = useMemo(
     () =>
       visibleDaySheets.filter(
@@ -227,8 +222,8 @@ export function LiveDataView() {
     disabled: currentInitialLoading || refreshing,
   });
 
-  const handleContextSave = async ({ context, continuation }) => {
-    await saveActualInfo({ context, continuation });
+  const handleContextSave = async ({ context }) => {
+    await saveActualInfo({ context });
   };
   const handleCreateActualSegment = async (range) => {
     const created = await createActualSegment(range);
@@ -551,7 +546,6 @@ export function LiveDataView() {
               />
               <SheetDetail
                 sheet={sheetReview.reviewSheet}
-                sheets={day.sheets}
                 navigation={navigation}
                 review={sheetReview.review}
                 targetCandidateId={Number(selectedId) === initialDeepLink.sheetId ? initialDeepLink.candidateId : null}
@@ -590,7 +584,6 @@ export function LiveDataView() {
         sheet={selectedSheet}
         rooms={rooms}
         streamers={streamers}
-        candidates={continuationCandidates}
         onSave={handleContextSave}
       />
       <ActualSegmentDialog

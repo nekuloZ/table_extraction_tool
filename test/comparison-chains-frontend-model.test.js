@@ -68,7 +68,6 @@ test("chains 前端模型只保留服务端返回的来源指标，不在浏览�
     streamerId: null,
     startMinute: null,
     endMinute: null,
-    predecessorSheetId: null,
     topologyLiveSheetId: 80,
     predecessorLiveSheetId: 79,
     status: "pending",

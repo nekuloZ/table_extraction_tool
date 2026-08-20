@@ -9,7 +9,7 @@ import {
   qianchuanFeedbackMessage,
 } from "@/qianchuan-data/lib/sheetDetailModel";
 import { Button } from "@tremor/react";
-import { ArrowLeft, Eye, Edit, RotateCcw } from "lucide-react";
+import { ArrowLeft, Eye, Edit, Link2, RotateCcw } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { SheetNavigationControls } from "@/components/SheetNavigationControls";
 import { MetricVersionMetrics } from "@/sheets/MetricVersionMetrics";
@@ -33,6 +33,7 @@ export function SheetDetail({
   onConfirm,
   onReset,
   onContextOpen,
+  onLiveDataSheetLinkOpen,
   onImageOpen,
   onRefresh,
   revisionConflict,
@@ -96,7 +97,6 @@ export function SheetDetail({
     confirmLabel,
     resetDisabled,
   } = detailState;
-  const isLiveLinked = Boolean(sheet.liveDataSheetId);
 
   const handleConfirm = async () => {
     const isCurrentOperation = beginSheetOperation(
@@ -175,27 +175,34 @@ export function SheetDetail({
           </div>
           <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row md:items-center">
             <SheetNavigationControls {...navigation} />
-            {isLiveLinked ? (
-              <span className="rounded-md border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm text-ed-muted">
-                实际时间已同步自直播数据单
-              </span>
-            ) : (
-              <Button
-                variant="secondary"
-                icon={Edit}
-                onClick={onContextOpen}
-                disabled={isReadOnly}
-                className="shrink-0 w-full md:w-auto"
-              >
-                调整实际信息
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              icon={Link2}
+              onClick={onLiveDataSheetLinkOpen}
+              className="shrink-0 w-full md:w-auto"
+            >
+              {sheet.liveDataSheetId ? "调整直播关联" : "关联直播数据单"}
+            </Button>
+            <Button
+              variant="secondary"
+              icon={Edit}
+              onClick={onContextOpen}
+              disabled={isReadOnly}
+              className="shrink-0 w-full md:w-auto"
+            >
+              调整千川场次信息
+            </Button>
           </div>
         </div>
         {isReadOnly && (
           <div role="status" className="mt-4 rounded-lg border border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
             {readOnlyReason || "对应排班已删除"}，数据单与截图仅保留作历史核对，不能再上传或修改指标。
           </div>
+        )}
+        {sheet.liveDataSheetId && !isReadOnly && (
+          <p className="mt-3 text-xs text-ed-muted">
+            已显式关联实际直播数据单；仅用于对比归属，千川数据仍独立维护。
+          </p>
         )}
       </div>
 

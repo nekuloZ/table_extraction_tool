@@ -1,5 +1,9 @@
 const { withTransaction } = require("../db/repositories/transaction");
 const { sheetError, sheetRevisionConflict } = require("./sheet-errors");
+const {
+  loadActualTopologyScope,
+  topologyScopeFromRows,
+} = require("./actual-chain-topology");
 
 function readField(row, snake) {
   const camel = snake.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
@@ -46,52 +50,30 @@ function serializedInput(input) {
   };
 }
 
-async function loadDownstreamClosure(repository, rootSheetId) {
-  const rootId = Number(rootSheetId);
-  const visited = new Set();
-  const rows = [];
-  async function walk(id) {
-    if (visited.has(Number(id))) return;
-    visited.add(Number(id));
-    const children = repository.listDependents
-      ? await repository.listDependents(id)
-      : [];
-    for (const child of children || []) {
-      rows.push(child);
-      await walk(child.id);
-    }
-  }
-  await walk(rootId);
-  return rows;
+async function loadDownstreamClosure(
+  repository,
+  rootSheetId,
+  loadTopologyScope = loadActualTopologyScope
+) {
+  const topology = await loadTopologyScope(repository, rootSheetId);
+  return topology.affectedRows.slice(1);
 }
 
-async function loadClosure(repository, rootSheetId) {
-  const root = await repository.getSheet(rootSheetId);
-  const downstream = await loadDownstreamClosure(repository, rootSheetId);
-  const predecessorId = Number(readField(root, "predecessor_sheet_id"));
-  if (!Number.isInteger(predecessorId) || predecessorId <= 0) return downstream;
-  const predecessor = await repository.getSheet(predecessorId);
-  return predecessor ? [predecessor, ...downstream] : downstream;
+async function loadClosure(
+  repository,
+  rootSheetId,
+  loadTopologyScope = loadActualTopologyScope
+) {
+  const topology = await loadTopologyScope(repository, rootSheetId);
+  return topology.chainRows;
 }
 
-function orderClosure(root, closureRows) {
-  const byPredecessor = new Map();
-  for (const row of closureRows) {
-    const predecessorId = Number(readField(row, "predecessor_sheet_id"));
-    const list = byPredecessor.get(predecessorId) || [];
-    list.push(row);
-    byPredecessor.set(predecessorId, list);
-  }
-  for (const rows of byPredecessor.values()) {
-    rows.sort((left, right) => Number(left.id) - Number(right.id));
-  }
-  const ordered = [];
-  function visit(row) {
-    ordered.push(row);
-    for (const child of byPredecessor.get(Number(row.id)) || []) visit(child);
-  }
-  visit(root);
-  return ordered;
+function orderActualClosure(
+  root,
+  lockedSheets,
+  orderTopologyScope = topologyScopeFromRows
+) {
+  return orderTopologyScope({ rows: lockedSheets, root });
 }
 
 function extractBaseMetrics(version, fallbackSheet) {
@@ -144,6 +126,8 @@ function createSheetInputAdoptionService({
   runLifecycle,
   calculate,
   calculationVersion,
+  loadTopologyScope = loadActualTopologyScope,
+  orderTopologyScope = topologyScopeFromRows,
 }) {
   if (!pool?.connect) throw new Error("数据单输入采用服务缺少事务连接池");
   if (!repository || !inputService || !inputRepository || !versionRepository) {
@@ -180,6 +164,7 @@ function createSheetInputAdoptionService({
     sourceType = null,
     predecessorBaseMetrics = null,
     predecessorSheet = null,
+    isContinuation = Boolean(predecessorSheet),
     forceNeedsReview = true,
   }) {
     const priorVersion = await currentVersion(client, sheet);
@@ -200,13 +185,12 @@ function createSheetInputAdoptionService({
         ? recoveredSourceInputVersionId
         : null);
     const effectiveSourceType = input?.source_type || sourceType || null;
-    const predecessorId = Number(readField(sheet, "predecessor_sheet_id"));
     const calculation = await calculate({
       sheet,
       baseMetrics,
       predecessorBaseMetrics,
       predecessorSheet,
-      isContinuation: Number.isInteger(predecessorId) && predecessorId > 0,
+      isContinuation,
     });
     const status = calculation.waitingPredecessor
       ? "waiting_predecessor"
@@ -257,23 +241,12 @@ function createSheetInputAdoptionService({
   }
 
   async function appendAdoptionClosure({ client, rootSheet, input, lockedSheets }) {
-    const lockedById = new Map(
-      (lockedSheets || []).map((row) => [Number(row.id), row])
-    );
-    const closure = orderClosure(
-      lockedById.get(Number(rootSheet.id)) || rootSheet,
-      [...lockedById.values()].filter((row) => Number(row.id) !== Number(rootSheet.id))
-    );
-    let previous = null;
+    const topology = orderActualClosure(rootSheet, lockedSheets, orderTopologyScope);
+    const closure = topology.affectedRows;
     const versions = [];
-    for (const row of closure) {
-      const predecessorId = Number(readField(row, "predecessor_sheet_id"));
-      const predecessorVersion = predecessorId
-        ? versions.find((entry) => Number(entry.sheet.id) === predecessorId) || null
-        : null;
-      const lockedPredecessor = predecessorId
-        ? lockedById.get(predecessorId) || null
-        : null;
+    for (const [index, row] of closure.entries()) {
+      const predecessorVersion = index > 0 ? versions[index - 1] : null;
+      const lockedPredecessor = index === 0 ? topology.predecessor : null;
       const existingPredecessorVersion =
         !predecessorVersion && lockedPredecessor
           ? await currentVersion(client, lockedPredecessor)
@@ -289,7 +262,7 @@ function createSheetInputAdoptionService({
         causedByMetricVersionId:
           Number(row.id) === Number(rootSheet.id)
             ? null
-            : predecessorVersion?.version?.id || previous?.version?.id || null,
+            : predecessorVersion?.version?.id || null,
         predecessorBaseMetrics:
           predecessorVersion?.baseMetrics ||
           extractBaseMetrics(existingPredecessorVersion, lockedPredecessor),
@@ -297,7 +270,6 @@ function createSheetInputAdoptionService({
         forceNeedsReview: true,
       });
       versions.push(saved);
-      previous = saved;
     }
     return versions;
   }
@@ -308,29 +280,18 @@ function createSheetInputAdoptionService({
     restoredVersion,
     lockedSheets,
   }) {
-    const lockedById = new Map(
-      (lockedSheets || []).map((row) => [Number(row.id), row])
-    );
-    const closure = orderClosure(
-      lockedById.get(Number(rootSheet.id)) || rootSheet,
-      [...lockedById.values()].filter((row) => Number(row.id) !== Number(rootSheet.id))
-    );
+    const topology = orderActualClosure(rootSheet, lockedSheets, orderTopologyScope);
+    const closure = topology.affectedRows;
     const restoredBaseMetrics = extractBaseMetrics(restoredVersion, rootSheet);
     const restoredInputVersionId = sourceInputId(restoredVersion) ||
       Number(restoredVersion?.version_data?.sourceInputVersionId) ||
       null;
     const restoredSourceType = restoredVersion?.version_data?.sourceType || null;
-    let previous = null;
     const versions = [];
-    for (const row of closure) {
+    for (const [index, row] of closure.entries()) {
       const isRoot = Number(row.id) === Number(rootSheet.id);
-      const predecessorId = Number(readField(row, "predecessor_sheet_id"));
-      const predecessorVersion = predecessorId
-        ? versions.find((entry) => Number(entry.sheet.id) === predecessorId) || null
-        : null;
-      const lockedPredecessor = predecessorId
-        ? lockedById.get(predecessorId) || null
-        : null;
+      const predecessorVersion = index > 0 ? versions[index - 1] : null;
+      const lockedPredecessor = index === 0 ? topology.predecessor : null;
       const existingPredecessorVersion =
         !predecessorVersion && lockedPredecessor
           ? await currentVersion(client, lockedPredecessor)
@@ -341,7 +302,7 @@ function createSheetInputAdoptionService({
         origin: isRoot ? "recovery" : "continuation_recompute",
         causedByMetricVersionId: isRoot
           ? Number(restoredVersion.id)
-          : predecessorVersion?.version?.id || previous?.version?.id || null,
+          : predecessorVersion?.version?.id || null,
         baseMetricsOverride: isRoot ? restoredBaseMetrics : null,
         sourceInputVersionId: isRoot ? restoredInputVersionId : null,
         sourceType: isRoot ? restoredSourceType : null,
@@ -352,7 +313,6 @@ function createSheetInputAdoptionService({
         forceNeedsReview: true,
       });
       versions.push(saved);
-      previous = saved;
     }
     return versions;
   }
@@ -537,7 +497,7 @@ function createSheetInputAdoptionService({
             });
           }
           const downstreamIds = new Set(
-            (await loadDownstreamClosure(repository, lockedSheet.id)).map((row) =>
+            (await loadDownstreamClosure(repository, lockedSheet.id, loadTopologyScope)).map((row) =>
               Number(row.id)
             )
           );
@@ -602,7 +562,7 @@ function createSheetInputAdoptionService({
         },
         {
           resolveAdditionalSheetIds: async ({ repository, sheetId }) =>
-            (await loadClosure(repository, sheetId)).map((row) => Number(row.id)),
+            (await loadClosure(repository, sheetId, loadTopologyScope)).map((row) => Number(row.id)),
         }
       );
     } catch (error) {

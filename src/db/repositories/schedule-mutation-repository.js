@@ -271,7 +271,6 @@ function createScheduleMutationRepository(pool) {
               [scheduleEntryId]
             );
             const liveSheets = liveResult.rows;
-            const liveSheetIds = liveSheets.map((sheet) => Number(sheet.id));
             const qianchuanResult = await client.query(
               `
                 SELECT
@@ -298,14 +297,10 @@ function createScheduleMutationRepository(pool) {
                   )::int AS material_batch_count
                 FROM qianchuan_data_sheets AS sheet
                 WHERE sheet.schedule_entry_id = $1
-                  OR (
-                    cardinality($2::bigint[]) > 0
-                    AND sheet.live_data_sheet_id = ANY($2::bigint[])
-                  )
                 ORDER BY sheet.id
                 FOR UPDATE OF sheet
               `,
-              [scheduleEntryId, liveSheetIds]
+              [scheduleEntryId]
             );
             return {
               liveSheets,
@@ -337,8 +332,8 @@ function createScheduleMutationRepository(pool) {
               `
                 UPDATE live_data_sheets
                 SET
-                  schedule_entry_id = NULL,
                   status = 'not_started',
+                  occurrence_state = 'not_started',
                   not_started_reason = $1,
                   final_metrics = '{}'::jsonb,
                   error_message = NULL,
@@ -347,36 +342,17 @@ function createScheduleMutationRepository(pool) {
                   updated_at = NOW(),
                   revision = revision + 1
                 WHERE schedule_entry_id = $2
+                  AND occurrence_state = 'waiting'
+                  AND has_actual_input = FALSE
                 RETURNING id
               `,
               [cancellationReason, id]
             );
             const liveSheetIds = liveResult.rows.map((sheet) => Number(sheet.id));
-            const qianchuanResult = await client.query(
-              `
-                UPDATE qianchuan_data_sheets
-                SET
-                  schedule_entry_id = NULL,
-                  status = 'not_started',
-                  not_started_reason = $1,
-                  final_metrics = '{}'::jsonb,
-                  error_message = NULL,
-                  confirmed_at = NOW(),
-                  updated_at = NOW(),
-                  revision = revision + 1
-                WHERE schedule_entry_id = $2
-                  OR (
-                    cardinality($3::bigint[]) > 0
-                    AND live_data_sheet_id = ANY($3::bigint[])
-                  )
-                RETURNING id
-              `,
-              [cancellationReason, id, liveSheetIds]
-            );
             return {
               entry,
               liveSheetIds,
-              qianchuanSheetIds: qianchuanResult.rows.map((sheet) => Number(sheet.id)),
+              qianchuanSheetIds: [],
             };
           },
 

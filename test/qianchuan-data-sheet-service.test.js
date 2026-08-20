@@ -89,6 +89,32 @@ function createMemoryRepository(initial = []) {
         (row) => Number(row.predecessor_sheet_id) === Number(id)
       );
     },
+    async bindLiveDataSheet({
+      qianchuanDataSheetId,
+      liveDataSheetId,
+      expectedRevision = null,
+      reason,
+      actorId = null,
+      actorName = null,
+    }) {
+      const row = rows.find((item) => Number(item.id) === Number(qianchuanDataSheetId));
+      if (!row) return { status: "not_found", sheet: null };
+      if (
+        expectedRevision !== null &&
+        expectedRevision !== undefined &&
+        Number(row.revision || 1) !== Number(expectedRevision)
+      ) {
+        return { status: "revision_conflict", actualRevision: Number(row.revision || 1) };
+      }
+      const existing = rows.find(
+        (item) => Number(item.live_data_sheet_id) === Number(liveDataSheetId) && item !== row
+      );
+      if (existing) return { status: "live_sheet_already_bound", sheet: row };
+      row.live_data_sheet_id = Number(liveDataSheetId);
+      row.revision = Number(row.revision || 1) + 1;
+      row.linkAudit = { reason, actorId, actorName };
+      return { status: "bound", sheet: row };
+    },
     async markProcessing(id) {
       const row = rows.find((item) => item.id === id);
       row.status = "processing";
@@ -165,7 +191,7 @@ function createSnapshotService(metrics = {}) {
   };
 }
 
-test("关联直播数据单的千川数据单不允许独立改实际时间", async () => {
+test("关联直播数据单的千川数据单仍可独立修正自身上下文", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -186,9 +212,73 @@ test("关联直播数据单的千川数据单不允许独立改实际时间", as
     scheduleRepository: {},
   });
 
+  const updated = await service.updateContext(1, {
+    startMinute: 620,
+    endMinute: 700,
+  });
+  assert.equal(updated.startMinute, 620);
+  assert.equal(updated.endMinute, 700);
+});
+
+test("千川只能显式关联已有实际录入的直播数据单并保留关联审计", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      revision: 4,
+      schedule_entry_id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+    },
+  ]);
+  const liveRows = new Map([
+    [11, {
+      id: 11,
+      revision: 7,
+      occurrence_state: "waiting",
+      has_actual_input: true,
+    }],
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {},
+    liveDataSheetRepository: {
+      async getSheet(id) { return liveRows.get(Number(id)) || null; },
+    },
+  });
+
+  const linked = await service.bindLiveDataSheet(1, {
+    liveDataSheetId: 11,
+    expectedRevision: 4,
+    liveExpectedRevision: 7,
+    reason: "运营核对千川截图与实际直播场次",
+    actorName: "运营",
+  });
+
+  assert.equal(linked.liveDataSheetId, 11);
+  assert.equal(repository.rows[0].linkAudit.reason, "运营核对千川截图与实际直播场次");
+  assert.equal(repository.rows[0].linkAudit.actorName, "运营");
+});
+
+test("千川不能关联尚无实际录入的直播数据单", async () => {
+  const repository = createMemoryRepository([{ id: 1, revision: 1, schedule_entry_id: 1 }]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {},
+    liveDataSheetRepository: {
+      async getSheet() {
+        return { id: 11, revision: 1, occurrence_state: "waiting", has_actual_input: false };
+      },
+    },
+  });
+
   await assert.rejects(
-    () => service.updateContext(1, { startMinute: 620, endMinute: 700 }),
-    /请在直播数据单中修改/
+    () => service.bindLiveDataSheet(1, { liveDataSheetId: 11, reason: "准备关联" }),
+    (error) => error.code === "QIANCHUAN_LIVE_SHEET_NOT_ACTUAL"
   );
 });
 
@@ -352,7 +442,7 @@ test("历史插件版本补算千川每小时指标时只追加系统版本", as
   assert.deepEqual(afterRepair.unchanged.map((item) => item.sheetId), [1]);
 });
 
-test("接播场次上传时扣减前序累计指标", async () => {
+test("千川上传保留自身来源累计值，不从直播接播链扣减", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -396,11 +486,11 @@ test("接播场次上传时扣减前序累计指标", async () => {
   await service.upload(2, { file: {}, sourceIp: "127.0.0.1" });
 
   const sheet = repository.rows.find((row) => row.id === 2);
-  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 5000);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 15000);
   assert.equal(sheet.status, "needs_review");
 });
 
-test("前序未确认时接播场次进入 waiting_predecessor", async () => {
+test("千川录入不受前序直播状态阻塞", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -444,11 +534,11 @@ test("前序未确认时接播场次进入 waiting_predecessor", async () => {
   await service.upload(2, { file: {}, sourceIp: "127.0.0.1" });
 
   const sheet = repository.rows.find((row) => row.id === 2);
-  assert.equal(sheet.status, "waiting_predecessor");
-  assert.equal(Object.keys(sheet.normalized_metrics).length, 0);
+  assert.equal(sheet.status, "needs_review");
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 15000);
 });
 
-test("确认前序后自动解锁并扣减等待中的接播数据单", async () => {
+test("确认一张千川数据单不会重算其他独立千川数据单", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -494,11 +584,11 @@ test("确认前序后自动解锁并扣减等待中的接播数据单", async ()
   await service.confirm(1);
 
   const dependent = repository.rows.find((row) => row.id === 2);
-  assert.equal(dependent.status, "needs_review");
-  assert.equal(dependent.normalized_metrics.qianchuanGmv.value, 5000);
+  assert.equal(dependent.status, "waiting_predecessor");
+  assert.deepEqual(dependent.normalized_metrics, {});
 });
 
-test("三场次连续接播时第三场扣减前序原始累计值", async () => {
+test("千川第三场独立保留其来源累计值", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -558,10 +648,10 @@ test("三场次连续接播时第三场扣减前序原始累计值", async () =>
   await service.upload(3, { file: {}, sourceIp: "127.0.0.1" });
 
   const sheet = repository.rows.find((row) => row.id === 3);
-  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 7000);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 22000);
 });
 
-test("接播后用扣减后的千川基础指标重算 ROI 和转化率", async () => {
+test("千川 ROI 与转化率只依据本场来源数据计算", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -618,20 +708,16 @@ test("接播后用扣减后的千川基础指标重算 ROI 和转化率", async 
   await service.upload(2, { file: {}, sourceIp: "127.0.0.1" });
 
   const sheet = repository.rows.find((row) => row.id === 2);
-  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 6000);
-  assert.equal(sheet.normalized_metrics.qianchuanSpend.value, 200);
-  assert.equal(sheet.normalized_metrics.qianchuanTotalDealOrders.value, 2);
-  assert.equal(sheet.normalized_metrics.qianchuanViewers.value, 500);
-  assert.equal(sheet.normalized_metrics.qianchuanPaymentRoi.value, 30);
-  assert.equal(sheet.normalized_metrics.qianchuanTotalOrderCost.value, 100);
-  assert.equal(sheet.normalized_metrics.qianchuanViewConversionRate.value, 0.4);
-  assert.equal(sheet.normalized_metrics.qianchuanExposureViewRate.value, 25);
-  assert.equal(sheet.normalized_metrics.qianchuanHourlyGmv.value, 3000);
-  assert.equal(sheet.normalized_metrics.qianchuanHourlySpend.value, 100);
-  assert.equal(sheet.normalized_metrics.qianchuanHourlyViewers.value, 250);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 16000);
+  assert.equal(sheet.normalized_metrics.qianchuanSpend.value, 1200);
+  assert.equal(sheet.normalized_metrics.qianchuanTotalDealOrders.value, 12);
+  assert.equal(sheet.normalized_metrics.qianchuanViewers.value, 1500);
+  assert.equal(sheet.normalized_metrics.qianchuanHourlyGmv.value, 8000);
+  assert.equal(sheet.normalized_metrics.qianchuanHourlySpend.value, 600);
+  assert.equal(sheet.normalized_metrics.qianchuanHourlyViewers.value, 750);
 });
 
-test("waiting_predecessor 状态不能直接确认", async () => {
+test("遗留 waiting_predecessor 状态不再阻止千川确认", async () => {
   const repository = createMemoryRepository([
     {
       id: 2,
@@ -657,10 +743,8 @@ test("waiting_predecessor 状态不能直接确认", async () => {
     scheduleRepository: { async listEntries() { return []; } },
   });
 
-  await assert.rejects(
-    () => service.confirm(2),
-    /前序接播数据尚未确认/
-  );
+  const confirmed = await service.confirm(2);
+  assert.equal(confirmed.status, "completed");
 });
 
 test("千川在线人数人工修正写回 OCR 原值并自动重算", async () => {
@@ -716,7 +800,7 @@ test("千川在线人数人工修正写回 OCR 原值并自动重算", async () 
   assert.equal(updated.finalMetrics.qianchuanOnlineViewers.value, 20);
 });
 
-test("接播累计字段人工修正按截图累计值保存后再扣减", async () => {
+test("千川人工修正保留本场原值并重新计算派生指标", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -780,14 +864,13 @@ test("接播累计字段人工修正按截图累计值保存后再扣减", async
 
   const row = repository.rows.find((item) => item.id === 2);
   assert.equal(row.raw_metrics.qianchuanNetRevenue.value, 14615);
-  assert.equal(row.normalized_metrics.qianchuanNetRevenue.value, 4615);
-  assert.equal(row.final_metrics.qianchuanNetRevenue.value, 4615);
-  assert.equal(row.final_metrics.qianchuanNetRevenueRoi.value, 8.711);
+  assert.equal(row.normalized_metrics.qianchuanNetRevenue.value, 14615);
+  assert.equal(row.final_metrics.qianchuanNetRevenue.value, 14615);
   assert.deepEqual(row.manual_overrides, {});
-  assert.equal(updated.finalMetrics.qianchuanNetRevenue.value, 4615);
+  assert.equal(updated.finalMetrics.qianchuanNetRevenue.value, 14615);
 });
 
-test("非接播前序累计字段人工修正写入原始累计并刷新后续扣减", async () => {
+test("千川人工修正不会刷新其他独立场次", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -851,11 +934,11 @@ test("非接播前序累计字段人工修正写入原始累计并刷新后续�
   assert.equal(predecessor.normalized_metrics.qianchuanNetRevenue.value, 1051);
   assert.equal(predecessor.final_metrics.qianchuanNetRevenue.value, 1051);
   assert.deepEqual(predecessor.manual_overrides, {});
-  assert.equal(dependent.normalized_metrics.qianchuanNetRevenue.value, 2290);
-  assert.equal(dependent.final_metrics.qianchuanNetRevenue.value, 2290);
+  assert.equal(dependent.normalized_metrics.qianchuanNetRevenue.value, 3341);
+  assert.equal(dependent.final_metrics.qianchuanNetRevenue.value, 3341);
 });
 
-test("手动设置接播关系后重新计算", async () => {
+test("千川不再支持手动设置接播关系", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -899,15 +982,10 @@ test("手动设置接播关系后重新计算", async () => {
     scheduleRepository: { async listEntries() { return []; } },
   });
 
-  const updated = await service.setContinuation(2, {
-    mode: "manual_yes",
-    predecessorSheetId: 1,
-  });
-
-  const sheet = repository.rows.find((row) => row.id === 2);
-  assert.equal(updated.continuationMode, "manual_yes");
-  assert.equal(updated.predecessorSheetId, 1);
-  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 4000);
+  await assert.rejects(
+    () => service.setContinuation(2, { mode: "manual_yes", predecessorSheetId: 1 }),
+    (error) => error.code === "SHEET_CONTINUATION_SETTING_REMOVED"
+  );
 });
 
 test("未开播前序不扣减后续场次", async () => {
@@ -958,7 +1036,7 @@ test("未开播前序不扣减后续场次", async () => {
   assert.equal(sheet.status, "needs_review");
 });
 
-test("千川数据单按千川大屏 scope 选择截图，单张 OCR 后复用新缓存", async () => {
+test("千川历史截图重跑后必须进入候选输入流程", async () => {
   let listInput;
   let rerunInput;
   let detailsCalls = 0;
@@ -1024,7 +1102,10 @@ test("千川数据单按千川大屏 scope 选择截图，单张 OCR 后复用�
   });
 
   const candidates = await service.listSnapshots(1);
-  const updated = await service.rerunSnapshotOcr(1, 21);
+  await assert.rejects(
+    () => service.rerunSnapshotOcr(1, 21),
+    (error) => error.code === "SHEET_INPUT_VERSIONING_UNAVAILABLE"
+  );
 
   assert.deepEqual(listInput, {
     businessDate: "2026-06-22",
@@ -1036,7 +1117,5 @@ test("千川数据单按千川大屏 scope 选择截图，单张 OCR 后复用�
   assert.equal(candidates.snapshots[0].id, 21);
   assert.equal(rerunInput.snapshotId, 21);
   assert.ok(rerunInput.input.definitions);
-  assert.equal(repository.rows[0].current_snapshot_id, 21);
-  assert.equal(updated.normalizedMetrics.qianchuanGmv.value, 10000);
-  assert.equal(updated.normalizedMetrics.qianchuanSpend.value, 2000);
+  assert.equal(repository.rows[0].current_snapshot_id, null);
 });

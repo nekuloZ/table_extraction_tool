@@ -22,6 +22,7 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     "quick_replies",
     "sheet_lifecycle",
     "sheet_input_versioning",
+    "actual_data_sheet_foundation",
     "sheet_day_projection",
   ]);
   assert.deepEqual(flattenMigrationGroups(MIGRATION_GROUPS), MIGRATIONS);
@@ -53,6 +54,9 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
   assert.match(joinedSql, /sheet_metric_versions_input_adoption_idx/i);
   assert.match(joinedSql, /validate_sheet_metric_version_input_target/i);
   assert.match(joinedSql, /manual_calculated/i);
+  assert.match(joinedSql, /occurrence_state IN \('waiting', 'recorded', 'not_started'\)/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS live_data_sheet_context_versions/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS qianchuan_live_sheet_link_versions/i);
 });
 
 test("迁移分组展平时拒绝重复名称和空迁移", () => {

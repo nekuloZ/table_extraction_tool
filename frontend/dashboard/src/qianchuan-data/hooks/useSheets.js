@@ -197,6 +197,32 @@ export function useQianchuanSheets(selectedDate) {
     },
     [refreshMutationIfCurrent, selectedDate, selectedSheet]
   );
+  const loadLiveDataSheetLinkCandidates = useCallback(
+    async (sheet = selectedSheet) => {
+      if (!sheet?.id) return [];
+      const result = await api.get(
+        `/api/qianchuan-data-sheets/${sheet.id}/live-data-sheet-link-candidates`
+      );
+      return result.data || [];
+    },
+    [selectedSheet]
+  );
+  const linkLiveDataSheet = useCallback(
+    async ({ liveDataSheetId, reason, liveExpectedRevision }) => {
+      if (!selectedSheet) return;
+      await api.post(
+        `/api/qianchuan-data-sheets/${selectedSheet.id}/live-data-sheet-link`,
+        {
+          liveDataSheetId,
+          reason,
+          liveExpectedRevision,
+          expectedRevision: selectedSheet.revision,
+        }
+      );
+      await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
+    },
+    [refreshMutationIfCurrent, selectedDate, selectedSheet]
+  );
   return {
     selectedDate,
     day,
@@ -221,5 +247,7 @@ export function useQianchuanSheets(selectedDate) {
     confirmSheet,
     resetSheet,
     updateContext,
+    loadLiveDataSheetLinkCandidates,
+    linkLiveDataSheet,
   };
 }

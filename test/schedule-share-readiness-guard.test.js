@@ -62,7 +62,7 @@ test("share create 在同一事务重算 readiness，阻断时不写 record", as
       expectedGeneration: 2,
       expectedRoomRevision: 3,
       idempotencyKey: "00000000-0000-4000-8000-000000000001",
-      dispatchDeadlineAt: new Date("2026-08-20T01:00:00.000Z"),
+      dispatchDeadlineAt: new Date("2099-08-20T01:00:00.000Z"),
       async buildSnapshot() {
         throw new Error("readiness 未通过时不应构建外发快照");
       },

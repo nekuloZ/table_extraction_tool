@@ -14,10 +14,9 @@ function durationMinutes(sheet) {
 
 function rebuildStoredSheetMetrics({ sheet, rawMetrics, predecessor }) {
   const normalizedMetrics = normalizeMetrics(rawMetrics);
-  const predecessorId =
-    sheet.predecessor_sheet_id ?? sheet.predecessorSheetId ?? null;
-  const isContinuation =
-    Boolean(predecessorId) && predecessor?.status !== "not_started";
+  // 重放脚本的接播来源由调用方按实际时段解析；绝不再读取历史
+  // predecessor_sheet_id，避免旧排班/手工关系重新写回当前计算。
+  const isContinuation = Boolean(predecessor) && predecessor?.status !== "not_started";
   const predecessorReady =
     !isContinuation || predecessor?.status === "completed";
   const duration = durationMinutes(sheet);
@@ -62,6 +61,7 @@ function rebuildStoredSheetMetrics({ sheet, rawMetrics, predecessor }) {
 async function reprocessStoredSnapshots({
   snapshots,
   getSheet,
+  getActualPredecessor = async () => null,
   updateSnapshot,
   updateSheet,
 }) {
@@ -88,11 +88,7 @@ async function reprocessStoredSnapshots({
     ) {
       continue;
     }
-    const predecessorId =
-      sheet.predecessor_sheet_id ?? sheet.predecessorSheetId ?? null;
-    const predecessor = predecessorId
-      ? await getSheet(predecessorId)
-      : null;
+    const predecessor = await getActualPredecessor(sheet);
     const rebuilt = rebuildStoredSheetMetrics({
       sheet,
       rawMetrics: extracted.metrics,

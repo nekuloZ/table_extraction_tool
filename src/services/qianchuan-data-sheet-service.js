@@ -11,19 +11,13 @@ const {
 } = require("../domain/qianchuan-metric-definitions");
 const {
   assertSheetCanAcceptUpdates: assertBaseSheetCanAcceptUpdates,
-  assertManualContinuationEdge,
   applySheetContextUpdate,
-  applySheetContinuationSetting,
-  applySheetRecognitionUpdate,
-  calculateSheetResult,
   dateText,
   durationMinutes,
   hasMetricValues,
   isScheduleContextOverridden,
   normalizeDate,
   readField,
-  recalculateDependents: recalculateDependentSheets,
-  recalculateSheetMetrics,
   resetSheetMetrics,
   runSheetProcessing,
   scheduleContextChanged,
@@ -34,12 +28,7 @@ const {
   statusAfterCalculation,
 } = require("./sheet-workflow");
 const {
-  applySnapshotVersion,
   buildRecoveryVersionPayload,
-  buildVersionPayload,
-  findSnapshotVersion,
-  getSnapshotForVersion,
-  nullableSnapshotId,
   persistConfirmedVersion,
   persistCurrentSnapshotVersion,
   persistSystemRecalculationVersion,
@@ -208,12 +197,6 @@ function createQianchuanDataSheetService({
     });
   }
 
-  function manualPredecessorLock(input = {}) {
-    return String(input?.mode || "") === "manual_yes"
-      ? [Number(input.predecessorSheetId)]
-      : [];
-  }
-
   async function getRequiredSheet(id) {
     const row = await repository.getSheet(id);
     if (!row) throw sheetError("数据单不存在", 404);
@@ -270,6 +253,34 @@ function createQianchuanDataSheetService({
     }
   }
 
+  // 千川候选输入只影响自身；它与实际直播数据单的关联仅用于比较范围和身份口径，
+  // 绝不能把直播接播链误当作千川的累计值扣减链。
+  async function loadStandaloneQianTopology(activeRepository, sheetId) {
+    const sheet = await activeRepository.getSheet(sheetId);
+    if (!sheet) throw sheetError("数据单不存在", 404);
+    return {
+      topologyConfirmed: true,
+      topologyUnconfirmed: false,
+      predecessor: null,
+      chainRows: [sheet],
+      affectedRows: [sheet],
+    };
+  }
+
+  function standaloneQianTopologyFromRows({ rows, root }) {
+    const rootId = Number(readField(root, "id"));
+    const lockedRoot = (rows || []).find(
+      (row) => Number(readField(row, "id")) === rootId
+    ) || root;
+    return {
+      topologyConfirmed: true,
+      topologyUnconfirmed: false,
+      predecessor: null,
+      chainRows: [lockedRoot],
+      affectedRows: [lockedRoot],
+    };
+  }
+
   const inputAdoption =
     pool && inputVersionRepository && inputVersioningService && versionRepository
       ? createSheetInputAdoptionService({
@@ -296,32 +307,15 @@ function createQianchuanDataSheetService({
            verifyEvidence,
            runLifecycle,
           calculationVersion: "qianchuan-input-v1",
-          calculate: async ({
-            sheet,
-            baseMetrics,
-            predecessorBaseMetrics,
-            predecessorSheet,
-            isContinuation,
-          }) => {
-            const predecessorStatus = String(predecessorSheet?.status || "");
-            const appliesContinuation =
-              isContinuation && predecessorStatus !== "not_started";
-            if (appliesContinuation && predecessorStatus !== "completed") {
-              return { metrics: {}, warnings: [], waitingPredecessor: true };
-            }
-            return calculateMetrics(
-              baseMetrics,
-              appliesContinuation ? predecessorBaseMetrics : null,
-              qianchuanCalculationOptions({
-                sheet,
-                isContinuation: appliesContinuation,
-                forceContinuation:
-                  String(readField(sheet, "continuation_mode") || "auto") ===
-                  "manual_yes",
-              })
-            );
-          },
-        })
+           calculate: async ({ sheet, baseMetrics }) =>
+             calculateMetrics(
+               baseMetrics,
+               null,
+               qianchuanCalculationOptions({ sheet })
+             ),
+           loadTopologyScope: loadStandaloneQianTopology,
+           orderTopologyScope: standaloneQianTopologyFromRows,
+         })
       : null;
 
   function requireInputAdoption() {
@@ -468,23 +462,8 @@ function createQianchuanDataSheetService({
     return result;
   }
 
-  async function recalculateDependents(
-    predecessor,
-    visited = new Set(),
-    activeRepository = repository
-  ) {
-    await recalculateDependentSheets({
-      repository: activeRepository,
-      predecessor,
-      calculateMetrics,
-      sourceMetricsField: "raw_metrics",
-      predecessorMetricsField: "raw_metrics",
-      saveMetricsField: "normalized_metrics",
-      buildOptions: qianchuanCalculationOptions,
-      buildFinalMetricsForCompleted: ({ sheet, metrics }) =>
-        qianchuanFinalMetrics(sheet, metrics),
-      visited,
-    });
+  async function recalculateDependents() {
+    // 千川单据不沿直播接播链扣减；关联仅用于比较，所以没有下游重算。
   }
 
   async function recalculateSheet(
@@ -492,34 +471,40 @@ function createQianchuanDataSheetService({
     { preserveCompletion = false } = {},
     activeRepository = repository
   ) {
-    return recalculateSheetMetrics({
-      repository: activeRepository,
-      sheet,
-      calculateMetrics,
-      sourceMetricsField: "raw_metrics",
-      predecessorMetricsField: "raw_metrics",
-      saveMetricsField: "normalized_metrics",
-      buildOptions: qianchuanCalculationOptions,
-      preserveCompletion,
-      buildFinalMetricsForCompleted: ({ sheet, metrics }) =>
-        qianchuanFinalMetrics(sheet, metrics),
+    const rawMetrics = metricMap(sheet, "raw_metrics");
+    if (!hasMetricValues(rawMetrics)) return sheet;
+    const calculation = calculateMetrics(
+      rawMetrics,
+      null,
+      qianchuanCalculationOptions({ sheet })
+    );
+    const keepCompleted = preserveCompletion && String(readField(sheet, "status")) === "completed";
+    return activeRepository.saveRecalculation(sheet.id, {
+      normalized_metrics: calculation.metrics,
+      final_metrics: keepCompleted
+        ? qianchuanFinalMetrics(sheet, calculation.metrics)
+        : {},
+      calculation_warnings: calculation.warnings,
+      upstream_changed: false,
+      status: statusAfterCalculation(calculation, keepCompleted),
     });
   }
 
   async function applyRawMetrics(sheet, { rawMetrics, snapshotId }) {
-    const updated = await applySheetRecognitionUpdate({
-      repository,
-      sheet,
-      sourceMetrics: rawMetrics,
-      predecessorMetricsField: "raw_metrics",
-      calculateMetrics,
-      buildOptions: qianchuanCalculationOptions,
-      buildSaveInput: (calculation) => ({
-        current_snapshot_id: snapshotId,
-        raw_metrics: rawMetrics,
-        normalized_metrics: calculation.metrics,
-      }),
-      recalculateDependents,
+    const calculation = calculateMetrics(
+      rawMetrics,
+      null,
+      qianchuanCalculationOptions({ sheet })
+    );
+    const updated = await repository.saveRecognition(sheet.id, {
+      current_snapshot_id: snapshotId,
+      raw_metrics: rawMetrics,
+      normalized_metrics: calculation.metrics,
+      final_metrics: {},
+      manual_overrides: {},
+      calculation_warnings: calculation.warnings,
+      upstream_changed: false,
+      status: statusAfterCalculation(calculation),
     });
     return serializeSheet(await saveCurrentVersion(updated));
   }
@@ -561,16 +546,6 @@ function createQianchuanDataSheetService({
     }
     if (!snapshot.metrics?.qianchuanOnlineViewers) return row;
 
-    const predecessorId = readField(row, "predecessor_sheet_id");
-    const predecessor = predecessorId
-      ? await repository.getSheet(predecessorId)
-      : null;
-    const isContinuation =
-      Boolean(predecessorId) && predecessor?.status !== "not_started";
-    const forceContinuation =
-      String(readField(row, "continuation_mode") || "auto") === "manual_yes";
-    const predecessorReady =
-      !isContinuation || predecessor?.status === "completed";
     const { rawOverrides } = splitRawMetricOverrides(
       metricMap(row, "manual_overrides")
     );
@@ -580,21 +555,11 @@ function createQianchuanDataSheetService({
       ...rawMetrics,
       ...normalizeMetrics(rawOverrides),
     };
-    const calculation = predecessorReady
-      ? calculateMetrics(
-          refreshedRawMetrics,
-          isContinuation ? metricMap(predecessor, "raw_metrics") : null,
-          qianchuanCalculationOptions({
-            sheet: row,
-            isContinuation,
-            forceContinuation,
-          })
-        )
-      : {
-          metrics: {},
-          warnings: [],
-          waitingPredecessor: true,
-        };
+    const calculation = calculateMetrics(
+      refreshedRawMetrics,
+      null,
+      qianchuanCalculationOptions({ sheet: row })
+    );
     const keepCompleted = String(readField(row, "status")) === "completed";
     const updated = await repository.saveRecognition(row.id, {
       current_snapshot_id: Number(snapshotId),
@@ -608,7 +573,6 @@ function createQianchuanDataSheetService({
       upstream_changed: false,
       status: statusAfterCalculation(calculation, keepCompleted),
     });
-    await recalculateDependents(updated);
     return updated;
   }
 
@@ -649,22 +613,11 @@ function createQianchuanDataSheetService({
       ...(sourceMetricsOverride || metricMap(sheet, "raw_metrics")),
       ...normalizeMetrics(rawOverrides),
     };
-    const calculation = await calculateSheetResult({
-      repository: activeRepository,
-      sheet,
-      sourceMetrics: rawMetrics,
-      predecessorMetricsField: "raw_metrics",
-      calculateMetrics,
-      buildOptions: qianchuanCalculationOptions,
-    });
-    if (calculation.waitingPredecessor) {
-      throw sheetError("前序接播数据尚未确认，当前数据单暂不能保存", {
-        status: 409,
-        code: "SHEET_PREDECESSOR_PENDING",
-      }, {
-        additionalSheetIds: manualPredecessorLock(input),
-      });
-    }
+    const calculation = calculateMetrics(
+      rawMetrics,
+      null,
+      qianchuanCalculationOptions({ sheet })
+    );
     if (!hasMetricValues(calculation.metrics)) {
       throw sheetError("请先上传并完成截图识别");
     }
@@ -699,7 +652,6 @@ function createQianchuanDataSheetService({
     if (!confirmed) {
       throw sheetRevisionConflict();
     }
-    await recalculateDependents(confirmed, new Set(), activeRepository);
     return confirmed;
   }
 
@@ -712,14 +664,11 @@ function createQianchuanDataSheetService({
       ...metricMap(sheet, "raw_metrics"),
       ...normalizeMetrics(rawOverrides),
     };
-    const calculation = await calculateSheetResult({
-      repository,
-      sheet,
-      sourceMetrics: rawMetrics,
-      predecessorMetricsField: "raw_metrics",
-      calculateMetrics,
-      buildOptions: qianchuanCalculationOptions,
-    });
+    const calculation = calculateMetrics(
+      rawMetrics,
+      null,
+      qianchuanCalculationOptions({ sheet })
+    );
     const keepCompleted = String(readField(sheet, "status")) === "completed";
     const updated = await repository.saveRecognition(sheet.id, {
       current_snapshot_id: readField(sheet, "current_snapshot_id"),
@@ -734,7 +683,6 @@ function createQianchuanDataSheetService({
       upstream_changed: false,
       status: statusAfterCalculation(calculation, keepCompleted),
     });
-    await recalculateDependents(updated);
     return updated;
   }
 
@@ -783,35 +731,10 @@ function createQianchuanDataSheetService({
       return { sheetId: Number(sheet.id), status: "skipped", reason: "current_version_metrics_missing" };
     }
 
-    const predecessorSheetId = Number(readField(sheet, "predecessor_sheet_id"));
-    const predecessor =
-      Number.isInteger(predecessorSheetId) && predecessorSheetId > 0
-        ? await activeRepository.getSheet(predecessorSheetId)
-        : null;
-    const isContinuation = Boolean(predecessor) && predecessor.status !== "not_started";
-    if (isContinuation && predecessor.status !== "completed") {
-      return { sheetId: Number(sheet.id), status: "skipped", reason: "predecessor_pending" };
-    }
-    const predecessorVersion = isContinuation
-      ? await versionRepository.findCurrentVersion({
-          client,
-          sheetType: "qianchuan",
-          sheetId: predecessorSheetId,
-        })
-      : null;
-    const predecessorBaseMetrics = metricVersionBaseMetrics(predecessorVersion);
-    if (isContinuation && !Object.keys(predecessorBaseMetrics).length) {
-      return { sheetId: Number(sheet.id), status: "skipped", reason: "predecessor_version_metrics_missing" };
-    }
-
     const calculation = calculateMetrics(
       baseMetrics,
-      isContinuation ? predecessorBaseMetrics : null,
-      qianchuanCalculationOptions({
-        sheet,
-        isContinuation,
-        forceContinuation: String(readField(sheet, "continuation_mode") || "auto") === "manual_yes",
-      })
+      null,
+      qianchuanCalculationOptions({ sheet })
     );
     const finalMetrics = status === "completed"
       ? qianchuanFinalMetrics(sheet, calculation.metrics)
@@ -829,7 +752,6 @@ function createQianchuanDataSheetService({
     ])].filter((key) => Object.hasOwn(QIANCHUAN_HOURLY_METRIC_SOURCES, key));
     return {
       sheetId: Number(sheet.id),
-      predecessorSheetId: isContinuation ? predecessorSheetId : null,
       status: changedMetricKeysForHourlyRepair.length ? "candidate" : "unchanged",
       changedMetricKeys: changedMetricKeysForHourlyRepair,
       calculation,
@@ -897,11 +819,6 @@ function createQianchuanDataSheetService({
               status: "repaired",
             };
           },
-          {
-            additionalSheetIds: candidate.predecessorSheetId
-              ? [candidate.predecessorSheetId]
-              : [],
-          }
         );
         if (result.status === "repaired") repaired.push(result);
         else skipped.push(result);
@@ -964,6 +881,138 @@ function createQianchuanDataSheetService({
       const sheet = await getRequiredSheet(id);
       const history = classifyQianchuanHistory(sheet);
       return serializeSheet({ ...sheet, read_only_reason: history.readOnlyReason });
+    },
+
+    async listLiveDataSheetLinkCandidates(id) {
+      const qianchuanSheet = await getRequiredSheet(id);
+      if (!liveDataSheetRepository?.listActualTopologyCandidates) {
+        throw sheetError("实际直播数据单候选服务不可用", {
+          status: 503,
+          code: "QIANCHUAN_LIVE_SHEET_CANDIDATES_UNAVAILABLE",
+        });
+      }
+      const rows = await liveDataSheetRepository.listActualTopologyCandidates(
+        dateText(readField(qianchuanSheet, "business_date"))
+      );
+      // 只提供真实发生或已有实际输入的直播数据单；不按计划、姓名或时段替用户猜测。
+      return rows
+        .filter((row) => {
+          const occurrenceState = String(readField(row, "occurrence_state") || "waiting");
+          return occurrenceState !== "not_started" && (
+            occurrenceState === "recorded" || Boolean(readField(row, "has_actual_input"))
+          );
+        })
+        .map((row) => ({
+          id: Number(row.id),
+          revision: Number(readField(row, "revision") || 0),
+          businessDate: dateText(readField(row, "business_date")),
+          roomName: String(readField(row, "room_name") || ""),
+          accountName: String(readField(row, "account_name") || ""),
+          hostName: String(readField(row, "host_name") || ""),
+          startMinute: Number(readField(row, "start_minute") || 0),
+          endMinute: Number(readField(row, "end_minute") || 0),
+          occurrenceState,
+        }));
+    },
+
+    // 千川来源独立录入；关联哪一场直播只能由运营显式确认，绝不从排班、姓名或时间猜测。
+    async bindLiveDataSheet(id, input = {}) {
+      const liveDataSheetId = Number(input.liveDataSheetId);
+      const reason = String(input.reason || "").trim();
+      if (!Number.isInteger(liveDataSheetId) || liveDataSheetId <= 0) {
+        throw sheetError("请选择要关联的实际直播数据单", {
+          status: 400,
+          code: "QIANCHUAN_LIVE_SHEET_REQUIRED",
+        });
+      }
+      if (!reason) {
+        throw sheetError("请填写关联原因", {
+          status: 400,
+          code: "QIANCHUAN_LIVE_SHEET_LINK_REASON_REQUIRED",
+        });
+      }
+
+      const updated = await runLifecycle(id, input, async ({
+        client,
+        repository: transactionRepository,
+      }) => {
+        const liveRepository = liveDataSheetRepository?.withClient
+          ? liveDataSheetRepository.withClient(client)
+          : liveDataSheetRepository;
+        const liveSheet = liveRepository?.getSheetForUpdate
+          ? await liveRepository.getSheetForUpdate(liveDataSheetId)
+          : liveRepository?.getSheet
+            ? await liveRepository.getSheet(liveDataSheetId)
+            : null;
+        if (!liveSheet) {
+          throw sheetError("要关联的实际直播数据单不存在", {
+            status: 404,
+            code: "QIANCHUAN_LIVE_SHEET_NOT_FOUND",
+          });
+        }
+
+        const occurrenceState = String(
+          readField(liveSheet, "occurrence_state") ||
+            (readField(liveSheet, "status") === "completed" ? "recorded" : "waiting")
+        );
+        const hasActualInput =
+          readField(liveSheet, "has_actual_input") === true || occurrenceState === "recorded";
+        if (occurrenceState === "not_started" || !hasActualInput) {
+          throw sheetError("只能关联已有实际录入的直播数据单", {
+            status: 409,
+            code: "QIANCHUAN_LIVE_SHEET_NOT_ACTUAL",
+          });
+        }
+
+        const expectedLiveRevision = Number(input.liveExpectedRevision);
+        if (
+          Number.isInteger(expectedLiveRevision) &&
+          expectedLiveRevision !== Number(readField(liveSheet, "revision"))
+        ) {
+          throw sheetRevisionConflict({
+            sheetId: liveDataSheetId,
+            expectedRevision: expectedLiveRevision,
+            actualRevision: Number(readField(liveSheet, "revision")),
+          });
+        }
+
+        if (typeof transactionRepository.bindLiveDataSheet !== "function") {
+          throw sheetError("千川关联版本审计不可用", {
+            status: 503,
+            code: "QIANCHUAN_LIVE_SHEET_LINK_UNAVAILABLE",
+          });
+        }
+        const result = await transactionRepository.bindLiveDataSheet({
+          qianchuanDataSheetId: id,
+          liveDataSheetId,
+          expectedRevision: input.expectedRevision,
+          reason,
+          actorId: input.actorId || null,
+          actorName: input.actorName || null,
+        });
+        if (result.status === "revision_conflict") {
+          throw sheetRevisionConflict({
+            sheetId: id,
+            expectedRevision: input.expectedRevision,
+            actualRevision: result.actualRevision,
+          });
+        }
+        if (result.status === "live_sheet_already_bound") {
+          throw sheetError("该实际直播数据单已关联另一张千川数据单", {
+            status: 409,
+            code: "QIANCHUAN_LIVE_SHEET_ALREADY_BOUND",
+          });
+        }
+        if (result.status !== "bound" || !result.sheet) {
+          throw sheetError("千川数据单关联失败", {
+            status: 409,
+            code: "QIANCHUAN_LIVE_SHEET_LINK_FAILED",
+          });
+        }
+        return result.sheet;
+      });
+
+      return serializeSheet(await getRequiredSheet(updated.id));
     },
 
     async getReview(id) {
@@ -1256,12 +1305,6 @@ function createQianchuanDataSheetService({
         sheet: lockedSheet,
       }) => {
         const sheet = assertSheetCanAcceptUpdates(lockedSheet);
-        if (sheet.live_data_sheet_id ?? sheet.liveDataSheetId) {
-          throw sheetError("关联直播数据单的实际时间请在直播数据单中修改", {
-            status: 409,
-            code: "SHEET_PREDECESSOR_INVALID",
-          });
-        }
         return applySheetContextUpdate({
           repository: transactionRepository,
           sheet,
@@ -1273,50 +1316,11 @@ function createQianchuanDataSheetService({
       return serializeSheet(await getRequiredSheet(updated.id));
     },
 
-    async setContinuation(id, input = {}) {
-      const updated = await runLifecycle(id, input, async ({
-        client,
-        repository: transactionRepository,
-        sheet: lockedSheet,
-        lockSheets,
-      }) => {
-        const sheet = assertSheetCanAcceptUpdates(lockedSheet);
-        if (String(input.mode || "") === "manual_yes") {
-          await lockSheets([sheet.id, Number(input.predecessorSheetId)]);
-          await assertManualContinuationEdge({
-            repository: transactionRepository,
-            sheet,
-            predecessorSheetId: Number(input.predecessorSheetId),
-          });
-        }
-        return applySheetContinuationSetting({
-          repository: transactionRepository,
-          sheet,
-          input,
-          listContinuationCandidates: async (businessDate) =>
-            transactionRepository.listContinuationCandidates
-              ? transactionRepository.listContinuationCandidates(businessDate)
-              : [],
-          recalculateSheet: async (next) => {
-            const recalculated = await recalculateSheet(
-              next,
-              {},
-              transactionRepository
-            );
-            return persistSystemRecalculationVersion({
-              versionRepository,
-              sheetType: "qianchuan",
-              sheet: recalculated,
-              client,
-            });
-          },
-          recalculateDependents: (next) =>
-            recalculateDependents(next, new Set(), transactionRepository),
-        });
-      }, {
-        additionalSheetIds: manualPredecessorLock(input),
+    async setContinuation() {
+      throw sheetError("千川数据单不支持接播扣减设置；请关联实际直播数据单后独立录入", {
+        status: 410,
+        code: "SHEET_CONTINUATION_SETTING_REMOVED",
       });
-      return serializeSheet(await getRequiredSheet(updated.id));
     },
 
     async listSnapshots(id, { includeAdjacentDays = false } = {}) {
@@ -1346,95 +1350,29 @@ function createQianchuanDataSheetService({
 
     async setCurrentSnapshot(id, { snapshotId, expectedRevision } = {}) {
       if (!snapshotService) throw sheetError("截图服务不可用", 503);
-      const initialSheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
-      const snapshot = await getScopedSnapshot(initialSheet, snapshotId);
-      const currentSnapshot = await getSnapshotForVersion(
-        snapshotService,
-        nullableSnapshotId(initialSheet)
-      );
-      const version = await findSnapshotVersion({
-        sheet: initialSheet,
-        snapshot,
-        versionRepository,
-        sheetType: "qianchuan",
-      });
-      const updated = await runLifecycle(id, { expectedRevision }, async ({
-        client,
-        repository: transactionRepository,
-        sheet: lockedSheet,
-      }) => {
-        const sheet = assertSheetCanAcceptUpdates(
-          await persistCurrentSnapshotVersion({
-            repository: transactionRepository,
-            versionRepository,
-            sheetType: "qianchuan",
-            snapshotService,
-            sheet: lockedSheet,
-            client,
-            snapshot: currentSnapshot,
-          })
-        );
-        let next;
-        if (version) {
-          next = await applySnapshotVersion({
-            repository: transactionRepository,
-            sheet,
-            version,
-            recalculateDependents: (dependent) =>
-              recalculateDependents(
-                dependent,
-                new Set(),
-                transactionRepository
-              ),
-          });
-        } else if (!hasRecognizedMetrics(snapshot)) {
-          next = await transactionRepository.saveRecognition(sheet.id, {
-            current_snapshot_id: Number(snapshot.id),
-            raw_metrics: {},
-            normalized_metrics: {},
-            final_metrics: {},
-            manual_overrides: {},
-            calculation_warnings: [],
-            upstream_changed: false,
-            status: "pending",
-          });
-          await recalculateDependents(next, new Set(), transactionRepository);
-        } else {
-          const rawMetrics = snapshot.metrics || {};
-          const calculation = await calculateSheetResult({
-            repository: transactionRepository,
-            sheet,
-            sourceMetrics: rawMetrics,
-            predecessorMetricsField: "raw_metrics",
-            calculateMetrics,
-            buildOptions: qianchuanCalculationOptions,
-          });
-          next = await transactionRepository.saveRecognition(sheet.id, {
-            current_snapshot_id: Number(snapshot.id),
-            raw_metrics: rawMetrics,
-            normalized_metrics: calculation.metrics,
-            final_metrics: {},
-            manual_overrides: {},
-            calculation_warnings: calculation.warnings,
-            upstream_changed: false,
-            status: statusAfterCalculation(calculation),
-          });
-          await recalculateDependents(next, new Set(), transactionRepository);
-        }
-        if (versionRepository?.appendCurrentVersion) {
-          const persisted = await versionRepository.appendCurrentVersion({
-            client,
-            sheetType: "qianchuan",
-            sheetId: next.id,
+      const sheet = assertSheetCanAcceptUpdates(await getRequiredSheet(id));
+      const snapshot = await getScopedSnapshot(sheet, snapshotId);
+      // 旧的“选图即覆盖当前版本”绕过候选与审计；统一降为 OCR 候选，仍保留原截图路径。
+      return requireInputAdoption().createOcrCandidate({
+        sheetId: sheet.id,
+        expectedRevision,
+        input: {
+          submissionKey: `snapshot:qianchuan:${sheet.id}:${snapshot.id}`,
+          inputSchemaVersion: QIANCHUAN_METRIC_REGISTRY.schemaVersion,
+          basePatch: hasRecognizedMetrics(snapshot) ? snapshot.metrics || {} : {},
+          rawPayload: {
             snapshotId: Number(snapshot.id),
-            ocrRequestId: snapshot.ocrRequestId || snapshot.ocr_request_id,
-            versionData: buildVersionPayload(next, snapshot),
-          });
-          return persisted.sheet || next;
-        }
-        return next;
+            ocrMetrics: snapshot.metrics || {},
+            ocrFailed: !hasRecognizedMetrics(snapshot),
+          },
+          evidence: [{ snapshotId: Number(snapshot.id) }],
+          sourceMetadata: {
+            snapshotId: Number(snapshot.id),
+            ocrRequestId: snapshot.ocrRequestId || snapshot.ocr_request_id || null,
+          },
+          capturedAt: snapshot.capturedAt || snapshot.captured_at || null,
+        },
       });
-      return serializeSheet(await getRequiredSheet(updated.id));
     },
 
     async rerunSnapshotOcr(id, snapshotId, { expectedRevision } = {}) {

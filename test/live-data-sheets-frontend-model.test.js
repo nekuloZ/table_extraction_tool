@@ -75,7 +75,6 @@ test("直播数据单前端模型按完成和未开播统计当天进度", async
     "按排班顺序补齐每一场直播数据。"
   );
 });
-
 test("直播数据单前端模型生成房间 tab 和列表筛选结果", async () => {
   const { buildRoomTabs, buildSheetListModel } = await import(modelUrl);
 
@@ -126,33 +125,5 @@ test("直播数据单前端模型选择默认房间和优先处理未完成场�
       selectedRoom: "水泵直播间",
     }),
     3
-  );
-});
-
-test("直播数据单前端模型只把同直播间同账号且更早的场次作为接播候选", async () => {
-  const { buildContinuationCandidates } = await import(modelUrl);
-
-  const candidates = buildContinuationCandidates(sampleSheets, {
-    id: 4,
-    roomName: "吹风机直播间",
-    accountName: "小号",
-    startMinute: 960,
-  });
-
-  assert.deepEqual(
-    candidates.map((sheet) => sheet.id),
-    []
-  );
-
-  const accountMatchedCandidates = buildContinuationCandidates(sampleSheets, {
-    id: 2,
-    roomName: "吹风机直播间",
-    accountName: "大号",
-    startMinute: 720,
-  });
-
-  assert.deepEqual(
-    accountMatchedCandidates.map((sheet) => sheet.id),
-    [1]
   );
 });

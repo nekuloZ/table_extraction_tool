@@ -160,14 +160,12 @@ test("数据单确认和实际信息写入携带完整版本条件", async () =>
     calculated_metrics: {},
     expected_revision: 4,
   });
-  await live.updateActualInfo(7, {
+  await live.updateContext(7, {
     room_name: "水泵直播间",
     host_name: "kimi",
     account_name: "小号",
     start_minute: 600,
     end_minute: 720,
-    continuation_mode: "manual_no",
-    predecessor_sheet_id: null,
     expected_revision: 5,
   });
   await qianchuan.confirmWithRawMetrics(7, {
@@ -179,10 +177,13 @@ test("数据单确认和实际信息写入携带完整版本条件", async () =>
     expected_revision: 6,
   });
 
-  assert.match(calls[0].sql, /WHERE id = \$7 AND \(\$8::bigint IS NULL OR revision = \$8\)/);
+  assert.match(
+    calls[0].sql,
+    /WHERE id = \$7\s+AND occurrence_state = 'waiting'\s+AND \(\$8::bigint IS NULL OR revision = \$8\)/
+  );
   assert.equal(calls[0].params.at(-1), 4);
-  assert.match(calls[1].sql, /WHERE id = \$12 AND \(\$13::bigint IS NULL OR revision = \$13\)/);
-  assert.equal(calls[1].params.at(-1), 5);
+  assert.match(calls[1].sql, /WHERE id = \$10 AND \(\$11::bigint IS NULL OR revision = \$11\)/);
+  assert.equal(calls[1].params[10], 5);
   assert.match(calls[2].sql, /WHERE id = \$6 AND \(\$7::bigint IS NULL OR revision = \$7\)/);
   assert.equal(calls[2].params.at(-1), 6);
 });

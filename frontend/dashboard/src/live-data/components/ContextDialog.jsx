@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
-import { timeRange, minuteToInput, inputToMinute } from "@/lib/date";
+import { minuteToInput, inputToMinute } from "@/lib/date";
 import { accountOptionsForRoom, configuredAccountNames } from "@/lib/roomAccounts";
 import { filterStreamersForRoom, isStreamerInRoom } from "@/lib/streamers";
 
@@ -10,7 +10,6 @@ export function ContextDialog({
   sheet,
   rooms,
   streamers,
-  candidates,
   onSave,
 }) {
   const [roomName, setRoomName] = useState("");
@@ -20,8 +19,6 @@ export function ContextDialog({
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [notes, setNotes] = useState("");
-  const [continuationMode, setContinuationMode] = useState("auto");
-  const [predecessorSheetId, setPredecessorSheetId] = useState("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -35,8 +32,6 @@ export function ContextDialog({
     setStart(minuteToInput(sheet.startMinute));
     setEnd(minuteToInput(sheet.endMinute));
     setNotes(sheet.notes || "");
-    setContinuationMode(sheet.continuationMode || "auto");
-    setPredecessorSheetId(sheet.predecessorSheetId || "");
   }, [sheet, rooms, streamers]);
 
   const hostOptions = (() => {
@@ -86,11 +81,6 @@ export function ContextDialog({
           endMinute,
           notes,
         },
-        continuation: {
-          mode: continuationMode,
-          predecessorSheetId:
-            continuationMode === "manual_yes" ? Number(predecessorSheetId) : null,
-        },
       });
       onClose();
     } finally {
@@ -129,7 +119,7 @@ export function ContextDialog({
                 编辑数据单
               </Dialog.Title>
               <Dialog.Description className="text-sm text-ed-muted mt-1">
-                此处维护实际直播信息，保存后影响实际数据导出，不会修改排班或已发送的飞书计划。保存本段实际结束时间后，可新增续播补录下一段。
+                此处维护实际直播信息，保存后影响实际数据导出，不会修改排班或已发送的飞书计划。接播会按同直播间、同账号且前后时段精确相接自动核对；保存本段实际结束时间后，可新增续播补录下一段。
               </Dialog.Description>
 
               <form onSubmit={handleSubmit} className="mt-4 space-y-4">
@@ -224,40 +214,6 @@ export function ContextDialog({
                     className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                   />
                 </label>
-                <label className="block text-sm">
-                  <span className="block text-xs text-ed-muted mb-1">
-                    接播判断
-                  </span>
-                  <select
-                    value={continuationMode}
-                    onChange={(e) => setContinuationMode(e.target.value)}
-                    className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
-                  >
-                    <option value="auto">按排班自动判断</option>
-                    <option value="manual_no">明确不是接播</option>
-                    <option value="manual_yes">明确是接播</option>
-                  </select>
-                </label>
-                {continuationMode === "manual_yes" && (
-                  <label className="block text-sm">
-                    <span className="block text-xs text-ed-muted mb-1">
-                      前序数据单
-                    </span>
-                    <select
-                      value={predecessorSheetId}
-                      onChange={(e) => setPredecessorSheetId(e.target.value)}
-                      required
-                      className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
-                    >
-                      <option value="">请选择前序数据单</option>
-                      {candidates.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {timeRange(item)} · {item.hostName}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
                 <label className="block text-sm">
                   <span className="block text-xs text-ed-muted mb-1">
                     备注

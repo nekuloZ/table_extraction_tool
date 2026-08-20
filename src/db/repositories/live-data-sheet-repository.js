@@ -65,15 +65,17 @@ function createLiveDataSheetRepository(pool) {
         `
           SELECT
             sheet.*,
-            entry.streamer_id,
-            entry.host_name_snapshot AS schedule_host_name_snapshot
+            sheet.actual_streamer_id AS streamer_id,
+            COALESCE(
+              sheet.actual_streamer_name_snapshot,
+              sheet.host_name
+            ) AS actual_host_name_snapshot
           FROM live_data_sheets AS sheet
-          LEFT JOIN schedule_entries AS entry
-            ON entry.id = sheet.schedule_entry_id
           WHERE sheet.business_date >= $1::date
             AND sheet.business_date <= $2::date
             AND sheet.room_id = $3::smallint
             AND ($4::text IS NULL OR sheet.account_name = $4::text)
+            AND sheet.occurrence_state = 'recorded'
           ORDER BY sheet.business_date, sheet.start_minute, sheet.end_minute, sheet.id
         `,
         [startDate, endDate, roomId, accountName]
@@ -292,19 +294,6 @@ function createLiveDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async updateContinuation(id, predecessorSheetId) {
-      const result = await pool.query(
-        `
-          UPDATE live_data_sheets
-          SET predecessor_sheet_id = $1, updated_at = NOW(), revision = revision + 1
-          WHERE id = $2 AND continuation_mode = 'auto'
-          RETURNING *
-        `,
-        [predecessorSheetId, id]
-      );
-      return result.rows[0] || null;
-    },
-
     async markProcessing(id) {
       const result = await pool.query(
         `
@@ -453,6 +442,7 @@ function createLiveDataSheetRepository(pool) {
             calculation_warnings = '[]'::jsonb,
             upstream_changed = FALSE,
             status = 'pending',
+            occurrence_state = 'waiting',
             error_message = NULL,
             not_started_reason = NULL,
             confirmed_at = NULL,
@@ -482,10 +472,13 @@ function createLiveDataSheetRepository(pool) {
             notes = $5,
             upstream_changed = $6,
             status = 'completed',
+            occurrence_state = 'recorded',
             confirmed_at = NOW(),
             locked_at = COALESCE(locked_at, NOW()),
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $7 AND ($8::bigint IS NULL OR revision = $8)
+          WHERE id = $7
+            AND occurrence_state = 'waiting'
+            AND ($8::bigint IS NULL OR revision = $8)
           RETURNING *
         `,
         [
@@ -507,6 +500,7 @@ function createLiveDataSheetRepository(pool) {
           UPDATE live_data_sheets
           SET
             status = 'not_started',
+            occurrence_state = 'not_started',
             not_started_reason = $1,
             notes = $2,
             final_metrics = '{}'::jsonb,
@@ -519,19 +513,6 @@ function createLiveDataSheetRepository(pool) {
         [input.not_started_reason, input.notes || null, id]
       );
       return result.rows[0] || null;
-    },
-
-    async listDependents(id) {
-      const result = await pool.query(
-        `
-          SELECT *
-          FROM live_data_sheets
-          WHERE predecessor_sheet_id = $1
-          ORDER BY business_date, start_minute, id
-        `,
-        [id]
-      );
-      return result.rows;
     },
 
     async saveRecalculation(id, input) {
@@ -565,7 +546,11 @@ function createLiveDataSheetRepository(pool) {
       const result = await pool.query(
         `
           UPDATE live_data_sheets
-          SET updated_at = NOW(), revision = revision + 1
+          SET
+            has_actual_input = TRUE,
+            actual_input_at = COALESCE(actual_input_at, NOW()),
+            updated_at = NOW(),
+            revision = revision + 1
           WHERE id = $1
           RETURNING *
         `,
@@ -590,51 +575,6 @@ function createLiveDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async updateActualInfo(id, input) {
-      const actualContext = await resolveActualRoomContext(pool, input);
-      const result = await pool.query(
-        `
-          UPDATE live_data_sheets
-          SET
-            room_id = COALESCE(
-              NULLIF($11::jsonb ->> 'room_id', '')::smallint,
-              room_id
-            ),
-            room_name = $1,
-            host_name = $2,
-            account_name = $3,
-            operator_name = $4,
-            product_name = $5,
-            start_minute = $6,
-            end_minute = $7,
-            notes = $8,
-            continuation_mode = $9,
-            predecessor_sheet_id = $10,
-            actual_context = $11::jsonb,
-            context_overridden = ($11::jsonb <> '{}'::jsonb),
-            locked_at = COALESCE(locked_at, NOW()),
-            updated_at = NOW(), revision = revision + 1
-          WHERE id = $12 AND ($13::bigint IS NULL OR revision = $13)
-          RETURNING *
-        `,
-        [
-          input.room_name,
-          input.host_name,
-          input.account_name,
-          input.operator_name || null,
-          input.product_name || null,
-          input.start_minute,
-          input.end_minute,
-          input.notes || null,
-          input.continuation_mode,
-          input.predecessor_sheet_id,
-          JSON.stringify(actualContext),
-          id,
-          input.expected_revision ?? null,
-        ]
-      );
-      return result.rows[0] || null;
-    },
     async updateContext(id, input) {
       const actualContext = await resolveActualRoomContext(pool, input);
       const result = await pool.query(
@@ -655,6 +595,16 @@ function createLiveDataSheetRepository(pool) {
             notes = $8,
             actual_context = $9::jsonb,
             context_overridden = ($9::jsonb <> '{}'::jsonb),
+            actual_streamer_id = CASE
+              WHEN $12::boolean THEN $13::bigint
+              ELSE actual_streamer_id
+            END,
+            actual_streamer_name_snapshot = CASE
+              WHEN $12::boolean THEN $14::text
+              ELSE actual_streamer_name_snapshot
+            END,
+            has_actual_input = TRUE,
+            actual_input_at = COALESCE(actual_input_at, NOW()),
             locked_at = COALESCE(locked_at, NOW()),
             updated_at = NOW(), revision = revision + 1
           WHERE id = $10 AND ($11::bigint IS NULL OR revision = $11)
@@ -672,26 +622,45 @@ function createLiveDataSheetRepository(pool) {
           JSON.stringify(actualContext),
           id,
           input.expected_revision ?? null,
+          Object.prototype.hasOwnProperty.call(input, "actual_streamer_id"),
+          input.actual_streamer_id ?? null,
+          input.actual_streamer_name_snapshot ?? input.host_name ?? null,
         ]
       );
       return result.rows[0] || null;
     },
 
-    async setContinuation(id, mode, predecessorSheetId, expectedRevision = null) {
+    async listContextVersions(id) {
       const result = await pool.query(
         `
-          UPDATE live_data_sheets
-          SET
-            continuation_mode = $1,
-            predecessor_sheet_id = $2,
-            updated_at = NOW(), revision = revision + 1
-          WHERE id = $3 AND ($4::bigint IS NULL OR revision = $4)
-          RETURNING *
+          SELECT *
+          FROM live_data_sheet_context_versions
+          WHERE live_data_sheet_id = $1
+          ORDER BY version_no DESC
         `,
-        [mode, predecessorSheetId, id, expectedRevision]
+        [id]
       );
-      return result.rows[0] || null;
+      return result.rows;
     },
+
+    async listActualTopologyCandidates(businessDate) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE business_date >= ($1::date - INTERVAL '1 day')::date
+            AND business_date <= ($1::date + INTERVAL '1 day')::date
+            AND (
+              occurrence_state = 'recorded'
+              OR (occurrence_state = 'waiting' AND has_actual_input = TRUE)
+            )
+          ORDER BY business_date, start_minute, end_minute, id
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
   };
 }
 

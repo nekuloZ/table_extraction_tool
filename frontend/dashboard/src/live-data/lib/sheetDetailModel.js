@@ -4,14 +4,6 @@ export const SHEET_DETAIL_LOCKED_STATUSES = new Set([
   "not_started",
 ]);
 
-export function findPredecessorSheet(sheets = [], sheet = {}) {
-  const predecessorId = Number(sheet?.predecessorSheetId);
-  if (!Number.isFinite(predecessorId)) return null;
-  return (
-    (sheets || []).find((item) => Number(item.id) === predecessorId) || null
-  );
-}
-
 export function listCalculationWarnings(sheet = {}) {
   if (!Array.isArray(sheet.calculationWarnings)) return [];
   return sheet.calculationWarnings.filter(
@@ -107,7 +99,6 @@ export function feedbackFromError(error, fallbackMessage) {
 
 export function buildSheetDetailState({
   sheet,
-  sheets = [],
   statusMeta = {},
   uploading = false,
   workflow = null,
@@ -129,7 +120,6 @@ export function buildSheetDetailState({
     isScheduleOrphaned: Boolean(sheet.isScheduleOrphaned),
     isReadOnly: Boolean(sheet.isScheduleOrphaned || sheet.readOnlyReason),
     readOnlyReason: sheet.readOnlyReason || null,
-    predecessor: findPredecessorSheet(sheets, sheet),
     hasSnapshot: Boolean(sheet.currentSnapshotId),
     editable: isSheetEditable(sheet, workflow),
     canRecordInput: workflowCapability(workflow, "canRecordInput", isSheetEditable(sheet)),

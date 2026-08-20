@@ -10,6 +10,7 @@
     "test:terminal-session-ownership": "node --test test/terminal-session-registry.test.js test/collection-execution-coordinator.test.js",
     "pretest": "npm run build:dashboard",
     "reprocess": "node scripts/reprocess-snapshots.js",
+    "rebuild:actual-chain": "node scripts/rebuild-actual-chain-metrics.js",
     "install:dashboard": "node scripts/dashboard-npm.js install",
     "build:dashboard": "node scripts/dashboard-npm.js run build",
     "dev:dashboard": "node scripts/dashboard-npm.js run dev",

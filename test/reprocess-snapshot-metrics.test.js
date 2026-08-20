@@ -48,7 +48,6 @@ test("历史 OCR 原文重放后同步千川消耗并重算数据单", () => {
       status: "needs_review",
       start_minute: 480,
       end_minute: 720,
-      predecessor_sheet_id: null,
       manual_overrides: {},
     },
     rawMetrics: extracted.metrics,
@@ -71,7 +70,6 @@ test("历史快照重放同时更新快照和关联数据单", async () => {
     status: "needs_review",
     start_minute: 480,
     end_minute: 720,
-    predecessor_sheet_id: null,
     manual_overrides: {},
   };
   const result = await reprocessStoredSnapshots({

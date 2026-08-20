@@ -34,7 +34,6 @@ function hasPlannedTimeRange(sheet) {
 
 export function SheetDetail({
   sheet,
-  sheets,
   navigation,
   review,
   targetCandidateId,
@@ -77,12 +76,11 @@ export function SheetDetail({
     () =>
       buildSheetDetailState({
         sheet,
-        sheets,
         statusMeta: STATUS_META,
         uploading: saving,
         workflow: review?.workflow || null,
       }),
-    [review?.workflow, sheet, sheets, saving]
+    [review?.workflow, sheet, saving]
   );
 
   useEffect(() => {
@@ -109,7 +107,6 @@ export function SheetDetail({
     isScheduleOrphaned,
     isReadOnly,
     readOnlyReason,
-    predecessor,
     hasSnapshot,
     editable,
     canRecordInput,
@@ -234,16 +231,6 @@ export function SheetDetail({
         {isReadOnly && (
           <div role="status" className="mt-4 rounded-lg border border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
             {readOnlyReason || "对应排班已删除"}，数据单与截图仅保留作历史核对，不能再上传或修改指标。
-          </div>
-        )}
-
-        {sheet.predecessorSheetId && (
-          <div className="mt-4 p-3 rounded-lg border border-ed-primary/15 bg-ed-primary/10 text-sm text-ed-primary">
-            <strong>接播数据单</strong> · 累计指标将扣减
-            {predecessor
-              ? `前一场 ${predecessor.hostName}（${timeRange(predecessor)}）`
-              : "前序数据单"}
-            的最终值。
           </div>
         )}
 

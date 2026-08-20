@@ -3804,6 +3804,186 @@ const SHEET_INPUT_VERSIONING_MIGRATIONS = [
   `,
 ];
 
+const ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS = [
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS occurrence_state TEXT NOT NULL DEFAULT 'waiting'
+        CHECK (occurrence_state IN ('waiting', 'recorded', 'not_started')),
+      ADD COLUMN IF NOT EXISTS has_actual_input BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS actual_input_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS actual_streamer_id BIGINT
+        REFERENCES schedule_streamers(id) ON DELETE RESTRICT,
+      ADD COLUMN IF NOT EXISTS actual_streamer_name_snapshot TEXT
+  `,
+  `
+    UPDATE live_data_sheets
+    SET occurrence_state = CASE
+      WHEN status = 'not_started' THEN 'not_started'
+      WHEN status = 'completed' OR confirmed_at IS NOT NULL THEN 'recorded'
+      ELSE 'waiting'
+    END
+    WHERE occurrence_state IS DISTINCT FROM CASE
+      WHEN status = 'not_started' THEN 'not_started'
+      WHEN status = 'completed' OR confirmed_at IS NOT NULL THEN 'recorded'
+      ELSE 'waiting'
+    END
+  `,
+  `
+    UPDATE live_data_sheets AS sheet
+    SET
+      has_actual_input = TRUE,
+      actual_input_at = COALESCE(sheet.actual_input_at, sheet.updated_at, sheet.created_at, NOW())
+    WHERE NOT sheet.has_actual_input
+      AND (
+        sheet.current_snapshot_id IS NOT NULL
+        OR sheet.current_version_id IS NOT NULL
+        OR sheet.confirmed_version_id IS NOT NULL
+        OR sheet.raw_metrics <> '{}'::jsonb
+        OR sheet.normalized_metrics <> '{}'::jsonb
+        OR sheet.calculated_metrics <> '{}'::jsonb
+        OR sheet.final_metrics <> '{}'::jsonb
+        OR sheet.manual_overrides <> '{}'::jsonb
+        OR sheet.actual_context <> '{}'::jsonb
+        OR EXISTS (
+          SELECT 1
+          FROM sheet_input_versions AS input
+          WHERE input.live_data_sheet_id = sheet.id
+        )
+      )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS live_data_sheets_recorded_scope_idx
+    ON live_data_sheets (
+      room_id, business_date, account_name, start_minute, end_minute, id
+    )
+    WHERE occurrence_state = 'recorded'
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS live_data_sheet_context_versions (
+      id BIGSERIAL PRIMARY KEY,
+      live_data_sheet_id BIGINT NOT NULL
+        REFERENCES live_data_sheets(id) ON DELETE CASCADE,
+      version_no INTEGER NOT NULL CHECK (version_no > 0),
+      operation TEXT NOT NULL
+        CHECK (operation IN ('migration_backfill', 'actual_info_update', 'restore')),
+      reason TEXT NOT NULL DEFAULT '',
+      actor_id TEXT,
+      actor_name TEXT,
+      before_snapshot JSONB NOT NULL,
+      after_snapshot JSONB NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (live_data_sheet_id, version_no)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS live_data_sheet_context_versions_sheet_idx
+    ON live_data_sheet_context_versions (live_data_sheet_id, version_no DESC)
+  `,
+  `
+    INSERT INTO live_data_sheet_context_versions (
+      live_data_sheet_id, version_no, operation, reason,
+      before_snapshot, after_snapshot, created_at
+    )
+    SELECT
+      sheet.id,
+      1,
+      'migration_backfill',
+      '现有实际信息基线',
+      jsonb_strip_nulls(jsonb_build_object(
+        'room_id', sheet.room_id,
+        'room_name', sheet.room_name,
+        'host_name', sheet.host_name,
+        'account_name', sheet.account_name,
+        'operator_name', sheet.operator_name,
+        'product_name', sheet.product_name,
+        'start_minute', sheet.start_minute,
+        'end_minute', sheet.end_minute,
+        'actual_streamer_id', sheet.actual_streamer_id,
+        'actual_streamer_name_snapshot', sheet.actual_streamer_name_snapshot,
+        'actual_context', sheet.actual_context
+      )),
+      jsonb_strip_nulls(jsonb_build_object(
+        'room_id', sheet.room_id,
+        'room_name', sheet.room_name,
+        'host_name', sheet.host_name,
+        'account_name', sheet.account_name,
+        'operator_name', sheet.operator_name,
+        'product_name', sheet.product_name,
+        'start_minute', sheet.start_minute,
+        'end_minute', sheet.end_minute,
+        'actual_streamer_id', sheet.actual_streamer_id,
+        'actual_streamer_name_snapshot', sheet.actual_streamer_name_snapshot,
+        'actual_context', sheet.actual_context
+      )),
+      sheet.updated_at
+    FROM live_data_sheets AS sheet
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM live_data_sheet_context_versions AS version
+      WHERE version.live_data_sheet_id = sheet.id
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS qianchuan_live_sheet_link_versions (
+      id BIGSERIAL PRIMARY KEY,
+      qianchuan_data_sheet_id BIGINT NOT NULL
+        REFERENCES qianchuan_data_sheets(id) ON DELETE CASCADE,
+      previous_live_data_sheet_id BIGINT
+        REFERENCES live_data_sheets(id) ON DELETE SET NULL,
+      next_live_data_sheet_id BIGINT
+        REFERENCES live_data_sheets(id) ON DELETE SET NULL,
+      reason TEXT NOT NULL,
+      actor_id TEXT,
+      actor_name TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS qianchuan_live_sheet_link_versions_sheet_idx
+    ON qianchuan_live_sheet_link_versions (qianchuan_data_sheet_id, id DESC)
+  `,
+  `
+    INSERT INTO qianchuan_live_sheet_link_versions (
+      qianchuan_data_sheet_id, previous_live_data_sheet_id,
+      next_live_data_sheet_id, reason, created_at
+    )
+    SELECT
+      sheet.id,
+      NULL,
+      sheet.live_data_sheet_id,
+      '现有关联基线',
+      sheet.updated_at
+    FROM qianchuan_data_sheets AS sheet
+    WHERE sheet.live_data_sheet_id IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM qianchuan_live_sheet_link_versions AS version
+        WHERE version.qianchuan_data_sheet_id = sheet.id
+      )
+  `,
+  `
+    INSERT INTO qianchuan_live_sheet_link_versions (
+      qianchuan_data_sheet_id, previous_live_data_sheet_id,
+      next_live_data_sheet_id, reason, created_at
+    )
+    SELECT
+      sheet.id,
+      sheet.live_data_sheet_id,
+      NULL,
+      '取消旧自动关联，待人工核对实际直播数据单',
+      NOW()
+    FROM qianchuan_data_sheets AS sheet
+    WHERE sheet.live_data_sheet_id IS NOT NULL
+  `,
+  `
+    UPDATE qianchuan_data_sheets
+    SET live_data_sheet_id = NULL,
+        updated_at = NOW(),
+        revision = revision + 1
+    WHERE live_data_sheet_id IS NOT NULL
+  `,
+];
+
 const SHEET_DAY_PROJECTION_MIGRATIONS = [
   `
     ALTER TABLE schedule_projection_tasks
@@ -3873,6 +4053,7 @@ const MIGRATION_GROUPS = [
   { name: "quick_replies", migrations: QUICK_REPLY_MIGRATIONS },
   { name: "sheet_lifecycle", migrations: SHEET_LIFECYCLE_MIGRATIONS },
   { name: "sheet_input_versioning", migrations: SHEET_INPUT_VERSIONING_MIGRATIONS },
+  { name: "actual_data_sheet_foundation", migrations: ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS },
   { name: "sheet_day_projection", migrations: SHEET_DAY_PROJECTION_MIGRATIONS },
 ];
 
