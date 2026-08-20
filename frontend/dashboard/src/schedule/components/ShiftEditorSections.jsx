@@ -181,7 +181,7 @@ export function ShiftStreamerSection({
           <button
             key={streamer.id}
             type="button"
-            onClick={() => onSelectHost(streamer.name)}
+            onClick={() => onSelectHost(streamer)}
             className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
               selectedHostNames.includes(streamer.name)
                 ? "border-ed-primary bg-ed-primary text-ed-surface"

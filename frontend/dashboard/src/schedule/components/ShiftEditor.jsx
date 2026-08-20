@@ -21,6 +21,8 @@ const emptyShift = {
   startMinute: "",
   endMinute: "",
   hostNames: [],
+  streamerId: null,
+  hostNameSnapshot: "",
   accountName: "",
   notes: "",
 };
@@ -303,18 +305,17 @@ export function ShiftEditor({
   };
 
   const handleRoomChange = (value) => {
-    const eligibleHostNames = new Set(
-      filterStreamersForRoom(streamers, value).map((streamer) => streamer.name)
-    );
+    const eligibleStreamers = filterStreamersForRoom(streamers, value);
     setForm((prev) => {
-      const hostNames = prev.hostNames.filter((name) => eligibleHostNames.has(name));
-      const keepsSelectedHost = hostNames.length === 1;
+      const selectedStreamer = eligibleStreamers.find(
+        (streamer) => Number(streamer.id) === Number(prev.streamerId)
+      );
       return {
         ...prev,
         roomName: value,
-        hostNames,
-        streamerId: keepsSelectedHost ? prev.streamerId : null,
-        hostNameSnapshot: keepsSelectedHost ? prev.hostNameSnapshot : "",
+        hostNames: selectedStreamer ? [selectedStreamer.name] : [],
+        streamerId: selectedStreamer ? selectedStreamer.id : null,
+        hostNameSnapshot: selectedStreamer ? selectedStreamer.name : "",
         accountName: accountOptionsForRoom(rooms, value).includes(prev.accountName)
           ? prev.accountName
           : "",
@@ -322,8 +323,13 @@ export function ShiftEditor({
     });
   };
 
-  const selectHost = (name) => {
-    setForm((prev) => ({ ...prev, hostNames: [name] }));
+  const selectHost = (streamer) => {
+    setForm((prev) => ({
+      ...prev,
+      hostNames: [streamer.name],
+      streamerId: streamer.id,
+      hostNameSnapshot: streamer.name,
+    }));
   };
 
   const handleSave = async () => {
