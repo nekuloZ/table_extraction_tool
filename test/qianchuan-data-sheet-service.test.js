@@ -525,6 +525,58 @@ test("千川不能关联尚无实际录入的直播数据单", async () => {
   );
 });
 
+test("千川直播关联候选返回实际发生场次及其 occurrenceState", async () => {
+  const repository = createMemoryRepository([
+    { id: 1, business_date: "2026-06-22", revision: 1 },
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {},
+    liveDataSheetRepository: {
+      async listActualTopologyCandidates(date) {
+        assert.equal(date, "2026-06-22");
+        return [
+          {
+            id: 11,
+            revision: 7,
+            occurrence_state: "recorded",
+            has_actual_input: true,
+            business_date: date,
+            room_name: "实际直播间",
+            account_name: "小小号",
+            host_name: "实际主播",
+            start_minute: 600,
+            end_minute: 720,
+          },
+          {
+            id: 12,
+            revision: 3,
+            occurrence_state: "not_started",
+            has_actual_input: false,
+            business_date: date,
+          },
+        ];
+      },
+    },
+  });
+
+  const candidates = await service.listLiveDataSheetLinkCandidates(1);
+
+  assert.deepEqual(candidates, [
+    {
+      id: 11,
+      revision: 7,
+      businessDate: "2026-06-22",
+      roomName: "实际直播间",
+      accountName: "小小号",
+      hostName: "实际主播",
+      startMinute: 600,
+      endMinute: 720,
+      occurrenceState: "recorded",
+    },
+  ]);
+});
+
 test("直播源已转为历史时，千川的 OCR、插件与人工写入统一拒绝", async () => {
   const repository = createMemoryRepository([
     {

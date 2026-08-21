@@ -1181,7 +1181,7 @@ function createQianchuanDataSheetService({
           hostName: String(readField(row, "host_name") || ""),
           startMinute: Number(readField(row, "start_minute") || 0),
           endMinute: Number(readField(row, "end_minute") || 0),
-          occurrenceState,
+          occurrenceState: String(readField(row, "occurrence_state") || "waiting"),
         }));
     },
 
