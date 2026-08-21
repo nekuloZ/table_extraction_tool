@@ -46,6 +46,43 @@ test("千川审核候选可单独递增数据单 revision", async () => {
   assert.deepEqual(call.params, [8]);
 });
 
+test("直播实际信息同步只更新千川场次上下文，不写入来源指标", async () => {
+  let call;
+  const repository = createQianchuanDataSheetRepository({
+    async query(text, params) {
+      call = { text, params };
+      return { rows: [{ id: 8 }] };
+    },
+  });
+
+  await repository.syncLiveDataSheetContext(8, {
+    business_date: "2026-08-21",
+    room_id: 2,
+    room_name: "实际直播间",
+    host_name: "实际主播",
+    account_name: "实际账号",
+    operator_name: "实际运营",
+    start_minute: 600,
+    end_minute: 720,
+    actual_context: { room_id: 2, start_minute: 600, end_minute: 720 },
+  });
+
+  assert.match(call.text, /actual_context = \$9::jsonb/);
+  assert.doesNotMatch(call.text, /raw_metrics\s*=/);
+  assert.deepEqual(call.params, [
+    "2026-08-21",
+    2,
+    "实际直播间",
+    "实际主播",
+    "实际账号",
+    "实际运营",
+    600,
+    720,
+    JSON.stringify({ room_id: 2, start_minute: 600, end_minute: 720 }),
+    8,
+  ]);
+});
+
 test("千川显式关联实际直播数据单时锁定双方冲突并追加关联审计", async () => {
   const calls = [];
   const responses = [

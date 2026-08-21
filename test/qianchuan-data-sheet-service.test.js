@@ -36,6 +36,14 @@ function createMemoryRepository(initial = []) {
         ) || null
       );
     },
+    async getByLiveDataSheetId(liveDataSheetId) {
+      return rows.find(
+        (row) => Number(row.live_data_sheet_id) === Number(liveDataSheetId)
+      ) || null;
+    },
+    async getByLiveDataSheetIdForUpdate(liveDataSheetId) {
+      return this.getByLiveDataSheetId(liveDataSheetId);
+    },
     async listByBusinessDate(date) {
       return rows.filter((row) => row.business_date === date);
     },
@@ -175,6 +183,22 @@ function createMemoryRepository(initial = []) {
       Object.assign(row, input, { context_overridden: true });
       return row;
     },
+    async syncLiveDataSheetContext(id, context) {
+      const row = rows.find((item) => Number(item.id) === Number(id));
+      Object.assign(row, {
+        business_date: context.business_date,
+        room_id: context.room_id,
+        room_name: context.room_name,
+        host_name: context.host_name,
+        account_name: context.account_name,
+        operator_name: context.operator_name,
+        start_minute: context.start_minute,
+        end_minute: context.end_minute,
+        actual_context: context.actual_context,
+        context_overridden: true,
+      });
+      return row;
+    },
   };
 }
 
@@ -220,6 +244,133 @@ test("关联直播数据单的千川数据单仍可独立修正自身上下文",
   assert.equal(updated.endMinute, 700);
 });
 
+test("新增直播续播会创建独立千川数据单并只绑定新直播段", async () => {
+  const repository = createMemoryRepository();
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+  const liveSheet = {
+    id: 11,
+    schedule_entry_id: 1,
+    room_id: 2,
+    room_name_snapshot: "原直播间",
+    business_date: "2026-06-22",
+    room_name: "实际直播间",
+    host_name: "实际主播",
+    account_name: "实际账号",
+    operator_name: "实际运营",
+    start_minute: 720,
+    end_minute: 840,
+    schedule_context: { scheduleEntryId: 1 },
+    source_schedule_revision: 7,
+    source_schedule_fingerprint: "schedule:1:7",
+  };
+
+  const created = await service.createForLiveActualSegment({ liveSheet });
+  const repeated = await service.createForLiveActualSegment({ liveSheet });
+
+  assert.equal(created.id, 1);
+  assert.equal(repeated.id, created.id);
+  assert.equal(repository.rows.length, 1);
+  assert.equal(created.schedule_entry_id, null);
+  assert.equal(created.live_data_sheet_id, 11);
+  assert.equal(created.room_name_snapshot, "原直播间");
+  assert.equal(created.business_date, "2026-06-22");
+  assert.equal(created.start_minute, 720);
+  assert.equal(created.end_minute, 840);
+  assert.deepEqual(created.actual_context, {
+    room_id: 2,
+    room_name: "实际直播间",
+    host_name: "实际主播",
+    account_name: "实际账号",
+    operator_name: "实际运营",
+    start_minute: 720,
+    end_minute: 840,
+  });
+  assert.deepEqual(created.raw_metrics, {});
+  assert.equal(created.current_snapshot_id, null);
+});
+
+test("直播实际信息同步已关联千川上下文，只重算派生指标并追加版本", async () => {
+  const rawMetrics = {
+    qianchuanGmv: { value: 10000, kind: "currency" },
+    qianchuanSpend: { value: 2000, kind: "currency" },
+  };
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      revision: 4,
+      live_data_sheet_id: 11,
+      business_date: "2026-06-22",
+      room_id: 1,
+      room_name: "原直播间",
+      host_name: "原主播",
+      account_name: "原账号",
+      operator_name: "原运营",
+      start_minute: 600,
+      end_minute: 720,
+      status: "needs_review",
+      raw_metrics: rawMetrics,
+      normalized_metrics: {
+        qianchuanHourlyGmv: { value: 5000, kind: "currency" },
+      },
+      final_metrics: {},
+    },
+  ]);
+  const appended = [];
+  const currentVersion = {
+    id: 71,
+    input_version_id: 33,
+    calculation_version: "qianchuan-input-v1",
+    version_data: {
+      baseMetrics: rawMetrics,
+      calculatedMetrics: {
+        qianchuanHourlyGmv: { value: 5000, kind: "currency" },
+      },
+      sourceInputVersionId: 33,
+      sourceType: "plugin_auto",
+    },
+  };
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {},
+    versionRepository: {
+      async findCurrentVersion() { return currentVersion; },
+      async appendCurrentVersion(input) {
+        appended.push(input);
+        return { sheet: repository.rows[0] };
+      },
+    },
+  });
+
+  await service.syncFromLiveDataSheet({
+    liveSheet: {
+      id: 11,
+      business_date: "2026-06-22",
+      room_id: 2,
+      room_name: "实际直播间",
+      host_name: "实际主播",
+      account_name: "实际账号",
+      operator_name: "实际运营",
+      start_minute: 660,
+      end_minute: 720,
+    },
+  });
+
+  assert.deepEqual(repository.rows[0].raw_metrics, rawMetrics);
+  assert.equal(repository.rows[0].room_name, "实际直播间");
+  assert.equal(repository.rows[0].host_name, "实际主播");
+  assert.equal(repository.rows[0].start_minute, 660);
+  assert.equal(repository.rows[0].end_minute, 720);
+  assert.equal(repository.rows[0].normalized_metrics.qianchuanHourlyGmv.value, 10000);
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].origin, "system_recalculation");
+  assert.equal(appended[0].versionData.recalculationReason, "sync_live_actual_context");
+  assert.equal(appended[0].versionData.sourceType, "plugin_auto");
+  assert.deepEqual(appended[0].versionData.baseMetrics, rawMetrics);
+});
+
 test("千川只能显式关联已有实际录入的直播数据单并保留关联审计", async () => {
   const repository = createMemoryRepository([
     {
@@ -241,6 +392,14 @@ test("千川只能显式关联已有实际录入的直播数据单并保留关�
       revision: 7,
       occurrence_state: "waiting",
       has_actual_input: true,
+      business_date: "2026-06-22",
+      room_id: 2,
+      room_name: "实际直播间",
+      host_name: "实际主播",
+      account_name: "实际账号",
+      operator_name: "实际运营",
+      start_minute: 620,
+      end_minute: 700,
     }],
   ]);
   const service = createQianchuanDataSheetService({
@@ -262,6 +421,10 @@ test("千川只能显式关联已有实际录入的直播数据单并保留关�
   assert.equal(linked.liveDataSheetId, 11);
   assert.equal(repository.rows[0].linkAudit.reason, "运营核对千川截图与实际直播场次");
   assert.equal(repository.rows[0].linkAudit.actorName, "运营");
+  assert.equal(repository.rows[0].room_name, "实际直播间");
+  assert.equal(repository.rows[0].host_name, "实际主播");
+  assert.equal(repository.rows[0].start_minute, 620);
+  assert.equal(repository.rows[0].end_minute, 700);
 });
 
 test("千川不能关联尚无实际录入的直播数据单", async () => {

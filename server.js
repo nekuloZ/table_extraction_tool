@@ -159,25 +159,6 @@ async function start() {
     },
     tokenSecret: config.sheetInputOperationSecret,
   });
-  const liveDataSheetService = createLiveDataSheetService({
-    pool: database.pool,
-    repository: database.liveDataSheetRepository,
-    scheduleRepository: database.scheduleRepository,
-    snapshotService: service,
-    browserSessionContainerService,
-    actualSegmentRepository: database.liveActualSegmentRepository,
-    versionRepository: database.sheetMetricVersionRepository,
-    inputVersionRepository: database.sheetInputVersionRepository,
-    ocrPreviewRepository: database.sheetOcrPreviewRepository,
-    inputVersioningService: sheetInputVersioningService,
-    storage,
-    collaboration: collaborationNotifier
-  });
-  const liveDataSheetRouter = createLiveDataSheetsRouter({
-    service: liveDataSheetService,
-    config,
-    collaboration: collaborationNotifier,
-  });
   const qianchuanDataSheetService = createQianchuanDataSheetService({
     pool: database.pool,
     repository: database.qianchuanDataSheetRepository,
@@ -192,6 +173,26 @@ async function start() {
     inputVersioningService: sheetInputVersioningService,
     storage,
     collaboration: collaborationNotifier
+  });
+  const liveDataSheetService = createLiveDataSheetService({
+    pool: database.pool,
+    repository: database.liveDataSheetRepository,
+    scheduleRepository: database.scheduleRepository,
+    snapshotService: service,
+    browserSessionContainerService,
+    actualSegmentRepository: database.liveActualSegmentRepository,
+    qianchuanDataSheetService,
+    versionRepository: database.sheetMetricVersionRepository,
+    inputVersionRepository: database.sheetInputVersionRepository,
+    ocrPreviewRepository: database.sheetOcrPreviewRepository,
+    inputVersioningService: sheetInputVersioningService,
+    storage,
+    collaboration: collaborationNotifier
+  });
+  const liveDataSheetRouter = createLiveDataSheetsRouter({
+    service: liveDataSheetService,
+    config,
+    collaboration: collaborationNotifier,
   });
   let scheduleProjectionWorker = null;
   const larkMessenger = createLarkOpenApiService({

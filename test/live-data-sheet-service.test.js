@@ -384,6 +384,7 @@ test("编辑实际信息后将已采用输入同步为新的可确认指标版�
     },
   ]);
   const versionCalls = [];
+  const qianchuanSyncCalls = [];
   let currentVersion = {
     id: 1840,
     input_version_id: 23,
@@ -429,6 +430,11 @@ test("编辑实际信息后将已采用输入同步为新的可确认指标版�
         return { liveSheet: row, qianchuanSheet: { id: 18 } };
       },
     },
+    qianchuanDataSheetService: {
+      async syncFromLiveDataSheet(input) {
+        qianchuanSyncCalls.push(input);
+      },
+    },
   });
 
   const result = await service.saveActualInfo(8, {
@@ -447,6 +453,10 @@ test("编辑实际信息后将已采用输入同步为新的可确认指标版�
     liveRevenue: { value: 913, kind: "currency" },
   });
   assert.equal(versionCalls[0].versionData.calculatedMetrics.liveRevenue.value, 913);
+  assert.equal(qianchuanSyncCalls.length, 1);
+  assert.equal(qianchuanSyncCalls[0].liveSheet.id, 8);
+  assert.equal(qianchuanSyncCalls[0].liveSheet.start_minute, 515);
+  assert.equal(qianchuanSyncCalls[0].liveSheet.end_minute, 600);
 });
 
 test("实际数据单可新增断播后的续播段，并保留同一原排班关联", async () => {
@@ -478,6 +488,7 @@ test("实际数据单可新增断播后的续播段，并保留同一原排班�
     },
   };
   let actualSegmentInput;
+  let qianchuanCreateInput;
   const service = createLiveDataSheetService({
     repository,
     scheduleRepository: {},
@@ -493,7 +504,13 @@ test("实际数据单可新增断播后的续播段，并保留同一原排班�
           revision: 1,
         };
         rows.push(liveSheet);
-        return { liveSheet, qianchuanSheet: { id: 19 } };
+        return { liveSheet };
+      },
+    },
+    qianchuanDataSheetService: {
+      async createForLiveActualSegment(input) {
+        qianchuanCreateInput = input;
+        return { id: 19 };
       },
     },
   });
@@ -508,10 +525,14 @@ test("实际数据单可新增断播后的续播段，并保留同一原排班�
   assert.equal(result.id, 9);
   assert.equal(result.scheduleEntryId, 1);
   assert.equal(result.segmentNo, 2);
+  assert.equal(result.qianchuanDataSheetId, 19);
   assert.deepEqual(actualSegmentInput, {
     sourceSheetId: 8,
     range: { start_minute: 760, end_minute: 900 },
   });
+  assert.equal(qianchuanCreateInput.client, null);
+  assert.equal(qianchuanCreateInput.liveSheet.id, 9);
+  assert.equal(qianchuanCreateInput.liveSheet.segment_no, 2);
 });
 
 test("实际数据单续播段拒绝与已有段次重叠", async () => {
@@ -584,7 +605,7 @@ test("只能删除手动新增的续播数据单，并交给续播事务清理�
   assert.deepEqual(deletedInputs, [{ liveDataSheetId: 9 }]);
 });
 
-test("修改直播数据单实际时间不自动写入千川数据单", async () => {
+test("修改直播数据单实际时间会同步已映射的千川数据单", async () => {
   const rows = [
     {
       id: 8,
@@ -605,6 +626,7 @@ test("修改直播数据单实际时间不自动写入千川数据单", async ()
     async listDependents() { return []; },
   };
   let synchronizedContext;
+  let qianchuanSyncInput;
   const service = createLiveDataSheetService({
     repository,
     scheduleRepository: {},
@@ -613,6 +635,11 @@ test("修改直播数据单实际时间不自动写入千川数据单", async ()
         synchronizedContext = input.context;
         Object.assign(rows[0], input.context, { context_overridden: true });
         return { liveSheet: rows[0] };
+      },
+    },
+    qianchuanDataSheetService: {
+      async syncFromLiveDataSheet(input) {
+        qianchuanSyncInput = input;
       },
     },
   });
@@ -628,6 +655,10 @@ test("修改直播数据单实际时间不自动写入千川数据单", async ()
   assert.equal(synchronizedContext.expected_revision, 4);
   assert.equal(synchronizedContext.start_minute, 620);
   assert.equal(synchronizedContext.end_minute, 700);
+  assert.equal(qianchuanSyncInput.client, null);
+  assert.equal(qianchuanSyncInput.liveSheet.id, 8);
+  assert.equal(qianchuanSyncInput.liveSheet.start_minute, 620);
+  assert.equal(qianchuanSyncInput.liveSheet.end_minute, 700);
 });
 
 test("实际数据单导出只使用实际数据单时段", async () => {

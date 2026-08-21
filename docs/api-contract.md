@@ -71,7 +71,7 @@
 | POST | `/api/live-data-sheets/:id/actual-segments` | 在已记录实际结束时间后新增续播数据单，body：`startMinute`、`endMinute` |
 | PATCH | `/api/live-data-sheets/:id/continuation` | 覆盖接播判断 |
 
-同一 `scheduleEntryId` 可关联多张直播数据单，响应中的 `segmentNo` 从 1 开始递增。续播段不能与同一原排班的已有实际时段重叠；创建时锁定来源数据单和同排班范围，但不使用来源数据单的 `revision` 拒绝创建，避免采集刷新造成误拦截。千川数据单的指标与实际上下文独立；直播单创建或实际时间修改不会复制或同步千川字段。
+同一 `scheduleEntryId` 可关联多张直播数据单，响应中的 `segmentNo` 从 1 开始递增。续播段不能与同一原排班的已有实际时段重叠；创建时锁定来源数据单和同排班范围，但不使用来源数据单的 `revision` 拒绝创建，避免采集刷新造成误拦截。新增续播会在同一事务自动创建并绑定一张独立千川数据单，响应包含 `qianchuanDataSheetId`；该千川单不占用 `scheduleEntryId`，只绑定新建的直播数据单，因此排班投影不会覆盖它。已关联的千川数据单会在首次关联及直播实际信息修改时，于同一事务同步场次上下文（日期、直播间、主播、账号、运营、起止时间），并重算千川派生指标。千川的插件、OCR、人工原始指标和证据版本不会被直播字段覆盖。
 
 `PATCH /api/live-data-sheets/:id/context` 的实际主播只接收 `actualStreamerId`。服务端在同一事务中从 `schedule_streamers` 读取档案并写入不可伪造的名称快照；客户端提交的名称不作为身份依据。要清除已确认身份，必须同时提交 `actualStreamerId: null` 与 `markActualStreamerUnresolved: true`；未知 ID 返回 `409 ACTUAL_STREAMER_NOT_FOUND`。
 
@@ -177,7 +177,7 @@
 | POST | `/api/qianchuan-data-sheets/:id/input-candidates/:inputVersionId/reopen-and-adopt` | 以完整 revision 集合原子重开整条已完成链路后采用 |
 | POST | `/api/qianchuan-data-sheets/:id/confirm` | 以当前待确认版本确认；缺少领域 `completionBlockers` 时返回 `409` |
 | POST | `/api/qianchuan-data-sheets/:id/reset` | 重置清零 |
-| PATCH | `/api/qianchuan-data-sheets/:id/context` | 仅限未关联直播数据单的历史记录；关联记录的实际时间由直播数据单同步 |
+| PATCH | `/api/qianchuan-data-sheets/:id/context` | 可修正千川自身上下文；已关联直播数据单后，下一次直播实际信息保存会以直播场次上下文重新同步共享字段 |
 | PATCH | `/api/qianchuan-data-sheets/:id/continuation` | 覆盖接播判断 |
 
 ## 6. 千川素材

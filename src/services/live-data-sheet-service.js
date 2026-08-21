@@ -97,6 +97,7 @@ function createLiveDataSheetService({
   snapshotService,
   browserSessionContainerService,
   actualSegmentRepository = null,
+  qianchuanDataSheetService = null,
   versionRepository = null,
   inputVersionRepository = null,
   ocrPreviewRepository = null,
@@ -219,6 +220,21 @@ function createLiveDataSheetService({
     const row = await repository.getSheet(id);
     if (!row) throw sheetError("数据单不存在", 404);
     return row;
+  }
+
+  async function syncMappedQianchuanSheet({ client, liveSheet }) {
+    if (!qianchuanDataSheetService?.syncFromLiveDataSheet) return null;
+    return qianchuanDataSheetService.syncFromLiveDataSheet({ client, liveSheet });
+  }
+
+  async function createMappedQianchuanSheet({ client, liveSheet }) {
+    if (!qianchuanDataSheetService?.createForLiveActualSegment) {
+      throw sheetError("千川续播数据单创建能力不可用", {
+        status: 503,
+        code: "QIANCHUAN_LIVE_SEGMENT_CREATE_UNAVAILABLE",
+      });
+    }
+    return qianchuanDataSheetService.createForLiveActualSegment({ client, liveSheet });
   }
 
   function canReceiveInput(sheet) {
@@ -1518,6 +1534,7 @@ function createLiveDataSheetService({
             transactionRepository
           );
           await recalculateDependents(versionSynced, transactionRepository);
+          await syncMappedQianchuanSheet({ client, liveSheet: versionSynced });
           return versionSynced;
         }
         return applySheetContextUpdate({
@@ -1561,9 +1578,16 @@ function createLiveDataSheetService({
           },
         });
         if (!next?.liveSheet) throw sheetRevisionConflict();
-        return next;
+        const qianchuanSheet = await createMappedQianchuanSheet({
+          client,
+          liveSheet: next.liveSheet,
+        });
+        return { ...next, qianchuanSheet };
       });
-      return serializeSheet(await getRequiredSheet(created.liveSheet.id));
+      return {
+        ...serializeSheet(await getRequiredSheet(created.liveSheet.id)),
+        qianchuanDataSheetId: Number(created.qianchuanSheet.id),
+      };
     },
 
     async deleteActualSegment(id, input = {}) {
@@ -1658,6 +1682,7 @@ function createLiveDataSheetService({
             transactionRepository
           );
           await recalculateDependents(versionSynced, transactionRepository);
+          await syncMappedQianchuanSheet({ client, liveSheet: versionSynced });
           return versionSynced;
         }
         throw sheetError("实际数据单上下文服务未启用，请先完成数据库迁移", {

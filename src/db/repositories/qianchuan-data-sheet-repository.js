@@ -125,6 +125,20 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async getByLiveDataSheetIdForUpdate(liveDataSheetId) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_data_sheets
+          WHERE live_data_sheet_id = $1
+          LIMIT 1
+          FOR UPDATE
+        `,
+        [liveDataSheetId]
+      );
+      return result.rows[0] || null;
+    },
+
     async bindLiveDataSheet({
       qianchuanDataSheetId,
       liveDataSheetId,
@@ -546,6 +560,41 @@ function createQianchuanDataSheetRepository(pool) {
           JSON.stringify(actualContext),
           id,
           input.expected_revision ?? null,
+        ]
+      );
+      return result.rows[0] || null;
+    },
+
+    async syncLiveDataSheetContext(id, context) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_data_sheets
+          SET
+            business_date = $1::date,
+            room_id = $2::smallint,
+            room_name = $3,
+            host_name = $4,
+            account_name = $5,
+            operator_name = $6,
+            start_minute = $7::smallint,
+            end_minute = $8::smallint,
+            actual_context = $9::jsonb,
+            context_overridden = TRUE,
+            updated_at = NOW(), revision = revision + 1
+          WHERE id = $10
+          RETURNING *
+        `,
+        [
+          context.business_date,
+          context.room_id,
+          context.room_name,
+          context.host_name,
+          context.account_name,
+          context.operator_name || null,
+          context.start_minute,
+          context.end_minute,
+          JSON.stringify(context.actual_context || {}),
+          id,
         ]
       );
       return result.rows[0] || null;
