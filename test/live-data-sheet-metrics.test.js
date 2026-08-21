@@ -274,7 +274,7 @@ test("人工修正只覆盖可编辑源指标并保留指标元数据", () => {
   assert.equal(sourceMetrics.netRevenue, undefined);
 });
 
-test("公式分母为零时不生成无穷大指标", () => {
+test("非零分子除以零时不生成无穷大指标，明确零值仍保留", () => {
   const result = calculateMetrics(
     normalizeMetrics({
       liveRevenue: { value: 1000 },
@@ -287,9 +287,35 @@ test("公式分母为零时不生成无穷大指标", () => {
     { durationMinutes: 0 }
   );
 
-  assert.equal(result.metrics.viewConversionRate, undefined);
-  assert.equal(result.metrics.exposureEntryRate, undefined);
+  assert.equal(result.metrics.gmvAverageOrderValue, undefined);
+  assert.equal(result.metrics.revenuePerThousandViews, undefined);
+  assert.equal(result.metrics.viewConversionRate.value, 0);
+  assert.equal(result.metrics.exposureEntryRate.value, 0);
   assert.equal(result.metrics.paymentRoi, undefined);
-  assert.equal(result.metrics.costPerThousandExposure, undefined);
+  assert.equal(result.metrics.costPerThousandExposure.value, 0);
   assert.equal(result.metrics.hourlyGmv, undefined);
+});
+
+test("明确零值按零业务结果计算，只有非零除以零才保持不可计算", () => {
+  const result = calculateMetrics(
+    normalizeMetrics({
+      liveRevenue: { value: 0 },
+      refundAmount: { value: 0 },
+      dealPeople: { value: 0 },
+      cumulativeViewers: { value: 164 },
+      exposureCount: { value: 2235 },
+      qianchuanSpend: { value: 45.74 },
+    }),
+    null,
+    { durationMinutes: 120 }
+  );
+
+  assert.equal(result.metrics.netRevenue.value, 0);
+  assert.equal(result.metrics.gmvAverageOrderValue.value, 0);
+  assert.equal(result.metrics.averageOrderValue.value, 0);
+  assert.equal(result.metrics.returnRate.value, 0);
+  assert.equal(result.metrics.revenuePerThousandViews.value, 0);
+  assert.equal(result.metrics.viewConversionRate.value, 0);
+  assert.equal(result.metrics.paymentRoi.value, 0);
+  assert.equal(result.metrics.hourlyGmv.value, 0);
 });

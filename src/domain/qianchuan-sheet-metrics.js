@@ -122,12 +122,13 @@ function rounded(value) {
 }
 
 function ratioMetric(key, numerator, denominator, multiplier = 1) {
-  if (
-    !Number.isFinite(numerator) ||
-    !Number.isFinite(denominator) ||
-    denominator === 0
-  ) {
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator)) {
     return null;
+  }
+  // 0 是插件已确认的事实值。没有成交时 0/0 按零业务结果展示；
+  // 只有分子非零、分母为零才是不成立的公式，不能伪造数值。
+  if (denominator === 0) {
+    return numerator === 0 ? metric(key, 0) : null;
   }
   return metric(key, rounded((numerator / denominator) * multiplier));
 }
@@ -140,7 +141,7 @@ function valueOf(metrics, key) {
 function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
   const derived = {};
   const set = (key, result) => {
-    if (result) derived[key] = result;
+    if (result !== null) derived[key] = result;
   };
 
   // 接播场次先扣减累计基础指标，再统一重算这些派生值；不要沿用 OCR 的累计口径。
@@ -159,15 +160,11 @@ function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
   const shares = valueOf(metrics, "qianchuanShares");
 
   set("qianchuanGpm", ratioMetric("qianchuanGpm", gmv, viewers, 1000));
-  if (gmv && orders) {
-    set("qianchuanAverageOrderValue", ratioMetric("qianchuanAverageOrderValue", gmv, orders));
-  }
-  if (netRevenue && netOrders) {
-    set(
-      "qianchuanNetAverageOrderValue",
-      ratioMetric("qianchuanNetAverageOrderValue", netRevenue, netOrders)
-    );
-  }
+  set("qianchuanAverageOrderValue", ratioMetric("qianchuanAverageOrderValue", gmv, orders));
+  set(
+    "qianchuanNetAverageOrderValue",
+    ratioMetric("qianchuanNetAverageOrderValue", netRevenue, netOrders)
+  );
 
   set("qianchuanPaymentRoi", ratioMetric("qianchuanPaymentRoi", gmv, spend));
   set(

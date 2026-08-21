@@ -89,13 +89,10 @@ function rounded(value) {
 }
 
 function ratio(numerator, denominator, multiplier = 1) {
-  if (
-    !Number.isFinite(numerator) ||
-    !Number.isFinite(denominator) ||
-    denominator === 0
-  ) {
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator)) {
     return null;
   }
+  if (denominator === 0) return numerator === 0 ? 0 : null;
   return rounded((numerator / denominator) * multiplier);
 }
 

@@ -68,12 +68,13 @@ function rounded(value) {
 }
 
 function ratioMetric(key, numerator, denominator, multiplier = 1) {
-  if (
-    !Number.isFinite(numerator) ||
-    !Number.isFinite(denominator) ||
-    denominator === 0
-  ) {
+  if (!Number.isFinite(numerator) || !Number.isFinite(denominator)) {
     return null;
+  }
+  // 插件已明确回传 0 时，它是有效业务事实而不是缺失值。没有任何成交时，
+  // 以 0 展示该场的客单价/退款率；若分子非零而分母为 0，才保留为不可计算。
+  if (denominator === 0) {
+    return numerator === 0 ? metric(key, 0) : null;
   }
   return metric(key, rounded((numerator / denominator) * multiplier));
 }

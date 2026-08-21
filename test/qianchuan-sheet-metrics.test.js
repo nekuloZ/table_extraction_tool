@@ -136,3 +136,19 @@ test("千川结算率和转化率统一使用百分数口径", () => {
   assert.equal(finalMetrics.qianchuanNetOrderSettlementRate.value, 90);
   assert.equal(finalMetrics.qianchuanViewConversionRate.value, 1);
 });
+
+test("千川明确零值不会被 truthy 判断漏算", () => {
+  const result = calculateMetrics({
+    qianchuanGmv: { value: 0, kind: "currency" },
+    qianchuanNetRevenue: { value: 0, kind: "currency" },
+    qianchuanTotalDealOrders: { value: 0, kind: "counter" },
+    qianchuanNetDealOrders: { value: 0, kind: "counter" },
+    qianchuanRefundAmount1h: { value: 0, kind: "currency" },
+    qianchuanLiveRefundAmount: { value: 0, kind: "currency" },
+  });
+
+  assert.equal(result.metrics.qianchuanAverageOrderValue.value, 0);
+  assert.equal(result.metrics.qianchuanNetAverageOrderValue.value, 0);
+  assert.equal(result.metrics.qianchuanRefundRate1h.value, 0);
+  assert.equal(result.metrics.qianchuanLiveRefundRate.value, 0);
+});

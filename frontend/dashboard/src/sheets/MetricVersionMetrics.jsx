@@ -189,7 +189,7 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
           ? field.calculated
             ? missingDependencies.length
               ? `缺少：${missingDependencies.map((key) => fieldsByKey[key]?.label || key).join("、")}`
-              : "等待计算"
+              : "不可计算"
             : "待补录"
           : formatMetric(displayValue(value), field.kind)}
       </strong>

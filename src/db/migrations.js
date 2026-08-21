@@ -4094,6 +4094,241 @@ const ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS = [
     FROM updated AS sheet
   `,
   `
+    WITH current_versions AS (
+      SELECT
+        sheet.id AS sheet_id,
+        version.id AS caused_by_metric_version_id,
+        version.snapshot_id,
+        version.ocr_request_id,
+        version.input_version_id,
+        COALESCE(NULLIF(version.base_metrics, '{}'::jsonb), version.version_data -> 'baseMetrics', version.version_data -> 'rawMetrics', '{}'::jsonb) AS base_metrics,
+        COALESCE(NULLIF(version.calculated_metrics, '{}'::jsonb), version.version_data -> 'calculatedMetrics', '{}'::jsonb) AS calculated_metrics,
+        COALESCE(NULLIF(version.final_metrics, '{}'::jsonb), version.version_data -> 'finalMetrics', '{}'::jsonb) AS final_metrics,
+        COALESCE(version.calculation_warnings, version.version_data -> 'calculationWarnings', '[]'::jsonb) AS calculation_warnings,
+        COALESCE(version.version_data, '{}'::jsonb) AS version_data
+      FROM live_data_sheets AS sheet
+      INNER JOIN sheet_metric_versions AS version
+        ON version.id = sheet.current_version_id
+      WHERE version.live_data_sheet_id = sheet.id
+    ),
+    value_text AS (
+      SELECT
+        current_versions.*,
+        NULLIF(COALESCE(base_metrics -> 'liveRevenue' ->> 'value', base_metrics ->> 'liveRevenue'), '') AS live_revenue_text,
+        NULLIF(COALESCE(base_metrics -> 'refundAmount' ->> 'value', base_metrics ->> 'refundAmount'), '') AS refund_amount_text,
+        NULLIF(COALESCE(base_metrics -> 'dealPeople' ->> 'value', base_metrics ->> 'dealPeople'), '') AS deal_people_text
+      FROM current_versions
+    ),
+    numeric_values AS (
+      SELECT
+        value_text.*,
+        CASE WHEN live_revenue_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' THEN live_revenue_text::numeric END AS live_revenue,
+        CASE WHEN refund_amount_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' THEN refund_amount_text::numeric END AS refund_amount,
+        CASE WHEN deal_people_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' THEN deal_people_text::numeric END AS deal_people
+      FROM value_text
+    ),
+    recalculated AS (
+      SELECT
+        numeric_values.*,
+        jsonb_strip_nulls(jsonb_build_object(
+          'gmvAverageOrderValue', CASE
+            WHEN live_revenue = 0 AND deal_people = 0
+              AND NOT (calculated_metrics ? 'gmvAverageOrderValue')
+              AND NOT (final_metrics ? 'gmvAverageOrderValue')
+            THEN jsonb_build_object('label', 'GMV 客单价', 'kind', 'currency', 'value', 0)
+          END,
+          'averageOrderValue', CASE
+            WHEN live_revenue = 0 AND refund_amount = 0 AND deal_people = 0
+              AND NOT (calculated_metrics ? 'averageOrderValue')
+              AND NOT (final_metrics ? 'averageOrderValue')
+            THEN jsonb_build_object('label', '净成交客单价', 'kind', 'currency', 'value', 0)
+          END,
+          'returnRate', CASE
+            WHEN live_revenue = 0 AND refund_amount = 0
+              AND NOT (calculated_metrics ? 'returnRate')
+              AND NOT (final_metrics ? 'returnRate')
+            THEN jsonb_build_object('label', '退款率', 'kind', 'ratio', 'value', 0)
+          END
+        )) AS zero_derived_metrics
+      FROM numeric_values
+    ),
+    inserted AS (
+      INSERT INTO sheet_metric_versions (
+        live_data_sheet_id, snapshot_id, ocr_request_id, origin,
+        calculation_version, version_data, input_version_id,
+        caused_by_metric_version_id, base_metrics, calculated_metrics,
+        final_metrics, calculation_warnings
+      )
+      SELECT
+        sheet_id,
+        snapshot_id,
+        ocr_request_id,
+        'system_recalculation',
+        'zero-value-metrics-v1',
+        jsonb_set(
+          jsonb_set(
+            jsonb_set(
+              jsonb_set(
+                CASE
+                  WHEN input_version_id IS NULL THEN version_data
+                  ELSE jsonb_set(version_data, '{sourceInputVersionId}', to_jsonb(input_version_id), true)
+                END,
+                '{calculatedMetrics}', calculated_metrics || zero_derived_metrics, true
+              ),
+              '{finalMetrics}', final_metrics || zero_derived_metrics, true
+            ),
+            '{calculationVersion}', '"zero-value-metrics-v1"'::jsonb, true
+          ),
+          '{systemRecalculationFromMetricVersionId}', to_jsonb(caused_by_metric_version_id), true
+        ),
+        NULL,
+        caused_by_metric_version_id,
+        base_metrics,
+        calculated_metrics || zero_derived_metrics,
+        final_metrics || zero_derived_metrics,
+        calculation_warnings
+      FROM recalculated
+      WHERE zero_derived_metrics <> '{}'::jsonb
+      RETURNING id, live_data_sheet_id, calculated_metrics, final_metrics
+    )
+    UPDATE live_data_sheets AS sheet
+    SET
+      current_version_id = inserted.id,
+      confirmed_version_id = CASE
+        WHEN sheet.confirmed_version_id IS NOT NULL THEN inserted.id
+        ELSE NULL
+      END,
+      calculated_metrics = inserted.calculated_metrics,
+      final_metrics = inserted.final_metrics,
+      updated_at = NOW(),
+      revision = sheet.revision + 1
+    FROM inserted
+    WHERE sheet.id = inserted.live_data_sheet_id
+  `,
+  `
+    WITH current_versions AS (
+      SELECT
+        sheet.id AS sheet_id,
+        version.id AS caused_by_metric_version_id,
+        version.snapshot_id,
+        version.ocr_request_id,
+        version.input_version_id,
+        COALESCE(NULLIF(version.base_metrics, '{}'::jsonb), version.version_data -> 'baseMetrics', version.version_data -> 'rawMetrics', '{}'::jsonb) AS base_metrics,
+        COALESCE(NULLIF(version.calculated_metrics, '{}'::jsonb), version.version_data -> 'calculatedMetrics', '{}'::jsonb) AS calculated_metrics,
+        COALESCE(NULLIF(version.final_metrics, '{}'::jsonb), version.version_data -> 'finalMetrics', '{}'::jsonb) AS final_metrics,
+        COALESCE(version.calculation_warnings, version.version_data -> 'calculationWarnings', '[]'::jsonb) AS calculation_warnings,
+        COALESCE(version.version_data, '{}'::jsonb) AS version_data
+      FROM qianchuan_data_sheets AS sheet
+      INNER JOIN sheet_metric_versions AS version
+        ON version.id = sheet.current_version_id
+      WHERE version.qianchuan_data_sheet_id = sheet.id
+    ),
+    value_text AS (
+      SELECT
+        current_versions.*,
+        NULLIF(COALESCE(base_metrics -> 'qianchuanGmv' ->> 'value', base_metrics ->> 'qianchuanGmv'), '') AS gmv_text,
+        NULLIF(COALESCE(base_metrics -> 'qianchuanNetRevenue' ->> 'value', base_metrics ->> 'qianchuanNetRevenue'), '') AS net_revenue_text,
+        NULLIF(COALESCE(base_metrics -> 'qianchuanTotalDealOrders' ->> 'value', base_metrics ->> 'qianchuanTotalDealOrders'), '') AS total_orders_text,
+        NULLIF(COALESCE(base_metrics -> 'qianchuanNetDealOrders' ->> 'value', base_metrics ->> 'qianchuanNetDealOrders'), '') AS net_orders_text,
+        NULLIF(COALESCE(base_metrics -> 'qianchuanRefundAmount1h' ->> 'value', base_metrics ->> 'qianchuanRefundAmount1h'), '') AS refund_amount_1h_text,
+        NULLIF(COALESCE(base_metrics -> 'qianchuanLiveRefundAmount' ->> 'value', base_metrics ->> 'qianchuanLiveRefundAmount'), '') AS live_refund_amount_text
+      FROM current_versions
+    ),
+    numeric_values AS (
+      SELECT
+        value_text.*,
+        CASE WHEN gmv_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' THEN gmv_text::numeric END AS gmv,
+        CASE WHEN net_revenue_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' THEN net_revenue_text::numeric END AS net_revenue,
+        CASE WHEN total_orders_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' THEN total_orders_text::numeric END AS total_orders,
+        CASE WHEN net_orders_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' THEN net_orders_text::numeric END AS net_orders,
+        CASE WHEN refund_amount_1h_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' THEN refund_amount_1h_text::numeric END AS refund_amount_1h,
+        CASE WHEN live_refund_amount_text ~ '^[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)$' THEN live_refund_amount_text::numeric END AS live_refund_amount
+      FROM value_text
+    ),
+    recalculated AS (
+      SELECT
+        numeric_values.*,
+        jsonb_strip_nulls(jsonb_build_object(
+          'qianchuanAverageOrderValue', CASE
+            WHEN gmv = 0 AND total_orders = 0
+              AND NOT (calculated_metrics ? 'qianchuanAverageOrderValue')
+              AND NOT (final_metrics ? 'qianchuanAverageOrderValue')
+            THEN jsonb_build_object('label', '整体成交客单价', 'kind', 'currency', 'value', 0)
+          END,
+          'qianchuanNetAverageOrderValue', CASE
+            WHEN net_revenue = 0 AND net_orders = 0
+              AND NOT (calculated_metrics ? 'qianchuanNetAverageOrderValue')
+              AND NOT (final_metrics ? 'qianchuanNetAverageOrderValue')
+            THEN jsonb_build_object('label', '净成交客单价', 'kind', 'currency', 'value', 0)
+          END,
+          'qianchuanRefundRate1h', CASE
+            WHEN gmv = 0 AND refund_amount_1h = 0
+              AND NOT (calculated_metrics ? 'qianchuanRefundRate1h')
+              AND NOT (final_metrics ? 'qianchuanRefundRate1h')
+            THEN jsonb_build_object('label', '1小时内退款率', 'kind', 'ratio', 'value', 0)
+          END,
+          'qianchuanLiveRefundRate', CASE
+            WHEN gmv = 0 AND live_refund_amount = 0
+              AND NOT (calculated_metrics ? 'qianchuanLiveRefundRate')
+              AND NOT (final_metrics ? 'qianchuanLiveRefundRate')
+            THEN jsonb_build_object('label', '直播间退款率', 'kind', 'ratio', 'value', 0)
+          END
+        )) AS zero_derived_metrics
+      FROM numeric_values
+    ),
+    inserted AS (
+      INSERT INTO sheet_metric_versions (
+        qianchuan_data_sheet_id, snapshot_id, ocr_request_id, origin,
+        calculation_version, version_data, input_version_id,
+        caused_by_metric_version_id, base_metrics, calculated_metrics,
+        final_metrics, calculation_warnings
+      )
+      SELECT
+        sheet_id,
+        snapshot_id,
+        ocr_request_id,
+        'system_recalculation',
+        'zero-value-metrics-v1',
+        jsonb_set(
+          jsonb_set(
+            jsonb_set(
+              jsonb_set(
+                CASE
+                  WHEN input_version_id IS NULL THEN version_data
+                  ELSE jsonb_set(version_data, '{sourceInputVersionId}', to_jsonb(input_version_id), true)
+                END,
+                '{calculatedMetrics}', calculated_metrics || zero_derived_metrics, true
+              ),
+              '{finalMetrics}', final_metrics || zero_derived_metrics, true
+            ),
+            '{calculationVersion}', '"zero-value-metrics-v1"'::jsonb, true
+          ),
+          '{systemRecalculationFromMetricVersionId}', to_jsonb(caused_by_metric_version_id), true
+        ),
+        NULL,
+        caused_by_metric_version_id,
+        base_metrics,
+        calculated_metrics || zero_derived_metrics,
+        final_metrics || zero_derived_metrics,
+        calculation_warnings
+      FROM recalculated
+      WHERE zero_derived_metrics <> '{}'::jsonb
+      RETURNING id, qianchuan_data_sheet_id, final_metrics
+    )
+    UPDATE qianchuan_data_sheets AS sheet
+    SET
+      current_version_id = inserted.id,
+      confirmed_version_id = CASE
+        WHEN sheet.confirmed_version_id IS NOT NULL THEN inserted.id
+        ELSE NULL
+      END,
+      final_metrics = inserted.final_metrics,
+      updated_at = NOW(),
+      revision = sheet.revision + 1
+    FROM inserted
+    WHERE sheet.id = inserted.qianchuan_data_sheet_id
+  `,
+  `
     CREATE TABLE IF NOT EXISTS qianchuan_live_sheet_link_versions (
       id BIGSERIAL PRIMARY KEY,
       qianchuan_data_sheet_id BIGINT NOT NULL

@@ -72,6 +72,37 @@ test("千川来源只消费千川 contract，并自动计算千次曝光成本",
   assert.equal(result.metrics.qianchuanHourlySpend.value, 150);
 });
 
+test("范围对比沿用数据单的明确零值口径", () => {
+  const live = aggregateSourceMetrics("live", [
+    sheet({
+      final_metrics: metrics({
+        liveRevenue: 0,
+        refundAmount: 0,
+        dealPeople: 0,
+      }),
+    }),
+  ]);
+  const qianchuan = aggregateSourceMetrics("qianchuan", [
+    sheet({
+      final_metrics: metrics({
+        qianchuanGmv: 0,
+        qianchuanNetRevenue: 0,
+        qianchuanTotalDealOrders: 0,
+        qianchuanNetDealOrders: 0,
+        qianchuanRefundAmount1h: 0,
+        qianchuanLiveRefundAmount: 0,
+      }),
+    }),
+  ]);
+
+  assert.equal(live.metrics.gmvAverageOrderValue.value, 0);
+  assert.equal(live.metrics.averageOrderValue.value, 0);
+  assert.equal(live.metrics.returnRate.value, 0);
+  assert.equal(qianchuan.metrics.qianchuanAverageOrderValue.value, 0);
+  assert.equal(qianchuan.metrics.qianchuanNetAverageOrderValue.value, 0);
+  assert.equal(qianchuan.metrics.qianchuanRefundRate1h.value, 0);
+});
+
 test("千川对比不保留按排班号回退关联的旧规则", () => {
   const reader = fs.readFileSync(
     path.join(__dirname, "..", "src", "services", "comparison", "sheet-metric-reader.js"),
