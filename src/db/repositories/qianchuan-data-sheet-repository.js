@@ -100,6 +100,8 @@ function createQianchuanDataSheetRepository(pool) {
           SELECT
             sheet.*,
             source.schedule_entry_id AS live_source_schedule_entry_id,
+            source.occurrence_state,
+            source.has_actual_input,
             (source.id IS NULL AND sheet.live_data_sheet_id IS NOT NULL) AS live_source_missing
           FROM qianchuan_data_sheets AS sheet
           LEFT JOIN live_data_sheets AS source
@@ -125,6 +127,25 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async listActualTopologyCandidates(businessDate) {
+      const result = await pool.query(
+        `
+          SELECT
+            sheet.*,
+            source.occurrence_state,
+            source.has_actual_input
+          FROM qianchuan_data_sheets AS sheet
+          INNER JOIN live_data_sheets AS source
+            ON source.id = sheet.live_data_sheet_id
+          WHERE source.business_date >= ($1::date - INTERVAL '1 day')::date
+            AND source.business_date <= $1::date
+          ORDER BY sheet.business_date, sheet.start_minute, sheet.end_minute, sheet.id
+        `,
+        [businessDate]
+      );
+      return result.rows;
+    },
+
     async getByLiveDataSheetIdForUpdate(liveDataSheetId) {
       const result = await pool.query(
         `
@@ -137,149 +158,6 @@ function createQianchuanDataSheetRepository(pool) {
         [liveDataSheetId]
       );
       return result.rows[0] || null;
-    },
-
-    async listUnboundByLiveDataSheetLinkAudit(liveDataSheetId) {
-      const result = await pool.query(
-        `
-          SELECT sheet.*
-          FROM qianchuan_data_sheets AS sheet
-          WHERE sheet.live_data_sheet_id IS NULL
-            AND EXISTS (
-              SELECT 1
-              FROM qianchuan_live_sheet_link_versions AS version
-              WHERE version.qianchuan_data_sheet_id = sheet.id
-                AND version.next_live_data_sheet_id = $1
-            )
-          ORDER BY sheet.id ASC
-        `,
-        [liveDataSheetId]
-      );
-      return result.rows;
-    },
-
-    async listUnboundByLiveDataSheetLinkAuditForUpdate(liveDataSheetId) {
-      const result = await pool.query(
-        `
-          SELECT sheet.*
-          FROM qianchuan_data_sheets AS sheet
-          WHERE sheet.live_data_sheet_id IS NULL
-            AND EXISTS (
-              SELECT 1
-              FROM qianchuan_live_sheet_link_versions AS version
-              WHERE version.qianchuan_data_sheet_id = sheet.id
-                AND version.next_live_data_sheet_id = $1
-            )
-          ORDER BY sheet.id ASC
-          FOR UPDATE OF sheet
-        `,
-        [liveDataSheetId]
-      );
-      return result.rows;
-    },
-
-    async getByScheduleEntryId(scheduleEntryId) {
-      const result = await pool.query(
-        `
-          SELECT *
-          FROM qianchuan_data_sheets
-          WHERE schedule_entry_id = $1
-          LIMIT 1
-        `,
-        [scheduleEntryId]
-      );
-      return result.rows[0] || null;
-    },
-
-    async getByScheduleEntryIdForUpdate(scheduleEntryId) {
-      const result = await pool.query(
-        `
-          SELECT *
-          FROM qianchuan_data_sheets
-          WHERE schedule_entry_id = $1
-          LIMIT 1
-          FOR UPDATE
-        `,
-        [scheduleEntryId]
-      );
-      return result.rows[0] || null;
-    },
-
-    async bindLiveDataSheet({
-      qianchuanDataSheetId,
-      liveDataSheetId,
-      expectedRevision = null,
-      reason,
-      actorId = null,
-      actorName = null,
-    }) {
-      const current = await pool.query(
-        `
-          SELECT *
-          FROM qianchuan_data_sheets
-          WHERE id = $1
-          FOR UPDATE
-        `,
-        [qianchuanDataSheetId]
-      );
-      const sheet = current.rows[0] || null;
-      if (!sheet) return { status: "not_found", sheet: null };
-      if (
-        expectedRevision !== null &&
-        expectedRevision !== undefined &&
-        Number(sheet.revision) !== Number(expectedRevision)
-      ) {
-        return { status: "revision_conflict", sheet };
-      }
-      const existing = await pool.query(
-        `
-          SELECT id
-          FROM qianchuan_data_sheets
-          WHERE live_data_sheet_id = $1
-            AND id <> $2
-          FOR UPDATE
-        `,
-        [liveDataSheetId, qianchuanDataSheetId]
-      );
-      if (existing.rows[0]) {
-        return { status: "live_sheet_already_bound", sheet };
-      }
-      const updated = await pool.query(
-        `
-          UPDATE qianchuan_data_sheets
-          SET
-            live_data_sheet_id = $1,
-            updated_at = NOW(),
-            revision = revision + 1
-          WHERE id = $2
-          RETURNING *
-        `,
-        [liveDataSheetId, qianchuanDataSheetId]
-      );
-      const next = updated.rows[0] || null;
-      if (!next) return { status: "not_found", sheet: null };
-      await pool.query(
-        `
-          INSERT INTO qianchuan_live_sheet_link_versions (
-            qianchuan_data_sheet_id,
-            previous_live_data_sheet_id,
-            next_live_data_sheet_id,
-            reason,
-            actor_id,
-            actor_name
-          )
-          VALUES ($1, $2, $3, $4, $5, $6)
-        `,
-        [
-          qianchuanDataSheetId,
-          sheet.live_data_sheet_id || null,
-          liveDataSheetId,
-          String(reason || "人工关联实际直播数据单"),
-          actorId || null,
-          actorName || null,
-        ]
-      );
-      return { status: "bound", sheet: next };
     },
 
     async getSheetForUpdate(id) {

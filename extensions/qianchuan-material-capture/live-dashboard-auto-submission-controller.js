@@ -421,12 +421,14 @@ async function findLiveDataSheetForSchedule(schedule = {}) {
 async function findQianchuanDataSheetForSchedule(schedule = {}) {
   const businessDate = String(schedule.scheduleDate || schedule.schedule_date || "").slice(0, 10);
   if (!businessDate) throw new Error("排班缺少业务日期，无法定位千川数据单");
+  // 排班只定位其直播父单；千川必须通过 liveDataSheetId 找到唯一子单。
+  const liveSheet = await findLiveDataSheetForSchedule(schedule);
   const day = await requestJson("/api/qianchuan-data-sheets?date=" + encodeURIComponent(businessDate));
   const sheets = Array.isArray(day?.sheets) ? day.sheets : [];
   const sheet = sheets.find(
-    (item) => Number(item.scheduleEntryId || item.schedule_entry_id) === Number(schedule.id)
+    (item) => Number(item.liveDataSheetId || item.live_data_sheet_id) === Number(liveSheet.id)
   );
-  if (!sheet?.id) throw new Error("当前排班尚未生成千川数据单");
+  if (!sheet?.id) throw new Error("当前直播数据单尚未生成千川子数据单");
   return sheet;
 }
 
@@ -532,7 +534,9 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
     return existing;
   }
 
-  const scheduledEndAt = LiveDashboardSubmission.scheduleEntryEndAt(schedule);
+  const scheduledEndAt = LiveDashboardSubmission.scheduleEntryEndAt(
+    targetSheet || schedule
+  );
   const submittedAt = now.toISOString();
   const importSubmissionKey = isManual ? `${key}|manual:${submittedAt}` : key;
   const actualEndAt = dashboardActualEndAt(

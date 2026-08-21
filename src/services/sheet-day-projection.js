@@ -58,7 +58,8 @@ function qianchuanSnapshotFromSchedule(
   return {
     // 千川指标与实际上下文独立；此处仅用排班快照创建其自身预填上下文，
     // 再以 live_data_sheet_id 关联到对应的实际直播单。
-    schedule_entry_id: scheduleEntryId(scheduleSnapshot),
+    // 千川只通过 live_data_sheet_id 绑定；排班号仅留在父直播单作追溯。
+    schedule_entry_id: null,
     live_data_sheet_id: normalizedId(liveDataSheetId),
     room_id: normalizedId(scheduleSnapshot.room_id ?? scheduleSnapshot.roomId),
     room_name_snapshot: String(
@@ -81,6 +82,26 @@ function qianchuanSnapshotFromSchedule(
   };
 }
 
+function qianchuanSnapshotFromLiveDataSheet(liveSheet = {}) {
+  return {
+    schedule_entry_id: null,
+    live_data_sheet_id: normalizedId(liveSheet.id),
+    room_id: normalizedId(liveSheet.room_id),
+    room_name_snapshot: String(liveSheet.room_name_snapshot || liveSheet.room_name || ""),
+    business_date: dateText(liveSheet.business_date),
+    room_name: String(liveSheet.room_name || ""),
+    host_name: String(liveSheet.host_name || ""),
+    account_name: String(liveSheet.account_name || ""),
+    operator_name: String(liveSheet.operator_name || ""),
+    start_minute: Number(liveSheet.start_minute),
+    end_minute: Number(liveSheet.end_minute),
+    schedule_context: liveSheet.schedule_context || {},
+    actual_context: liveSheet.actual_context || {},
+    schedule_revision: Number(liveSheet.source_schedule_revision || 0),
+    schedule_fingerprint: liveSheet.source_schedule_fingerprint || "",
+  };
+}
+
 function preservedFactItem(domain, sheet, signals) {
   return {
     domain,
@@ -90,7 +111,7 @@ function preservedFactItem(domain, sheet, signals) {
   };
 }
 
-function resolveScheduleProjectionChange({ snapshot, existing, qianchuan = null }) {
+function resolveScheduleProjectionChange({ snapshot, existing }) {
   if (!existing) return { snapshot, existing: null, operation: "create" };
 
   const scheduleIdentityChanged =
@@ -101,13 +122,7 @@ function resolveScheduleProjectionChange({ snapshot, existing, qianchuan = null 
   const liveChanged = scheduleIdentityChanged || scheduleContextChanged(existing, snapshot, {
     compareScheduleNotes: true,
   });
-  const qianchuanSnapshot = qianchuanSnapshotFromSchedule(snapshot, {
-    liveDataSheetId: existing?.id ?? null,
-  });
-  const qianchuanChanged = Boolean(
-    qianchuan && scheduleContextChanged(qianchuan, qianchuanSnapshot)
-  );
-  if (!liveChanged && !qianchuanChanged) {
+  if (!liveChanged) {
     return { snapshot, existing, operation: "none" };
   }
 
@@ -115,12 +130,6 @@ function resolveScheduleProjectionChange({ snapshot, existing, qianchuan = null 
   const liveFact = classifySheetFact(existing);
   if (liveFact.isFactual) {
     facts.push(preservedFactItem("live", existing, liveFact.signals));
-  }
-  if (qianchuan) {
-    const qianchuanFact = classifySheetFact(qianchuan);
-    if (qianchuanFact.isFactual) {
-      facts.push(preservedFactItem("qianchuan", qianchuan, qianchuanFact.signals));
-    }
   }
   if (facts.length) {
     return {
@@ -130,7 +139,6 @@ function resolveScheduleProjectionChange({ snapshot, existing, qianchuan = null 
       preserved: {
         scheduleEntryId: scheduleEntryId(existing),
         liveSheetId: Number(existing.id),
-        qianchuanSheetId: qianchuan ? Number(qianchuan.id) : null,
         facts,
       },
     };
@@ -311,7 +319,7 @@ async function listLiveRowsForProjection(client, businessDate) {
   return result.rows;
 }
 
-async function listQianchuanRowsForProjection(client, businessDate, scheduleIds) {
+async function listQianchuanRowsForProjection(client, businessDate, liveDataSheetIds) {
   const result = await client.query(
     `
       SELECT
@@ -332,12 +340,12 @@ async function listQianchuanRowsForProjection(client, businessDate, scheduleIds)
       WHERE sheet.business_date = $1::date
         OR (
           cardinality($2::bigint[]) > 0
-          AND sheet.schedule_entry_id = ANY($2::bigint[])
+          AND sheet.live_data_sheet_id = ANY($2::bigint[])
         )
       ORDER BY sheet.id
       FOR UPDATE OF sheet
     `,
-    [businessDate, scheduleIds]
+    [businessDate, liveDataSheetIds]
   );
   return result.rows;
 }
@@ -420,25 +428,37 @@ async function archiveDeletedScheduleSheets(client, rows, activeScheduleIds) {
       return id && !activeScheduleIds.has(id);
     })
     .map((row) => Number(row.id));
-  if (!ids.length) return 0;
+  if (!ids.length) return { live: 0, qianchuan: 0 };
   const result = await client.query(
     `
       UPDATE live_data_sheets
       SET status = 'not_started',
           occurrence_state = 'not_started',
-          not_started_reason = '排班已取消或删除，未录入实际数据',
-          final_metrics = '{}'::jsonb,
+          not_started_reason = '对应排班已删除，数据单仅保留历史核对',
           error_message = NULL,
           updated_at = NOW(),
           revision = revision + 1
       WHERE id = ANY($1::bigint[])
-        AND occurrence_state = 'waiting'
-        AND has_actual_input = FALSE
+        AND occurrence_state <> 'not_started'
       RETURNING id
     `,
     [ids]
   );
-  return result.rowCount;
+  const liveIds = ids;
+  const qianchuan = await client.query(
+    `
+      UPDATE qianchuan_data_sheets
+      SET status = 'not_started',
+          error_message = NULL,
+          updated_at = NOW(),
+          revision = revision + 1
+      WHERE live_data_sheet_id = ANY($1::bigint[])
+        AND status <> 'not_started'
+      RETURNING id
+    `,
+    [liveIds]
+  );
+  return { live: result.rowCount, qianchuan: qianchuan.rowCount };
 }
 
 function createSheetDayProjection({
@@ -621,11 +641,11 @@ function createSheetDayProjection({
         const qianRows = await listQianchuanRowsForProjection(
           client,
           date,
-          liveRows.map(scheduleEntryId).filter(Boolean)
+          liveRows.map((row) => Number(row.id)).filter(Number.isSafeInteger)
         );
-        const qianByScheduleId = new Map(
+        const qianByLiveSheetId = new Map(
           qianRows
-            .map((row) => [scheduleEntryId(row), row])
+            .map((row) => [Number(row.live_data_sheet_id), row])
             .filter(([id]) => id)
         );
 
@@ -634,13 +654,9 @@ function createSheetDayProjection({
         for (const scheduleRow of scheduleRows) {
           const snapshot = createScheduleSnapshot(scheduleRow, { includeScheduleNotes: true });
           const existing = liveByScheduleId.get(snapshot.schedule_entry_id) || null;
-          const qianchuan = existing
-            ? qianByScheduleId.get(snapshot.schedule_entry_id) || null
-            : null;
           const change = resolveScheduleProjectionChange({
             snapshot,
             existing,
-            qianchuan,
           });
           changes.push(change);
           if (change.preserved) preserved.push(change.preserved);
@@ -674,24 +690,30 @@ function createSheetDayProjection({
         for (const change of changes) {
           if (change.operation === "preserve") continue;
           const liveSheet = liveByScheduleId.get(change.snapshot.schedule_entry_id) || change.existing;
-          const existing = qianByScheduleId.get(change.snapshot.schedule_entry_id) || null;
+          const existing = qianByLiveSheetId.get(Number(liveSheet?.id)) || null;
           if (!liveSheet) continue;
-          const qianSnapshot = qianchuanSnapshotFromSchedule(change.snapshot, {
-            liveDataSheetId: liveSheet.id,
-          });
+          const qianSnapshot = qianchuanSnapshotFromLiveDataSheet(liveSheet);
           if (!existing) {
             const created = await qianRepository.createFromSchedule(qianSnapshot);
-            if (created) createdQianchuan.push(created);
+            if (created) {
+              createdQianchuan.push(created);
+              qianByLiveSheetId.set(Number(liveSheet.id), created);
+            }
             continue;
           }
-          // 旧千川单的缺失/不同关联只能走显式人工关联命令，投影不得猜测或改绑。
-          if (Number(existing.live_data_sheet_id) !== Number(liveSheet.id)) continue;
-          if (
-            isWaitingWithoutActualInput(liveSheet) &&
-            !classifySheetFact(existing).isFactual &&
-            scheduleContextChanged(existing, qianSnapshot)
-          ) {
-            await qianRepository.updateFromSchedule(existing.id, qianSnapshot);
+          // 父直播单是共享场次上下文的唯一来源；同步绝不写入千川自身指标或版本。
+          if (typeof qianRepository.syncLiveDataSheetContext === "function") {
+            await qianRepository.syncLiveDataSheetContext(existing.id, {
+              business_date: qianSnapshot.business_date,
+              room_id: qianSnapshot.room_id,
+              room_name: qianSnapshot.room_name,
+              host_name: qianSnapshot.host_name,
+              account_name: qianSnapshot.account_name,
+              operator_name: qianSnapshot.operator_name,
+              start_minute: qianSnapshot.start_minute,
+              end_minute: qianSnapshot.end_minute,
+              actual_context: qianSnapshot.actual_context,
+            });
           }
         }
 
@@ -721,6 +743,7 @@ module.exports = {
   projectionBaselineByScheduleId,
   isWaitingWithoutActualInput,
   qianchuanSnapshotFromSchedule,
+  qianchuanSnapshotFromLiveDataSheet,
   resolveScheduleProjectionChange,
   taskIdentityMatches,
 };

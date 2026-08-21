@@ -146,18 +146,20 @@
     return matchingDataSheets(sheets, scope)
       .filter((sheet) => !["not_started", "completed"].includes(sheet.status))
       .filter((sheet) => {
-        const target = scheduleFromDataSheet(sheet);
-        if (!target) return false;
-        return dueSchedules([target], scope, now, graceMs, delayMs).length > 0;
+        const endAt = dataSheetEndAt(sheet);
+        const nowMs = now instanceof Date ? now.getTime() : Number(now);
+        if (!endAt || !Number.isFinite(nowMs)) return false;
+        const elapsed = nowMs - endAt.getTime();
+        return elapsed >= delayMs && elapsed <= delayMs + graceMs;
       });
   }
 
   function scheduleFromDataSheet(sheet = {}) {
     const scheduleEntryId = Number(sheet.scheduleEntryId ?? sheet.schedule_entry_id);
-    if (!Number.isInteger(scheduleEntryId) || scheduleEntryId <= 0) return null;
     const hostName = normalizeText(sheet.hostName || sheet.host_name);
     return {
-      id: scheduleEntryId,
+      // 千川子单没有 scheduleEntryId；自动提交只需它自身的实际场次时间。
+      id: Number.isInteger(scheduleEntryId) && scheduleEntryId > 0 ? scheduleEntryId : null,
       scheduleDate: normalizeText(sheet.businessDate || sheet.business_date).slice(0, 10),
       roomName: normalizeText(sheet.roomName || sheet.room_name),
       accountName: normalizeText(sheet.accountName || sheet.account_name),

@@ -83,50 +83,13 @@ test("直播实际信息同步只更新千川场次上下文，不写入来源�
   ]);
 });
 
-test("千川关联恢复只返回当前未绑定且有精确关联审计的行", async () => {
-  let call;
+test("千川仓储不提供按排班号查单或人工重绑直播单方法", () => {
   const repository = createQianchuanDataSheetRepository({
-    async query(text, params) {
-      call = { text, params };
-      return { rows: [{ id: 973, live_data_sheet_id: null }] };
-    },
+    async query() { return { rows: [] }; },
   });
 
-  const rows = await repository.listUnboundByLiveDataSheetLinkAuditForUpdate(1017);
-
-  assert.deepEqual(rows, [{ id: 973, live_data_sheet_id: null }]);
-  assert.match(call.text, /sheet\.live_data_sheet_id IS NULL/);
-  assert.match(call.text, /version\.next_live_data_sheet_id = \$1/);
-  assert.match(call.text, /FOR UPDATE OF sheet/);
-  assert.deepEqual(call.params, [1017]);
-});
-
-test("千川显式关联实际直播数据单时锁定双方冲突并追加关联审计", async () => {
-  const calls = [];
-  const responses = [
-    { rows: [{ id: 8, revision: 4, live_data_sheet_id: null }] },
-    { rows: [] },
-    { rows: [{ id: 8, revision: 5, live_data_sheet_id: 31 }] },
-    { rows: [] },
-  ];
-  const repository = createQianchuanDataSheetRepository({
-    async query(text, params) {
-      calls.push({ text, params });
-      return responses.shift();
-    },
-  });
-
-  const result = await repository.bindLiveDataSheet({
-    qianchuanDataSheetId: 8,
-    liveDataSheetId: 31,
-    expectedRevision: 4,
-    reason: "运营核对",
-    actorName: "运营",
-  });
-
-  assert.equal(result.status, "bound");
-  assert.match(calls[0].text, /FOR UPDATE/);
-  assert.match(calls[1].text, /live_data_sheet_id = \$1/);
-  assert.match(calls[3].text, /qianchuan_live_sheet_link_versions/);
-  assert.deepEqual(calls[3].params, [8, null, 31, "运营核对", null, "运营"]);
+  assert.equal(typeof repository.getByScheduleEntryId, "undefined");
+  assert.equal(typeof repository.getByScheduleEntryIdForUpdate, "undefined");
+  assert.equal(typeof repository.bindLiveDataSheet, "undefined");
+  assert.equal(typeof repository.listUnboundByLiveDataSheetLinkAudit, "undefined");
 });

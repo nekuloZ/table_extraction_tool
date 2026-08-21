@@ -218,7 +218,7 @@ function createSnapshotService(metrics = {}) {
   };
 }
 
-test("关联直播数据单的千川数据单仍可独立修正自身上下文", async () => {
+test("关联直播数据单的千川数据单拒绝直接修改共享场次上下文", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -239,12 +239,10 @@ test("关联直播数据单的千川数据单仍可独立修正自身上下文",
     scheduleRepository: {},
   });
 
-  const updated = await service.updateContext(1, {
-    startMinute: 620,
-    endMinute: 700,
-  });
-  assert.equal(updated.startMinute, 620);
-  assert.equal(updated.endMinute, 700);
+  await assert.rejects(
+    () => service.updateContext(1, { startMinute: 620, endMinute: 700 }),
+    (error) => error.code === "QIANCHUAN_CONTEXT_MANAGED_BY_LIVE"
+  );
 });
 
 test("新增直播续播会创建独立千川数据单并只绑定新直播段", async () => {
@@ -295,7 +293,7 @@ test("新增直播续播会创建独立千川数据单并只绑定新直播段",
   assert.equal(created.current_snapshot_id, null);
 });
 
-test("主场实际信息会按同一排班关联既有千川单，并保留千川来源指标", async () => {
+test("主场实际信息只创建新的父子千川单，不会重新绑定遗留排班千川单", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -336,14 +334,15 @@ test("主场实际信息会按同一排班关联既有千川单，并保留千�
   });
 
   assert.equal(synchronized.live_data_sheet_id, 11);
-  assert.equal(repository.rows[0].linkAudit.reason, "系统补齐排班主场与实际直播数据单关联");
-  assert.equal(repository.rows[0].end_minute, 660);
+  assert.equal(synchronized.id, 2);
+  assert.equal(repository.rows[0].live_data_sheet_id, null);
+  assert.equal(repository.rows[0].end_minute, 720);
   assert.deepEqual(repository.rows[0].raw_metrics, {
     qianchuanGmv: { value: 10000, kind: "currency" },
   });
 });
 
-test("续播不会占用排班主场千川单", async () => {
+test("续播创建自己的千川子单，不会占用遗留排班千川单", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -365,10 +364,19 @@ test("续播不会占用排班主场千川单", async () => {
       schedule_entry_id: 1,
       segment_no: 2,
       has_actual_input: true,
+      business_date: "2026-06-22",
+      room_id: 1,
+      room_name: "直播间 1",
+      host_name: "主播",
+      account_name: "账号",
+      operator_name: "运营",
+      start_minute: 720,
+      end_minute: 840,
     },
   });
 
-  assert.equal(synchronized, null);
+  assert.equal(synchronized.live_data_sheet_id, 11);
+  assert.equal(synchronized.schedule_entry_id, null);
   assert.equal(repository.rows[0].live_data_sheet_id, null);
 });
 
@@ -451,7 +459,7 @@ test("直播实际信息同步已关联千川上下文，只重算派生指标�
   assert.deepEqual(appended[0].versionData.baseMetrics, rawMetrics);
 });
 
-test("千川只能显式关联已有实际录入的直播数据单并保留关联审计", async () => {
+test("千川服务不提供人工关联直播数据单能力，避免删除后的数据被重新激活", () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -466,115 +474,85 @@ test("千川只能显式关联已有实际录入的直播数据单并保留关�
       status: "pending",
     },
   ]);
-  const liveRows = new Map([
-    [11, {
-      id: 11,
-      revision: 7,
-      occurrence_state: "waiting",
-      has_actual_input: true,
-      business_date: "2026-06-22",
-      room_id: 2,
-      room_name: "实际直播间",
-      host_name: "实际主播",
-      account_name: "实际账号",
-      operator_name: "实际运营",
-      start_minute: 620,
-      end_minute: 700,
-    }],
-  ]);
   const service = createQianchuanDataSheetService({
     repository,
     scheduleRepository: {},
-    liveDataSheetRepository: {
-      async getSheet(id) { return liveRows.get(Number(id)) || null; },
-    },
   });
 
-  const linked = await service.bindLiveDataSheet(1, {
-    liveDataSheetId: 11,
-    expectedRevision: 4,
-    liveExpectedRevision: 7,
-    reason: "运营核对千川截图与实际直播场次",
-    actorName: "运营",
-  });
-
-  assert.equal(linked.liveDataSheetId, 11);
-  assert.equal(repository.rows[0].linkAudit.reason, "运营核对千川截图与实际直播场次");
-  assert.equal(repository.rows[0].linkAudit.actorName, "运营");
-  assert.equal(repository.rows[0].room_name, "实际直播间");
-  assert.equal(repository.rows[0].host_name, "实际主播");
-  assert.equal(repository.rows[0].start_minute, 620);
-  assert.equal(repository.rows[0].end_minute, 700);
+  assert.equal(typeof service.bindLiveDataSheet, "undefined");
 });
 
-test("千川不能关联尚无实际录入的直播数据单", async () => {
+test("千川服务不提供人工关联候选", () => {
   const repository = createMemoryRepository([{ id: 1, revision: 1, schedule_entry_id: 1 }]);
   const service = createQianchuanDataSheetService({
     repository,
     scheduleRepository: {},
-    liveDataSheetRepository: {
-      async getSheet() {
-        return { id: 11, revision: 1, occurrence_state: "waiting", has_actual_input: false };
-      },
-    },
   });
 
-  await assert.rejects(
-    () => service.bindLiveDataSheet(1, { liveDataSheetId: 11, reason: "准备关联" }),
-    (error) => error.code === "QIANCHUAN_LIVE_SHEET_NOT_ACTUAL"
-  );
+  assert.equal(typeof service.listLiveDataSheetLinkCandidates, "undefined");
 });
 
-test("千川直播关联候选返回实际发生场次及其 occurrenceState", async () => {
+test("千川业务列表隐藏未开播和无父直播单的历史记录", async () => {
   const repository = createMemoryRepository([
-    { id: 1, business_date: "2026-06-22", revision: 1 },
+    {
+      id: 1,
+      revision: 1,
+      business_date: "2026-06-22",
+      live_data_sheet_id: 11,
+      room_id: 1,
+      room_name: "直播间 1",
+      host_name: "主播 A",
+      account_name: "小号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+    },
+    {
+      id: 2,
+      revision: 1,
+      business_date: "2026-06-22",
+      live_data_sheet_id: 12,
+      room_id: 1,
+      room_name: "直播间 1",
+      host_name: "主播 B",
+      account_name: "小号",
+      start_minute: 720,
+      end_minute: 840,
+      status: "not_started",
+    },
+    {
+      id: 3,
+      revision: 1,
+      business_date: "2026-06-22",
+      live_data_sheet_id: null,
+      room_id: 1,
+      room_name: "直播间 1",
+      host_name: "历史主播",
+      account_name: "小号",
+      start_minute: 840,
+      end_minute: 960,
+      status: "pending",
+    },
   ]);
   const service = createQianchuanDataSheetService({
     repository,
     scheduleRepository: {},
     liveDataSheetRepository: {
-      async listActualTopologyCandidates(date) {
-        assert.equal(date, "2026-06-22");
-        return [
-          {
-            id: 11,
-            revision: 7,
-            occurrence_state: "recorded",
-            has_actual_input: true,
-            business_date: date,
-            room_name: "实际直播间",
-            account_name: "小小号",
-            host_name: "实际主播",
-            start_minute: 600,
-            end_minute: 720,
-          },
-          {
-            id: 12,
-            revision: 3,
-            occurrence_state: "not_started",
-            has_actual_input: false,
-            business_date: date,
-          },
-        ];
+      async listByIds(ids) {
+        return ids.map((id) => ({
+          id,
+          schedule_entry_id: 1,
+          has_actual_input: true,
+          occurrence_state: "recorded",
+        }));
       },
     },
   });
 
-  const candidates = await service.listLiveDataSheetLinkCandidates(1);
+  const day = await service.listDay("2026-06-22");
 
-  assert.deepEqual(candidates, [
-    {
-      id: 11,
-      revision: 7,
-      businessDate: "2026-06-22",
-      roomName: "实际直播间",
-      accountName: "小小号",
-      hostName: "实际主播",
-      startMinute: 600,
-      endMinute: 720,
-      occurrenceState: "recorded",
-    },
-  ]);
+  assert.deepEqual(day.sheets.map((sheet) => sheet.id), [1]);
+  assert.equal(day.historyCount, 0);
 });
 
 test("直播源已转为历史时，千川的 OCR、插件与人工写入统一拒绝", async () => {
@@ -737,7 +715,7 @@ test("历史插件版本补算千川每小时指标时只追加系统版本", as
   assert.deepEqual(afterRepair.unchanged.map((item) => item.sheetId), [1]);
 });
 
-test("千川上传保留自身来源累计值，不从直播接播链扣减", async () => {
+test("千川接播只扣减已确认千川前序的自身累计值", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -781,11 +759,11 @@ test("千川上传保留自身来源累计值，不从直播接播链扣减", as
   await service.upload(2, { file: {}, sourceIp: "127.0.0.1" });
 
   const sheet = repository.rows.find((row) => row.id === 2);
-  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 15000);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 5000);
   assert.equal(sheet.status, "needs_review");
 });
 
-test("千川录入不受前序直播状态阻塞", async () => {
+test("千川接播在前序千川未确认时等待前序", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -829,11 +807,11 @@ test("千川录入不受前序直播状态阻塞", async () => {
   await service.upload(2, { file: {}, sourceIp: "127.0.0.1" });
 
   const sheet = repository.rows.find((row) => row.id === 2);
-  assert.equal(sheet.status, "needs_review");
-  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 15000);
+  assert.equal(sheet.status, "waiting_predecessor");
+  assert.deepEqual(sheet.normalized_metrics, {});
 });
 
-test("确认一张千川数据单不会重算其他独立千川数据单", async () => {
+test("确认千川前序会重算同一实际链的后续千川单", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -879,11 +857,11 @@ test("确认一张千川数据单不会重算其他独立千川数据单", async
   await service.confirm(1);
 
   const dependent = repository.rows.find((row) => row.id === 2);
-  assert.equal(dependent.status, "waiting_predecessor");
-  assert.deepEqual(dependent.normalized_metrics, {});
+  assert.equal(dependent.status, "needs_review");
+  assert.equal(dependent.normalized_metrics.qianchuanGmv.value, 5000);
 });
 
-test("千川第三场独立保留其来源累计值", async () => {
+test("千川第三场按最近已确认千川前序扣减累计值", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -943,10 +921,10 @@ test("千川第三场独立保留其来源累计值", async () => {
   await service.upload(3, { file: {}, sourceIp: "127.0.0.1" });
 
   const sheet = repository.rows.find((row) => row.id === 3);
-  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 22000);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 7000);
 });
 
-test("千川 ROI 与转化率只依据本场来源数据计算", async () => {
+test("千川接播的 ROI 与转化率基于扣减后的本场累计值计算", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -1003,13 +981,13 @@ test("千川 ROI 与转化率只依据本场来源数据计算", async () => {
   await service.upload(2, { file: {}, sourceIp: "127.0.0.1" });
 
   const sheet = repository.rows.find((row) => row.id === 2);
-  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 16000);
-  assert.equal(sheet.normalized_metrics.qianchuanSpend.value, 1200);
-  assert.equal(sheet.normalized_metrics.qianchuanTotalDealOrders.value, 12);
-  assert.equal(sheet.normalized_metrics.qianchuanViewers.value, 1500);
-  assert.equal(sheet.normalized_metrics.qianchuanHourlyGmv.value, 8000);
-  assert.equal(sheet.normalized_metrics.qianchuanHourlySpend.value, 600);
-  assert.equal(sheet.normalized_metrics.qianchuanHourlyViewers.value, 750);
+  assert.equal(sheet.normalized_metrics.qianchuanGmv.value, 6000);
+  assert.equal(sheet.normalized_metrics.qianchuanSpend.value, 200);
+  assert.equal(sheet.normalized_metrics.qianchuanTotalDealOrders.value, 2);
+  assert.equal(sheet.normalized_metrics.qianchuanViewers.value, 500);
+  assert.equal(sheet.normalized_metrics.qianchuanHourlyGmv.value, 3000);
+  assert.equal(sheet.normalized_metrics.qianchuanHourlySpend.value, 100);
+  assert.equal(sheet.normalized_metrics.qianchuanHourlyViewers.value, 250);
 });
 
 test("遗留 waiting_predecessor 状态不再阻止千川确认", async () => {
@@ -1159,13 +1137,13 @@ test("千川人工修正保留本场原值并重新计算派生指标", async ()
 
   const row = repository.rows.find((item) => item.id === 2);
   assert.equal(row.raw_metrics.qianchuanNetRevenue.value, 14615);
-  assert.equal(row.normalized_metrics.qianchuanNetRevenue.value, 14615);
-  assert.equal(row.final_metrics.qianchuanNetRevenue.value, 14615);
+  assert.equal(row.normalized_metrics.qianchuanNetRevenue.value, 4615);
+  assert.equal(row.final_metrics.qianchuanNetRevenue.value, 4615);
   assert.deepEqual(row.manual_overrides, {});
-  assert.equal(updated.finalMetrics.qianchuanNetRevenue.value, 14615);
+  assert.equal(updated.finalMetrics.qianchuanNetRevenue.value, 4615);
 });
 
-test("千川人工修正不会刷新其他独立场次", async () => {
+test("千川人工修正会重算同一实际链的后续场次", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -1229,8 +1207,8 @@ test("千川人工修正不会刷新其他独立场次", async () => {
   assert.equal(predecessor.normalized_metrics.qianchuanNetRevenue.value, 1051);
   assert.equal(predecessor.final_metrics.qianchuanNetRevenue.value, 1051);
   assert.deepEqual(predecessor.manual_overrides, {});
-  assert.equal(dependent.normalized_metrics.qianchuanNetRevenue.value, 3341);
-  assert.equal(dependent.final_metrics.qianchuanNetRevenue.value, 3341);
+  assert.equal(dependent.normalized_metrics.qianchuanNetRevenue.value, 2290);
+  assert.deepEqual(dependent.final_metrics, {});
 });
 
 test("千川不再支持手动设置接播关系", async () => {

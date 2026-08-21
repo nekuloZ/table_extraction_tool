@@ -239,73 +239,38 @@ function createScheduleMutationRepository(pool) {
               `,
               [id, expectedRevision]
             );
-            return result.rows[0] || null;
-          },
-
-          async listCancellationSheets(scheduleEntryId) {
+            const entry = result.rows[0] || null;
+            if (!entry) return null;
             const liveResult = await client.query(
               `
-                SELECT
-                  sheet.*,
-                  EXISTS (
-                    SELECT 1 FROM sheet_metric_versions AS version
-                    WHERE version.live_data_sheet_id = sheet.id
-                      AND (
-                        COALESCE(version.version_data -> 'baseMetrics', '{}'::jsonb) <> '{}'::jsonb
-                        OR COALESCE(version.version_data -> 'rawMetrics', '{}'::jsonb) <> '{}'::jsonb
-                        OR COALESCE(version.version_data -> 'normalizedMetrics', '{}'::jsonb) <> '{}'::jsonb
-                        OR COALESCE(version.version_data -> 'calculatedMetrics', '{}'::jsonb) <> '{}'::jsonb
-                        OR COALESCE(version.version_data -> 'finalMetrics', '{}'::jsonb) <> '{}'::jsonb
-                        OR COALESCE(version.version_data -> 'manualOverrides', '{}'::jsonb) <> '{}'::jsonb
-                      )
-                  )::int AS metric_version_count,
-                  EXISTS (
-                    SELECT 1 FROM sheet_input_versions AS input
-                    WHERE input.live_data_sheet_id = sheet.id
-                  )::int AS input_version_count
-                FROM live_data_sheets AS sheet
-                WHERE sheet.schedule_entry_id = $1
-                ORDER BY sheet.id
-                FOR UPDATE OF sheet
+                UPDATE live_data_sheets
+                SET status = 'not_started',
+                    occurrence_state = 'not_started',
+                    not_started_reason = '对应排班已删除，数据单仅保留历史核对',
+                    error_message = NULL,
+                    updated_at = NOW(),
+                    revision = revision + 1
+                WHERE schedule_entry_id = $1
+                RETURNING id
               `,
-              [scheduleEntryId]
+              [id]
             );
-            const liveSheets = liveResult.rows;
-            const qianchuanResult = await client.query(
-              `
-                SELECT
-                  sheet.*,
-                  EXISTS (
-                    SELECT 1 FROM sheet_metric_versions AS version
-                    WHERE version.qianchuan_data_sheet_id = sheet.id
-                      AND (
-                        COALESCE(version.version_data -> 'baseMetrics', '{}'::jsonb) <> '{}'::jsonb
-                        OR COALESCE(version.version_data -> 'rawMetrics', '{}'::jsonb) <> '{}'::jsonb
-                        OR COALESCE(version.version_data -> 'normalizedMetrics', '{}'::jsonb) <> '{}'::jsonb
-                        OR COALESCE(version.version_data -> 'calculatedMetrics', '{}'::jsonb) <> '{}'::jsonb
-                        OR COALESCE(version.version_data -> 'finalMetrics', '{}'::jsonb) <> '{}'::jsonb
-                        OR COALESCE(version.version_data -> 'manualOverrides', '{}'::jsonb) <> '{}'::jsonb
-                      )
-                  )::int AS metric_version_count,
-                  EXISTS (
-                    SELECT 1 FROM sheet_input_versions AS input
-                    WHERE input.qianchuan_data_sheet_id = sheet.id
-                  )::int AS input_version_count,
-                  EXISTS (
-                    SELECT 1 FROM qianchuan_material_batches AS batch
-                    WHERE batch.qianchuan_data_sheet_id = sheet.id
-                  )::int AS material_batch_count
-                FROM qianchuan_data_sheets AS sheet
-                WHERE sheet.schedule_entry_id = $1
-                ORDER BY sheet.id
-                FOR UPDATE OF sheet
-              `,
-              [scheduleEntryId]
-            );
-            return {
-              liveSheets,
-              qianchuanSheets: qianchuanResult.rows,
-            };
+            const liveSheetIds = liveResult.rows.map((sheet) => Number(sheet.id));
+            if (liveSheetIds.length) {
+              await client.query(
+                `
+                  UPDATE qianchuan_data_sheets
+                  SET status = 'not_started',
+                      error_message = NULL,
+                      updated_at = NOW(),
+                      revision = revision + 1
+                  WHERE live_data_sheet_id = ANY($1::bigint[])
+                    AND status <> 'not_started'
+                `,
+                [liveSheetIds]
+              );
+            }
+            return entry;
           },
 
           async cancelEntry(id, expectedRevision, cancellationReason) {
@@ -335,24 +300,36 @@ function createScheduleMutationRepository(pool) {
                   status = 'not_started',
                   occurrence_state = 'not_started',
                   not_started_reason = $1,
-                  final_metrics = '{}'::jsonb,
                   error_message = NULL,
                   locked_at = COALESCE(locked_at, NOW()),
                   confirmed_at = NOW(),
                   updated_at = NOW(),
                   revision = revision + 1
                 WHERE schedule_entry_id = $2
-                  AND occurrence_state = 'waiting'
-                  AND has_actual_input = FALSE
                 RETURNING id
               `,
               [cancellationReason, id]
             );
             const liveSheetIds = liveResult.rows.map((sheet) => Number(sheet.id));
+            const qianchuanResult = liveSheetIds.length
+              ? await client.query(
+                `
+                  UPDATE qianchuan_data_sheets
+                  SET status = 'not_started',
+                      error_message = NULL,
+                      updated_at = NOW(),
+                      revision = revision + 1
+                  WHERE live_data_sheet_id = ANY($1::bigint[])
+                    AND status <> 'not_started'
+                  RETURNING id
+                `,
+                [liveSheetIds]
+              )
+              : { rows: [] };
             return {
               entry,
               liveSheetIds,
-              qianchuanSheetIds: [],
+              qianchuanSheetIds: qianchuanResult.rows.map((sheet) => Number(sheet.id)),
             };
           },
 

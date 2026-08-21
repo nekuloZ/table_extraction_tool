@@ -53,64 +53,42 @@ test("历史重复数据单只能归档非 recorded 行", () => {
   assert.deepEqual(blocked.recordedSheetIds, [993]);
 });
 
-test("历史续播缺少千川绑定时只允许创建独立千川单", () => {
+test("千川缺失子单修复只按父直播单补建，绝不按排班号重绑历史单", () => {
   const plan = buildQianchuanLiveSegmentLinkRepairPlan({
     liveSheet: {
       id: 1017,
-      schedule_entry_id: 1117,
-      segment_no: 2,
-      has_actual_input: true,
       business_date: "2026-08-21",
       start_minute: 462,
       end_minute: 600,
+      status: "pending",
+      occurrence_state: "waiting",
     },
     qianchuanSheet: null,
   });
   assert.equal(plan.canApply, true);
   assert.equal(plan.liveDataSheetId, 1017);
-  assert.equal(plan.scheduleEntryId, 1117);
   assert.deepEqual(plan.range, { startMinute: 462, endMinute: 600 });
-  assert.equal(plan.action, "create_continuation_qianchuan_sheet");
+  assert.equal(plan.action, "create_missing_child");
   assert.equal(parseLiveSheetId("1017"), 1017);
 
-  const alreadyLinked = buildQianchuanLiveSegmentLinkRepairPlan({
+  const existingChild = buildQianchuanLiveSegmentLinkRepairPlan({
     liveSheet: {
       id: 1017,
-      schedule_entry_id: 1117,
-      segment_no: 2,
-      has_actual_input: true,
+      status: "pending",
+      occurrence_state: "waiting",
     },
     qianchuanSheet: { id: 973, live_data_sheet_id: 1017 },
   });
-  assert.equal(alreadyLinked.canApply, false);
-  assert.deepEqual(alreadyLinked.reasons, ["qianchuan_sheet_already_linked"]);
+  assert.equal(existingChild.canApply, true);
+  assert.equal(existingChild.action, "synchronize_existing_child");
 
-  const primary = buildQianchuanLiveSegmentLinkRepairPlan({
+  const deleted = buildQianchuanLiveSegmentLinkRepairPlan({
     liveSheet: {
       id: 1012,
-      schedule_entry_id: 1117,
-      segment_no: 1,
-      has_actual_input: true,
-      business_date: new Date("2026-08-21T00:00:00.000Z"),
-      start_minute: 360,
-      end_minute: 457,
+      status: "not_started",
+      occurrence_state: "not_started",
     },
-    scheduledQianchuanSheet: { id: 968, schedule_entry_id: 1117, live_data_sheet_id: null },
   });
-  assert.equal(primary.canApply, true);
-  assert.equal(primary.action, "link_primary_qianchuan_sheet");
-  assert.equal(primary.businessDate, "2026-08-21");
-
-  const auditedContinuation = buildQianchuanLiveSegmentLinkRepairPlan({
-    liveSheet: {
-      id: 1017,
-      schedule_entry_id: 1117,
-      segment_no: 2,
-      has_actual_input: true,
-    },
-    auditLinkedQianchuanSheets: [{ id: 973, live_data_sheet_id: null }],
-  });
-  assert.equal(auditedContinuation.canApply, true);
-  assert.equal(auditedContinuation.action, "restore_continuation_qianchuan_link");
-  assert.deepEqual(auditedContinuation.auditLinkedQianchuanDataSheetIds, [973]);
+  assert.equal(deleted.canApply, false);
+  assert.deepEqual(deleted.reasons, ["live_sheet_not_started"]);
 });

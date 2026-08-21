@@ -123,7 +123,7 @@ test("数据单视图把审核动作传给对应领域详情，不通过通知�
     assert.match(view, /ignoreCandidate/);
     assert.match(view, /restoreMetricVersion/);
   }
-  assert.match(qianchuanView, /await sheetReview\.refreshReview\(\);/);
+  assert.doesNotMatch(qianchuanView, /LiveDataSheetLinkDialog|live-data-sheet-link/);
 });
 
 test("直播数据单在版本读取失败时可重试且禁止误确认，演示字段不重复累计观看人数", () => {

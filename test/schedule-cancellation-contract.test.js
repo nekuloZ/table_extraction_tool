@@ -7,7 +7,7 @@ function source(...parts) {
   return fs.readFileSync(path.join(__dirname, "..", ...parts), "utf8");
 }
 
-test("请假取消保留排班审计，只将未录入实际数据的数据单改为未开播", () => {
+test("请假取消保留排班审计，并将全部关联父子数据单冻结为未开播", () => {
   const migrations = source("src", "db", "migrations.js");
   const repository = source(
     "src",
@@ -27,20 +27,11 @@ test("请假取消保留排班审计，只将未录入实际数据的数据单�
   assert.match(migrations, /ADD COLUMN IF NOT EXISTS cancellation_reason TEXT/);
   assert.match(repository, /async cancelEntry\(id, expectedRevision, cancellationReason\)/);
   assert.match(repository, /status = 'not_started',[\s\S]*occurrence_state = 'not_started'/);
-  assert.match(repository, /occurrence_state = 'waiting'[\s\S]*has_actual_input = FALSE/);
+  assert.match(repository, /WHERE live_data_sheet_id = ANY\(\$1::bigint\[\]\)/);
+  assert.doesNotMatch(repository, /FROM qianchuan_data_sheets AS sheet\s+WHERE sheet\.schedule_entry_id/);
   assert.doesNotMatch(cancelEntrySource, /schedule_entry_id = NULL/);
   assert.match(repository, /cancelled_at IS NULL/);
-  assert.doesNotMatch(
-    projection,
-    /schedule_entry_id = NULL/,
-    "投影重试同样不得解除实际数据单的排班追溯关联"
-  );
-  assert.equal(
-    (repository.match(/version\.version_data -> 'baseMetrics'/g) || []).length,
-    2,
-    "空的 continuation_recompute 版本不能作为实际直播事实"
-  );
-  assert.match(repository, /COALESCE\(version\.version_data -> 'baseMetrics', '\{\}'::jsonb\) <> '\{\}'::jsonb/);
+  assert.match(projection, /schedule_entry_id: null/);
   assert.match(projection, /schedule_date = \$1::date[\s\S]*cancelled_at IS NULL/);
 });
 
@@ -58,6 +49,6 @@ test("锁定排班菜单提供请假取消入口，并明确提示数据单后�
   assert.match(view, /取消本场（请假）/);
   assert.match(view, /handleContextCancel/);
   assert.match(actions, /api\.post\(`\/api\/schedules\/\$\{entry\.id\}\/cancel`/);
-  assert.match(actions, /未录入实际数据的数据单将标记为未开播/);
-  assert.match(actions, /已有实际数据会保留/);
+  assert.match(actions, /关联直播数据单及其千川子数据单会统一冻结为未开播/);
+  assert.match(actions, /不能再上传、修改或恢复/);
 });

@@ -101,14 +101,14 @@ test("编辑实际数据单从直播间配置读取账号，并保留历史账�
   assert.match(roomAccounts, /current && !configured\.includes\(current\)/);
 });
 
-test("关联直播数据单的千川单仍独立维护，关联只作为对比归属", () => {
+test("千川单由直播数据单自动创建，页面不提供人工重绑入口", () => {
   const detail = source("qianchuan-data", "components", "SheetDetail.jsx");
-  const dialog = source("qianchuan-data", "components", "ContextDialog.jsx");
+  const view = source("views", "QianchuanDataView.jsx");
 
-  assert.match(detail, /关联直播数据单/);
-  assert.match(detail, /仅用于对比归属，千川数据仍独立维护/);
-  assert.match(dialog, /千川数据独立录入与计算/);
-  assert.match(dialog, /不会同步或覆盖本单数据/);
+  assert.doesNotMatch(detail, /关联直播数据单|调整直播关联/);
+  assert.doesNotMatch(view, /LiveDataSheetLinkDialog|live-data-sheet-link/);
+  assert.match(detail, /场次信息由绑定的直播数据单同步/);
+  assert.doesNotMatch(detail, /调整千川场次信息/);
 });
 
 test("中控按全量排班边界自动计算，周视图查看交接、月视图仅展示概览", () => {

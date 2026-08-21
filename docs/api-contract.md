@@ -71,17 +71,17 @@
 | POST | `/api/live-data-sheets/:id/actual-segments` | 在已记录实际结束时间后新增续播数据单，body：`startMinute`、`endMinute` |
 | PATCH | `/api/live-data-sheets/:id/continuation` | 覆盖接播判断 |
 
-同一 `scheduleEntryId` 可关联多张直播数据单，响应中的 `segmentNo` 从 1 开始递增。续播段不能与同一原排班的已有实际时段重叠；创建时锁定来源数据单和同排班范围，但不使用来源数据单的 `revision` 拒绝创建，避免采集刷新造成误拦截。新增续播会在同一事务自动创建并绑定一张独立千川数据单，响应包含 `qianchuanDataSheetId`；该千川单不占用 `scheduleEntryId`，只绑定新建的直播数据单，因此排班投影不会覆盖它。已关联的千川数据单会在首次关联及直播实际信息修改时，于同一事务同步场次上下文（日期、直播间、主播、账号、运营、起止时间），并重算千川派生指标。千川的插件、OCR、人工原始指标和证据版本不会被直播字段覆盖。
+同一 `scheduleEntryId` 可关联多张直播数据单，响应中的 `segmentNo` 从 1 开始递增。排班创建直播主场数据单时，必须在同一事务创建并绑定一张千川子数据单，响应包含 `qianchuanDataSheetId`；新增续播时也按同一规则创建新的直播/千川单对。所有新千川单只绑定其父直播单，`scheduleEntryId` 为 `null`，排班不得直接投影或覆盖千川单。续播段不能与同一原排班的已有实际时段重叠；创建时锁定来源数据单和同排班范围，但不使用来源数据单的 `revision` 拒绝创建，避免采集刷新造成误拦截。直播实际信息修改时，在同一事务同步场次上下文（日期、直播间、主播、账号、运营、起止时间、接播标记）并重算千川派生指标；千川的插件、OCR、人工原始指标和证据版本不会被直播字段覆盖。
 
 `PATCH /api/live-data-sheets/:id/context` 的实际主播只接收 `actualStreamerId`。服务端在同一事务中从 `schedule_streamers` 读取档案并写入不可伪造的名称快照；客户端提交的名称不作为身份依据。要清除已确认身份，必须同时提交 `actualStreamerId: null` 与 `markActualStreamerUnresolved: true`；未知 ID 返回 `409 ACTUAL_STREAMER_NOT_FOUND`。
 
 ### 4.1 数据单输入、版本与所有权
 
-- 排班投影只生成数据单上下文；它不是指标来源。插件是正常自动输入来源；有截图时，OCR 是两阶段补录/修正工具；截图也缺失时，运营可按人工核算提交带原因的候选。
+- 排班投影只生成直播主场数据单及其场次上下文，并在同一事务创建千川子单；它不是任一领域的指标来源。插件是正常自动输入来源；有截图时，OCR 是两阶段补录/修正工具；截图也缺失时，运营可按人工核算提交带原因的候选。
 - `GET /:id/review` 是数据单详情的唯一读模型：`currentVersion` 用于 `needs_review` 页面主指标，`confirmedVersion` 用于“上次确认”对照；经营汇总和导出只读取 `completed` 的确认版本。
 - OCR 第一步只保存证据和预览，不产生指标覆盖；第二步创建待确认候选。无截图的人工核算也只创建 `manual_calculated` 候选，必须填写核算原因。两种候选都要显式采用才会切换当前版本。已完成单或其下游已完成时，必须走 `reopen-and-adopt`，不得普通采用。
 - 值状态由领域 `metricRegistry` 返回：基础字段缺失为“待补录”，派生字段依赖缺失为“不可计算/待补录”，真实 `0` 仍是有效零值。前端不得用旧值或 `0` 伪装缺失。
-- 历史/孤儿单返回 `readOnlyReason`，仅可查看版本与证据时间线；补录、归属、采用、忽略、重开和确认均不可用。
+- 排班删除时，关联直播单及其千川子单转为 `not_started`，不出现在业务前端、详情、插件目标或待处理消息中；后端仅保留版本与证据审计，不能恢复、重绑或写入。其他历史/孤儿单返回 `readOnlyReason`，仅可查看版本与证据时间线；补录、归属、采用、忽略、重开和确认均不可用。
 - 旧全局 `/api/snapshots/:id/image` 仅作为既有/新 OCR 证据的受控读取地址；它不再是数据单的截图池或输入写入口。
 
 ### 4.2 全局数据单待处理摘要
@@ -162,7 +162,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/qianchuan-data-sheets?date=YYYY-MM-DD` | 只读列出当天当前千川数据单；历史孤儿另在 `historicalSheets` 与 `historyCount` 返回 |
+| GET | `/api/qianchuan-data-sheets?date=YYYY-MM-DD` | 只读列出当天可见直播数据单的一对一千川子单；`not_started` 与无唯一父直播单的历史记录不进入业务列表 |
 | GET | `/api/qianchuan-data-sheets/:id` | 获取单张千川数据单 |
 | GET | `/api/qianchuan-data-sheets/:id/review` | 获取当前候选、上次确认版本、指标 registry、完成阻断项、证据时间线和重开计划 |
 | GET | `/api/qianchuan-data-sheets/:id/input-evidence` | 仅读取该单版本化输入及证据摘要 |
@@ -177,8 +177,9 @@
 | POST | `/api/qianchuan-data-sheets/:id/input-candidates/:inputVersionId/reopen-and-adopt` | 以完整 revision 集合原子重开整条已完成链路后采用 |
 | POST | `/api/qianchuan-data-sheets/:id/confirm` | 以当前待确认版本确认；缺少领域 `completionBlockers` 时返回 `409` |
 | POST | `/api/qianchuan-data-sheets/:id/reset` | 重置清零 |
-| PATCH | `/api/qianchuan-data-sheets/:id/context` | 可修正千川自身上下文；已关联直播数据单后，下一次直播实际信息保存会以直播场次上下文重新同步共享字段 |
-| PATCH | `/api/qianchuan-data-sheets/:id/continuation` | 覆盖接播判断 |
+| PATCH | `/api/qianchuan-data-sheets/:id/context` | 仅允许千川专属展示字段；日期、主播、直播间、账号、运营、实际起止和接播标记由父直播数据单同步，修改这些共享字段返回 `409` |
+
+千川插件提交一律先通过 `input-submission-targets` 取得服务端签发的 `sheetId`、`token`、`submissionKey` 和目标 `revision`，再调用 `input-submissions`。所有新千川单均由父直播数据单创建，`scheduleEntryId = null`；客户端不得以排班 ID 重新定位、拒绝或替换这个目标。不存在人工“关联直播数据单”或手工覆盖接播的 API；接播判断始终来自父直播实际场次拓扑。签发接口只返回可见且可写的千川子单；没有目标时必须返回机器可读原因。自动上传的时间窗口使用目标数据单自身的 `businessDate`、`startMinute` 与 `endMinute`。
 
 ## 6. 千川素材
 

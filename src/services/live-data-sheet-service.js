@@ -1053,9 +1053,11 @@ function createLiveDataSheetService({
   return {
     async listDay(value = toShanghaiDate(now())) {
       const businessDate = normalizeDate(value);
-      const partitioned = partitionSheetsByHistory(
-        await repository.listByBusinessDate(businessDate)
+      const visibleRows = (await repository.listByBusinessDate(businessDate)).filter(
+        (sheet) => String(readField(sheet, "status") || "") !== "not_started" &&
+          String(readField(sheet, "occurrence_state") || "") !== "not_started"
       );
+      const partitioned = partitionSheetsByHistory(visibleRows);
       sortSheetsByStartAndRoom(partitioned.current);
       sortSheetsByStartAndRoom(partitioned.history);
       const sheets = partitioned.current.map(serializeSheet);

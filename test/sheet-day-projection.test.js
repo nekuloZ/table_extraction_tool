@@ -122,19 +122,14 @@ test("排班投影按条目决定创建、更新、跳过或保留事实", () =>
   );
 });
 
-test("千川或直播已有实际事实时，只保留本条排班的数据单对", () => {
+test("千川自身事实不阻止直播排班上下文更新，直播事实仍会保留", () => {
   const qianchuanFact = resolveScheduleProjectionChange({
     snapshot: snapshot({ endMinute: 780, scheduleRevision: 2 }),
     existing: liveSheet(),
     qianchuan: qianchuanSheet({ raw_metrics: { gmv: 100 } }),
   });
-  assert.equal(qianchuanFact.operation, "preserve");
-  assert.deepEqual(qianchuanFact.preserved.facts, [{
-    domain: "qianchuan",
-    sheetId: 21,
-    scheduleEntryId: 101,
-    signals: ["raw_metrics"],
-  }]);
+  assert.equal(qianchuanFact.operation, "update");
+  assert.equal(qianchuanFact.preserved, undefined);
 
   const liveFact = resolveScheduleProjectionChange({
     snapshot: snapshot({ endMinute: 780, scheduleRevision: 2 }),
@@ -171,6 +166,7 @@ test("新建千川预填单只保存显式实际数据单关联，不复制实�
   });
 
   assert.equal(qianchuan.live_data_sheet_id, 11);
+  assert.equal(qianchuan.schedule_entry_id, null);
   assert.deepEqual(qianchuan.actual_context, {});
   assert.equal(Object.hasOwn(qianchuan, "actual_streamer_id"), false);
   assert.equal(Object.hasOwn(qianchuan, "actual_streamer_name_snapshot"), false);

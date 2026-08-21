@@ -37,7 +37,7 @@ export function scheduleRecovery(error) {
         details,
         mode: "warning",
         action: "manual_review",
-        message: "该场次已有实际直播数据，不能取消；请在直播数据单修正实际时间。",
+        message: "该场次状态已变化；请刷新后确认是否已冻结为未开播。",
       };
     case "SCHEDULE_CANCEL_ONLY_LOCKED":
       return {

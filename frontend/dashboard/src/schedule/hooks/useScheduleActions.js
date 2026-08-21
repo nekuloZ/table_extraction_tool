@@ -367,7 +367,7 @@ export function useScheduleActions({
     setContextMenu(null);
     if (!entry?.isLocked) return;
     const confirmed = window.confirm(
-      "确定取消本场（请假）吗？排班会从当前排班和中控计算中移除；未录入实际数据的数据单将标记为未开播。已有实际数据会保留，后续请在数据单中修正实际信息。"
+      "确定取消本场（请假）吗？排班会从当前排班和中控计算中移除；关联直播数据单及其千川子数据单会统一冻结为未开播，仅保留后端审计，不能再上传、修改或恢复。"
     );
     if (!confirmed) return;
     try {
@@ -376,7 +376,7 @@ export function useScheduleActions({
       });
       await refresh();
       setSelectedIds(new Set());
-      showOperationFeedback("已取消本场；未录入实际数据的数据单已标记为未开播。");
+      showOperationFeedback("已取消本场；关联直播数据单及其千川子数据单已冻结为未开播。");
     } catch (error) {
       await recoverScheduleOperation(error);
     }

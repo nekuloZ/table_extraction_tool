@@ -9,7 +9,7 @@ import {
   qianchuanFeedbackMessage,
 } from "@/qianchuan-data/lib/sheetDetailModel";
 import { Button } from "@tremor/react";
-import { ArrowLeft, Eye, Edit, Link2, RotateCcw } from "lucide-react";
+import { ArrowLeft, Eye, RotateCcw } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
 import { SheetNavigationControls } from "@/components/SheetNavigationControls";
 import { MetricVersionMetrics } from "@/sheets/MetricVersionMetrics";
@@ -32,8 +32,6 @@ export function SheetDetail({
   onRestoreMetricVersion,
   onConfirm,
   onReset,
-  onContextOpen,
-  onLiveDataSheetLinkOpen,
   onImageOpen,
   onRefresh,
   revisionConflict,
@@ -175,23 +173,6 @@ export function SheetDetail({
           </div>
           <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row md:items-center">
             <SheetNavigationControls {...navigation} />
-            <Button
-              variant="secondary"
-              icon={Link2}
-              onClick={onLiveDataSheetLinkOpen}
-              className="shrink-0 w-full md:w-auto"
-            >
-              {sheet.liveDataSheetId ? "调整直播关联" : "关联直播数据单"}
-            </Button>
-            <Button
-              variant="secondary"
-              icon={Edit}
-              onClick={onContextOpen}
-              disabled={isReadOnly}
-              className="shrink-0 w-full md:w-auto"
-            >
-              调整千川场次信息
-            </Button>
           </div>
         </div>
         {isReadOnly && (
@@ -201,7 +182,7 @@ export function SheetDetail({
         )}
         {sheet.liveDataSheetId && !isReadOnly && (
           <p className="mt-3 text-xs text-ed-muted">
-            已显式关联实际直播数据单；仅用于对比归属，千川数据仍独立维护。
+            场次信息由绑定的直播数据单同步；千川仅独立维护其原始指标、证据和备注。
           </p>
         )}
       </div>

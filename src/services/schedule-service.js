@@ -1706,7 +1706,7 @@ function createScheduleService({
           async (commands) => {
             const current = await commands.getEntry(id);
             if (!current) throw scheduleError("排班记录不存在", 404);
-            assertScheduleEntriesEditable([current]);
+            // 删除是最高优先级；关联数据单会在同一事务转为只读审计历史。
             const overlap = await commands.findOverlap(entry, id);
             if (overlap) {
               throw scheduleError("该直播间已有重叠排班", 409, "SCHEDULE_OVERLAP");
@@ -1926,37 +1926,15 @@ function createScheduleService({
               "SCHEDULE_CANCEL_ONLY_LOCKED"
             );
           }
-          if (
-            typeof commands.listCancellationSheets !== "function" ||
-            typeof commands.cancelEntry !== "function"
-          ) {
+          if (typeof commands.cancelEntry !== "function") {
             throw scheduleError(
               "当前存储层不支持请假取消排班",
               503,
               "SCHEDULE_CANCELLATION_UNAVAILABLE"
             );
           }
-          const linked = await commands.listCancellationSheets(id);
-          const factualSheets = [
-            ...(linked.liveSheets || []).map((sheet) => ({
-              sheetType: "live",
-              sheetId: Number(sheet.id),
-              signals: cancellationFactSignals(sheet),
-            })),
-            ...(linked.qianchuanSheets || []).map((sheet) => ({
-              sheetType: "qianchuan",
-              sheetId: Number(sheet.id),
-              signals: cancellationFactSignals(sheet),
-            })),
-          ].filter((sheet) => sheet.signals.length > 0);
-          if (factualSheets.length) {
-            throw scheduleError(
-              "已有实际直播数据，不能取消本场；请在数据单修正实际时间。",
-              409,
-              "SCHEDULE_CANCELLATION_HAS_ACTUAL",
-              { sheets: factualSheets }
-            );
-          }
+          // 排班取消与删除同样是最高优先级：关联数据单仅转为审计历史，
+          // 保留事实版本和截图，但不再阻塞排班操作。
           const cancelled = await commands.cancelEntry(
             id,
             revision,

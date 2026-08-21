@@ -158,24 +158,6 @@ function createQianchuanDataSheetsRouter({
     }
   });
 
-  router.get("/:id/live-data-sheet-link-candidates", async (req, res, next) => {
-    try {
-      res.json({ data: await service.listLiveDataSheetLinkCandidates(req.params.id) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  router.post("/:id/live-data-sheet-link", async (req, res, next) => {
-    try {
-      const data = await service.bindLiveDataSheet(req.params.id, req.body || {});
-      await notify(req, data, "live_data_sheet_linked", ["liveDataSheetId"]);
-      res.json({ data });
-    } catch (error) {
-      next(error);
-    }
-  });
-
   router.post(
     "/:id/ocr-previews",
     uploadLimiter,

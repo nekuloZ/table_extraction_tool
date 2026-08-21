@@ -8,13 +8,16 @@ function hasActualInput(sheet = {}) {
 }
 
 function historyClassification(sheet = {}, { liveSheet } = {}) {
+  // 排班删除是最高优先级：保留数据库证据供审计，但绝不再作为业务数据单。
+  if (String(sheet.status || "") === "not_started" || String(sheet.occurrence_state || sheet.occurrenceState || "") === "not_started") {
+    return { isHistory: true, readOnlyReason: "SCHEDULE_DELETED" };
+  }
   if (sheet.live_data_sheet_id !== undefined || sheet.liveDataSheetId !== undefined) {
     const liveDataSheetId = sheet.live_data_sheet_id ?? sheet.liveDataSheetId;
-    // 千川可以先独立录入，随后才由运营显式关联实际直播数据单；未关联本身不是历史。
+    // 千川业务单只能是直播实际场次的子单。旧的无父单记录仍保留在库中，
+    // 但不能再通过人工关联恢复为业务数据单。
     if (liveDataSheetId === null || liveDataSheetId === undefined) {
-      return hasScheduleEntryReference(sheet) || hasActualInput(sheet)
-        ? { isHistory: false, readOnlyReason: null }
-        : { isHistory: true, readOnlyReason: "SCHEDULE_DELETED" };
+      return { isHistory: true, readOnlyReason: "MISSING_LIVE_SOURCE" };
     }
     if (
       sheet.live_source_missing === true ||

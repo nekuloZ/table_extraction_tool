@@ -44,16 +44,10 @@ test("千川数据单 API 支持确认和重置清零", async () => {
   assert.deepEqual(calls[1], ["reset", "8"]);
 });
 
-test("千川数据单 API 只通过显式接口关联实际直播数据单", async () => {
-  const calls = [];
+test("千川数据单 API 不允许人工重绑直播数据单", async () => {
   const app = createApp({
     config: { trustProxy: false },
-    qianchuanDataSheetRouter: createRouter({
-      async bindLiveDataSheet(id, input) {
-        calls.push([id, input]);
-        return { id: Number(id), liveDataSheetId: input.liveDataSheetId };
-      },
-    }),
+    qianchuanDataSheetRouter: createRouter({}),
   });
 
   const response = await request(app)
@@ -68,35 +62,21 @@ test("千川数据单 API 只通过显式接口关联实际直播数据单", asy
     .patch("/api/qianchuan-data-sheets/8/continuation")
     .send({ mode: "manual_yes", predecessorSheetId: 7 });
 
-  assert.equal(response.status, 200);
-  assert.deepEqual(calls, [["8", {
-    liveDataSheetId: 31,
-    expectedRevision: 4,
-    liveExpectedRevision: 9,
-    reason: "核对实际场次",
-  }]]);
+  assert.equal(response.status, 404);
   assert.equal(removedContinuation.status, 404);
 });
 
-test("千川数据单 API 只展示实际录入的人工关联候选", async () => {
+test("千川数据单 API 不再暴露人工关联候选", async () => {
   const app = createApp({
     config: { trustProxy: false },
-    qianchuanDataSheetRouter: createRouter({
-      async listLiveDataSheetLinkCandidates(id) {
-        assert.equal(id, "8");
-        return [{ id: 31, occurrenceState: "recorded", revision: 9 }];
-      },
-    }),
+    qianchuanDataSheetRouter: createRouter({}),
   });
 
   const response = await request(app).get(
     "/api/qianchuan-data-sheets/8/live-data-sheet-link-candidates"
   );
 
-  assert.equal(response.status, 200);
-  assert.deepEqual(response.body.data, [
-    { id: 31, occurrenceState: "recorded", revision: 9 },
-  ]);
+  assert.equal(response.status, 404);
 });
 
 test("千川数据单 API 只列出待归属插件输入，并通过稳定 ID 归属", async () => {

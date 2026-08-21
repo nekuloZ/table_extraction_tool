@@ -365,6 +365,7 @@ function sortSheetsByStartAndRoom(rows) {
 }
 
 function statusAfterCalculation(calculation, keepCompleted = false) {
+  if (calculation?.waitingPredecessor) return "waiting_predecessor";
   return keepCompleted ? "completed" : "needs_review";
 }
 

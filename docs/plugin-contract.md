@@ -12,8 +12,8 @@ aliases:
 
 # 页面采集插件契约
 
-更新日期：2026-08-11
-当前插件：`extensions/qianchuan-material-capture/manifest.json` `0.2.23`
+更新日期：2026-08-21
+当前插件源码：`extensions/qianchuan-material-capture/manifest.json` `0.2.26`
 
 > [!warning] 稳定入口
 > 新增或修改浏览器采集能力时，以本文和 [截图、OCR 与采集执行器](modules/capture-and-snapshots.md) 为准。`docs/plans/` 下的采集方案是历史记录，不是当前实现契约。
@@ -105,8 +105,8 @@ aliases:
 | `profileId` | 页面 | 当前动作 | 输出 | 正式入口 |
 | --- | --- | --- | --- | --- |
 | `qianchuan_material` | 千川推广详情页 | 读取直播间画面、视频、AIGC tab 的累计表格 | 素材 rows、tab summary、分页元数据 | `POST /api/qianchuan-materials/import` |
-| `qianchuan_dashboard` | 千川业务全屏 | DOM 结构化桥接，读取完整 36 字段 | 当前排班的完整千川快照、趋势与动作证据 | `POST /api/qianchuan-data-sheets/schedule/:scheduleEntryId/structured-import` |
-| `compass_live_dashboard` | 直播大屏 | DOM 结构化桥接 | 当前场次最新结构化快照 | `POST /api/live-data-sheets/:id/import` |
+| `qianchuan_dashboard` | 千川业务全屏 | DOM 结构化桥接，读取完整 36 字段 | 当前实际数据单的完整千川快照、趋势与动作证据 | `GET /api/qianchuan-data-sheets/input-submission-targets` → `POST /api/qianchuan-data-sheets/input-submissions` |
+| `compass_live_dashboard` | 直播大屏 | DOM 结构化桥接 | 当前实际数据单最新结构化快照 | `GET /api/live-data-sheets/input-submission-targets` → `POST /api/live-data-sheets/input-submissions` |
 | `buyin competitor` | buyin 达人广场/达人主页 | 抖音号搜索、达人主页、场景分析表格 | profile、场次、详情页 URL、分页信息 | `POST /api/competitors/import` |
 
 新增页面时，只新增 profile 和对应页面 adapter；不要复制一套定时器、上传器或执行器状态。
@@ -169,8 +169,9 @@ aliases:
 - 结构化记录保留直播间、账号、开播时间、结束时间、核心指标和商品表格；账号继承当前直播大屏执行器绑定值。
 - `平均在线人数` 是大屏的过程指标，不等同于直播数据单里的“下播/接播前在线人数”；两者不能互相替代。
 - 数值解析仅在真实缩写形式（如 `2.98万`）换算单位；带千分位的完整金额旁出现的视觉单位提示（如 `¥13,632` 与独立 `万`）不参与换算。
-- 实际数据段结束、手动提交或提前下播时，插件先以排班范围筛选，再以具体实际数据单 ID 定位目标段：罗盘调用 `POST /api/live-data-sheets/:id/import`，千川调用 `POST /api/qianchuan-data-sheets/:id/structured-import`。同一计划排班出现续播时，每一段拥有独立提交键，不会写回第 1 段。千川只提交页面全屏读取完整的 36 个原始字段；接播扣减、派生计算和人工确认继续由工作台既有流程负责。
-- 罗盘以“排班 + liveRoomId + 开播时间 + 数据单”、千川以“排班 + 数据单”生成稳定提交键；服务端原子认领后同一实际数据段只允许成功写入一次。确认后的数据单直接保护，自动上传不会覆盖人工修正；最近快照超过 5 分钟不会提交，避免把过期页面数据写入数据单。
+- 实际数据段结束、手动提交或提前下播时，插件先按已绑定的直播间和账号筛选，再以服务端签发的具体实际数据单 `sheetId` 定位目标段。罗盘和千川均使用“签发目标 → `input-submissions`”的版本化提交协议；同一计划排班出现续播时，每一段拥有独立提交键，不会写回第 1 段。千川只提交页面全屏读取完整的 36 个原始字段；接播扣减、派生计算和人工确认继续由工作台既有流程负责。
+- 所有新千川单的 `scheduleEntryId` 均为空。插件不得因此拒绝手动提交、跳过自动上传或把数据回写主场；也不得把排班 ID 作为辅助定位键。自动上传截止时间直接取签发目标的业务日期与实际起止时间；提交后仍使用同一个 `sheetId`。
+- 罗盘以“实际数据单 + liveRoomId + 开播时间”、千川以“实际数据单 + 当前页面会话”生成稳定提交键。服务端原子认领后同一实际数据段只允许成功写入一次。确认后的数据单直接保护，自动上传不会覆盖人工修正；最近快照超过 5 分钟不会提交，避免把过期页面数据写入数据单。
 - 直播大屏不再提供截图/OCR 兜底。`live_end_time` 是实际结束时间来源，当前仅随插件提交状态保存；“实际结束时间提醒中控调整排班”仍属于后续工作台能力。
 - 超过 90 秒没有新状态时，直播大屏右侧抽屉显示“数据过期”；同步失败会保留在本机状态中并显示原因。
 
@@ -247,6 +248,13 @@ aliases:
 - 新电脑默认待授权；授权后所有安装实例都通过 `installationId + deviceCredential` 读取该电脑拥有的连接。原始电脑凭据只保存在代理目录，服务端仅保存哈希。
 - 旧版已授权浏览器实例在升级后首次登记时并入电脑：授权状态、连接、租约和其他安装实例同步迁移。
 - 无法确定电脑归属的旧连接仅在管理端可见，必须由正确电脑重新认领，不能自动共享给其他同事。
+
+#### 千川数据单目标（已确认架构）
+
+- 千川自动上传、手动上传与“立即重试”必须先请求 `GET /api/qianchuan-data-sheets/input-submission-targets`，并只使用响应中的 `sheetId + token + revision + submissionKey` 调用 `POST /api/qianchuan-data-sheets/input-submissions`。
+- 千川目标是其父直播数据单的一对一子单。插件不得按 `scheduleEntryId`、主播姓名、直播间名称、相邻时段或页面显示顺序重新查找目标；这些信息只能用于展示和诊断。
+- 自动窗口完全使用签发目标的 `businessDate`、`startMinute`、`endMinute`。服务端没有签发目标时，插件必须展示原因并停止，不得制造队列任务、猜测目标或伪报已上传。
+- 排班删除后，父直播单和其千川子单转为 `not_started`；签发接口不得返回它们，插件必须停止自动任务并隐藏手动提交/重试入口。以后新建排班产生的是新的目标，旧目标不能恢复或复用。
 
 ### 4.5.3 连接调度（P2）
 
@@ -445,9 +453,9 @@ content script 会：
 | 场景 | 方法和路径 |
 | --- | --- |
 | 素材正式入库 | `POST /api/qianchuan-materials/import` |
-| 直播截图正式上传（历史/手工流程） | `POST /api/live-data-sheets/auto-upload` |
-| 直播大屏结构化提交 | `POST /api/live-data-sheets/:id/import` |
-| 千川截图正式上传 | `POST /api/qianchuan-data-sheets/auto-upload` |
+| 直播截图正式上传（历史/手工流程） | OCR 预览 → OCR candidate；不作为大屏结构化提交入口 |
+| 直播大屏结构化提交 | `GET /api/live-data-sheets/input-submission-targets` → `POST /api/live-data-sheets/input-submissions` |
+| 千川大屏结构化提交 | `GET /api/qianchuan-data-sheets/input-submission-targets` → `POST /api/qianchuan-data-sheets/input-submissions` |
 | 采集实验日志 | `POST /api/capture-lab/runs` |
 | 同行搜索/详情入库 | `POST /api/competitors/import` |
 | 同行待补采 profile | `GET /api/competitors/profiles` |

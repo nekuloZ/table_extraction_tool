@@ -126,7 +126,7 @@ test("直播和千川日接口都暴露同一只读 integrity 合同", async () 
         return [
           {
             id: 51,
-            schedule_entry_id: 501,
+            live_data_sheet_id: 61,
             business_date: "2026-08-15",
             room_name: "直播间 1",
             start_minute: 600,
@@ -134,6 +134,16 @@ test("直播和千川日接口都暴露同一只读 integrity 合同", async () 
             status: "pending",
           },
         ];
+      },
+    },
+    liveDataSheetRepository: {
+      async listByIds(ids) {
+        return ids.map((id) => ({
+          id,
+          schedule_entry_id: 501,
+          has_actual_input: true,
+          occurrence_state: "recorded",
+        }));
       },
     },
     inputVersionRepository,
