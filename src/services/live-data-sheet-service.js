@@ -39,7 +39,10 @@ const { runSheetLifecycleTransaction } = require("./sheet-lifecycle-transaction"
 const { historyClassification, partitionSheetsByHistory } = require("./sheet-history-classifier");
 const { createSheetInputAdoptionService } = require("./sheet-input-adoption-service");
 const { buildSheetReviewPresentation } = require("./sheet-review-presentation");
-const { metricVersionBaseMetrics } = require("./sheet-metric-version-values");
+const {
+  isMetricRecalculationNoop,
+  metricVersionBaseMetrics,
+} = require("./sheet-metric-version-values");
 const { sheetRevisionConflict } = require("./sheet-errors");
 const { LIVE_METRIC_REGISTRY } = require("../domain/live-metric-registry");
 const { createStorageEvidenceVerifier } = require("./sheet-input-evidence");
@@ -257,6 +260,9 @@ function createLiveDataSheetService({
     });
     const baseMetrics = metricVersionBaseMetrics(currentVersion);
     if (!Object.keys(baseMetrics).length) {
+      if (isMetricRecalculationNoop({ sheet, version: currentVersion })) {
+        return {};
+      }
       throw sheetError("当前指标版本缺少不可变来源值，不能重算", {
         status: 409,
         code: "SHEET_RECALCULATION_VERSION_MISSING",

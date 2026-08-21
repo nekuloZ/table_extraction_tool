@@ -466,6 +466,126 @@ test("编辑实际信息后将已采用输入同步为新的可确认指标版�
   assert.equal(qianchuanSyncCalls[0].liveSheet.end_minute, 600);
 });
 
+test("编辑无指标数据单的实际时间不会误判为指标来源缺失", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 8,
+      revision: 4,
+      business_date: "2026-06-22",
+      room_id: 1,
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      occurrence_state: "waiting",
+      has_actual_input: false,
+    },
+  ]);
+  const versionCalls = [];
+  const qianchuanSyncCalls = [];
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    versionRepository: {
+      async findCurrentVersion() {
+        return {
+          id: 1840,
+          version_data: {
+            calculationVersion: "historical-sheet-retirement-v1",
+          },
+        };
+      },
+      async appendCurrentVersion(input) {
+        versionCalls.push(input);
+      },
+    },
+    actualSegmentRepository: {
+      async resolveActualContext() {
+        return { room_id: 1 };
+      },
+      async updateLiveContext({ context }) {
+        const row = repository.rows[0];
+        Object.assign(row, context, {
+          context_overridden: true,
+          has_actual_input: true,
+        });
+        return { liveSheet: row };
+      },
+    },
+    qianchuanDataSheetService: {
+      async syncFromLiveDataSheet(input) {
+        qianchuanSyncCalls.push(input);
+      },
+    },
+  });
+
+  const result = await service.saveActualInfo(8, {
+    context: { startMinute: 615, endMinute: 735 },
+  });
+
+  assert.equal(result.startMinute, 615);
+  assert.equal(result.endMinute, 735);
+  assert.equal(versionCalls.length, 0);
+  assert.equal(qianchuanSyncCalls.length, 1);
+  assert.equal(qianchuanSyncCalls[0].liveSheet.id, 8);
+});
+
+test("已有指标输入证据但缺少不可变来源值时仍拒绝实际时间重算", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 8,
+      revision: 4,
+      business_date: "2026-06-22",
+      room_id: 1,
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      operator_name: "陈豪",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      occurrence_state: "waiting",
+      has_actual_input: false,
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    versionRepository: {
+      async findCurrentVersion() {
+        return {
+          id: 1840,
+          input_version_id: 23,
+          version_data: {},
+        };
+      },
+    },
+    actualSegmentRepository: {
+      async resolveActualContext() {
+        return { room_id: 1 };
+      },
+      async updateLiveContext({ context }) {
+        const row = repository.rows[0];
+        Object.assign(row, context, {
+          context_overridden: true,
+          has_actual_input: true,
+        });
+        return { liveSheet: row };
+      },
+    },
+  });
+
+  await assert.rejects(
+    () => service.saveActualInfo(8, {
+      context: { startMinute: 615, endMinute: 735 },
+    }),
+    (error) => error?.code === "SHEET_RECALCULATION_VERSION_MISSING"
+  );
+});
+
 test("实际数据单可新增断播后的续播段，并保留同一原排班关联", async () => {
   const rows = [
     {
