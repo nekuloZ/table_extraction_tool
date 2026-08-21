@@ -228,12 +228,13 @@ export function QianchuanDataView() {
   const handleLinkLiveDataSheet = useCallback(async (input) => {
     try {
       await linkLiveDataSheet(input);
+      await sheetReview.refreshReview();
       setFeedback({ message: "已关联实际直播数据单；千川指标保持独立。", mode: "success" });
     } catch (error) {
       setFeedback({ message: error?.message || "关联实际直播数据单失败", mode: "error" });
       throw error;
     }
-  }, [linkLiveDataSheet]);
+  }, [linkLiveDataSheet, sheetReview.refreshReview]);
 
   const handleWeekSheetSelect = useCallback((businessDate, sheetId) => {
     setPendingWeekSelection({ businessDate, sheetId });
