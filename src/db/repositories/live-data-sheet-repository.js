@@ -496,7 +496,10 @@ function createLiveDataSheetRepository(pool) {
             locked_at = COALESCE(locked_at, NOW()),
             updated_at = NOW(), revision = revision + 1
           WHERE id = $7
-            AND occurrence_state = 'waiting'
+            -- 已完成场次补录或恢复新指标版本后会回到 needs_review，
+            -- 但仍保留 recorded 作为实际直播链事实，允许复核后再次确认。
+            AND occurrence_state IN ('waiting', 'recorded')
+            AND status = 'needs_review'
             AND ($8::bigint IS NULL OR revision = $8)
           RETURNING *
         `,

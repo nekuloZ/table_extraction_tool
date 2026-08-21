@@ -179,7 +179,7 @@ test("数据单确认和实际信息写入携带完整版本条件", async () =>
 
   assert.match(
     calls[0].sql,
-    /WHERE id = \$7\s+AND occurrence_state = 'waiting'\s+AND \(\$8::bigint IS NULL OR revision = \$8\)/
+    /WHERE id = \$7[\s\S]*AND occurrence_state IN \('waiting', 'recorded'\)[\s\S]*AND status = 'needs_review'[\s\S]*AND \(\$8::bigint IS NULL OR revision = \$8\)/
   );
   assert.equal(calls[0].params.at(-1), 4);
   assert.match(calls[1].sql, /WHERE id = \$10 AND \(\$11::bigint IS NULL OR revision = \$11\)/);

@@ -179,7 +179,14 @@ function createLifecycleRepository(initial) {
       return get(id);
     },
     async confirmSheet(id, input) {
-      Object.assign(get(id), {
+      const row = get(id);
+      if (
+        !["waiting", "recorded"].includes(row.occurrence_state) ||
+        row.status !== "needs_review"
+      ) {
+        return null;
+      }
+      Object.assign(row, {
         ...input,
         status: "completed",
         occurrence_state: "recorded",
@@ -824,6 +831,42 @@ test("上传识别后先进入待确认，确认后解锁等待中的接播数�
   assert.equal(confirmed.finalMetrics.netRevenue, undefined);
   assert.equal(repository.rows[1].calculated_metrics.liveRevenue.value, 520);
   assert.equal(repository.rows[1].status, "needs_review");
+});
+
+test("已确认场次补录后回到待确认时可再次确认", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "needs_review",
+      occurrence_state: "recorded",
+      has_actual_input: true,
+      raw_metrics: {
+        liveRevenue: { value: 876, kind: "currency" },
+        dealItems: { value: 2, kind: "number" },
+        dealPeople: { value: 2, kind: "number" },
+        refundAmount: { value: 0, kind: "currency" },
+        qianchuanSpend: { value: 110.64, kind: "currency" },
+        cumulativeViewers: { value: 434, kind: "number" },
+        exposureCount: { value: 4131, kind: "number" },
+      },
+    },
+  ]);
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+
+  const confirmed = await service.confirm(1);
+
+  assert.equal(confirmed.status, "completed");
+  assert.equal(confirmed.occurrenceState, "recorded");
+  assert.equal(repository.rows[0].final_metrics.liveRevenue.value, 876);
 });
 
 test("确认插件数据时从前序不可变基础指标扣减累计值", async () => {
