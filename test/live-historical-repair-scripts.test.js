@@ -100,4 +100,17 @@ test("历史续播缺少千川绑定时只允许创建独立千川单", () => {
   assert.equal(primary.canApply, true);
   assert.equal(primary.action, "link_primary_qianchuan_sheet");
   assert.equal(primary.businessDate, "2026-08-21");
+
+  const auditedContinuation = buildQianchuanLiveSegmentLinkRepairPlan({
+    liveSheet: {
+      id: 1017,
+      schedule_entry_id: 1117,
+      segment_no: 2,
+      has_actual_input: true,
+    },
+    auditLinkedQianchuanSheets: [{ id: 973, live_data_sheet_id: null }],
+  });
+  assert.equal(auditedContinuation.canApply, true);
+  assert.equal(auditedContinuation.action, "restore_continuation_qianchuan_link");
+  assert.deepEqual(auditedContinuation.auditLinkedQianchuanDataSheetIds, [973]);
 });

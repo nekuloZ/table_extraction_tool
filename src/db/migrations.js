@@ -3961,27 +3961,6 @@ const ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS = [
         WHERE version.qianchuan_data_sheet_id = sheet.id
       )
   `,
-  `
-    INSERT INTO qianchuan_live_sheet_link_versions (
-      qianchuan_data_sheet_id, previous_live_data_sheet_id,
-      next_live_data_sheet_id, reason, created_at
-    )
-    SELECT
-      sheet.id,
-      sheet.live_data_sheet_id,
-      NULL,
-      '取消旧自动关联，待人工核对实际直播数据单',
-      NOW()
-    FROM qianchuan_data_sheets AS sheet
-    WHERE sheet.live_data_sheet_id IS NOT NULL
-  `,
-  `
-    UPDATE qianchuan_data_sheets
-    SET live_data_sheet_id = NULL,
-        updated_at = NOW(),
-        revision = revision + 1
-    WHERE live_data_sheet_id IS NOT NULL
-  `,
 ];
 
 const SHEET_DAY_PROJECTION_MIGRATIONS = [

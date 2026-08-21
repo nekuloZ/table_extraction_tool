@@ -83,6 +83,24 @@ test("直播实际信息同步只更新千川场次上下文，不写入来源�
   ]);
 });
 
+test("千川关联恢复只返回当前未绑定且有精确关联审计的行", async () => {
+  let call;
+  const repository = createQianchuanDataSheetRepository({
+    async query(text, params) {
+      call = { text, params };
+      return { rows: [{ id: 973, live_data_sheet_id: null }] };
+    },
+  });
+
+  const rows = await repository.listUnboundByLiveDataSheetLinkAuditForUpdate(1017);
+
+  assert.deepEqual(rows, [{ id: 973, live_data_sheet_id: null }]);
+  assert.match(call.text, /sheet\.live_data_sheet_id IS NULL/);
+  assert.match(call.text, /version\.next_live_data_sheet_id = \$1/);
+  assert.match(call.text, /FOR UPDATE OF sheet/);
+  assert.deepEqual(call.params, [1017]);
+});
+
 test("千川显式关联实际直播数据单时锁定双方冲突并追加关联审计", async () => {
   const calls = [];
   const responses = [

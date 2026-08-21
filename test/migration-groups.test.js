@@ -57,6 +57,10 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
   assert.match(joinedSql, /occurrence_state IN \('waiting', 'recorded', 'not_started'\)/i);
   assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS live_data_sheet_context_versions/i);
   assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS qianchuan_live_sheet_link_versions/i);
+  assert.doesNotMatch(
+    joinedSql,
+    /UPDATE qianchuan_data_sheets\s+SET live_data_sheet_id = NULL/i
+  );
 });
 
 test("迁移分组展平时拒绝重复名称和空迁移", () => {

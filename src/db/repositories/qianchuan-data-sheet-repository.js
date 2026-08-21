@@ -139,6 +139,45 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async listUnboundByLiveDataSheetLinkAudit(liveDataSheetId) {
+      const result = await pool.query(
+        `
+          SELECT sheet.*
+          FROM qianchuan_data_sheets AS sheet
+          WHERE sheet.live_data_sheet_id IS NULL
+            AND EXISTS (
+              SELECT 1
+              FROM qianchuan_live_sheet_link_versions AS version
+              WHERE version.qianchuan_data_sheet_id = sheet.id
+                AND version.next_live_data_sheet_id = $1
+            )
+          ORDER BY sheet.id ASC
+        `,
+        [liveDataSheetId]
+      );
+      return result.rows;
+    },
+
+    async listUnboundByLiveDataSheetLinkAuditForUpdate(liveDataSheetId) {
+      const result = await pool.query(
+        `
+          SELECT sheet.*
+          FROM qianchuan_data_sheets AS sheet
+          WHERE sheet.live_data_sheet_id IS NULL
+            AND EXISTS (
+              SELECT 1
+              FROM qianchuan_live_sheet_link_versions AS version
+              WHERE version.qianchuan_data_sheet_id = sheet.id
+                AND version.next_live_data_sheet_id = $1
+            )
+          ORDER BY sheet.id ASC
+          FOR UPDATE OF sheet
+        `,
+        [liveDataSheetId]
+      );
+      return result.rows;
+    },
+
     async getByScheduleEntryId(scheduleEntryId) {
       const result = await pool.query(
         `
