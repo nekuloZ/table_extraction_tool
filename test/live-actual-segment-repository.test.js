@@ -225,7 +225,9 @@ test("新建实际续播段使用调用方事务生成下一段次，且不自�
   const client = {
     async query(text, params) {
       calls.push({ text, params });
-      if (text.includes("SELECT *") && text.includes("FOR UPDATE")) return { rows: [sourceSheet] };
+      if (text.includes("SELECT\n              sheet.*") && text.includes("FOR UPDATE OF sheet")) {
+        return { rows: [sourceSheet] };
+      }
       if (text.includes("SELECT id") && text.includes("live_data_sheets")) return { rows: [] };
       if (text.includes("MAX(segment_no)")) return { rows: [{ next_segment_no: 2 }] };
       if (text.includes("INSERT INTO live_data_sheets")) {
@@ -249,7 +251,138 @@ test("新建实际续播段使用调用方事务生成下一段次，且不自�
   assert.equal(Object.hasOwn(result, "qianchuanSheet"), false);
   assert.equal(calls.some((call) => call.text.includes("qianchuan_data_sheets")), false);
   const sourceLock = calls.find(
-    (call) => call.text.includes("SELECT *") && call.text.includes("FOR UPDATE")
+    (call) =>
+      call.text.includes("SELECT\n              sheet.*") &&
+      call.text.includes("FOR UPDATE OF sheet")
   );
   assert.deepEqual(sourceLock.params, [8]);
+});
+
+test("新增续播在实际主播尚未写入时，仅继承无覆盖排班的稳定身份", async () => {
+  const calls = [];
+  const sourceSheet = {
+    id: 8,
+    schedule_entry_id: 1,
+    segment_no: 1,
+    business_date: "2026-06-22",
+    room_id: 1,
+    room_name: "直播间 1",
+    host_name: "曾广钰",
+    account_name: "大号",
+    start_minute: 600,
+    end_minute: 720,
+    actual_streamer_id: null,
+    actual_streamer_name_snapshot: null,
+    actual_context: { host_name: "曾广钰" },
+    scheduled_streamer_id: 42,
+    scheduled_streamer_name: "曾广钰",
+    scheduled_host_name_snapshot: "曾广钰",
+  };
+  const client = {
+    async query(text, params) {
+      calls.push({ text, params });
+      if (text.includes("SELECT\n              sheet.*") && text.includes("FOR UPDATE OF sheet")) {
+        return { rows: [sourceSheet] };
+      }
+      if (text.includes("SELECT id") && text.includes("live_data_sheets")) return { rows: [] };
+      if (text.includes("MAX(segment_no)")) return { rows: [{ next_segment_no: 2 }] };
+      if (text.includes("INSERT INTO live_data_sheets")) {
+        return { rows: [{ ...sourceSheet, id: 9, segment_no: 2, actual_streamer_id: 42 }] };
+      }
+      if (text.includes("INSERT INTO live_data_sheet_context_versions")) return { rows: [] };
+      return { rows: [] };
+    },
+  };
+
+  const repository = createLiveActualSegmentRepository();
+  await repository.createActualSegment({
+    client,
+    sourceSheetId: 8,
+    range: { start_minute: 760, end_minute: 900 },
+  });
+
+  const insert = calls.find((call) => call.text.includes("INSERT INTO live_data_sheets"));
+  assert.equal(insert.params[17], 42);
+  assert.equal(insert.params[18], "曾广钰");
+});
+
+test("主场后补实际主播时，只同步未出现人工身份的续播并追加审计", async () => {
+  const calls = [];
+  const current = {
+    id: 8,
+    revision: 3,
+    schedule_entry_id: 1,
+    segment_no: 1,
+    room_id: 1,
+    room_name: "直播间 1",
+    host_name: "曾广钰",
+    account_name: "大号",
+    business_date: "2026-06-22",
+    start_minute: 600,
+    end_minute: 720,
+    actual_streamer_id: null,
+    actual_streamer_name_snapshot: null,
+    actual_context: {},
+  };
+  const updated = {
+    ...current,
+    revision: 4,
+    actual_streamer_id: 42,
+    actual_streamer_name_snapshot: "曾广钰",
+  };
+  const childPrevious = {
+    ...current,
+    id: 9,
+    revision: 1,
+    segment_no: 2,
+    start_minute: 760,
+    end_minute: 900,
+    actual_context: { host_name: "曾广钰" },
+  };
+  const childUpdated = {
+    ...childPrevious,
+    revision: 2,
+    actual_streamer_id: 42,
+    actual_streamer_name_snapshot: "曾广钰",
+    previous_sheet: childPrevious,
+  };
+  const client = {
+    async query(text, params) {
+      calls.push({ text, params });
+      if (text.includes("SELECT *") && text.includes("WHERE id = $1")) {
+        return { rows: [current] };
+      }
+      if (text.includes("SELECT id") && text.includes("live_data_sheets")) return { rows: [] };
+      if (text.includes("WITH candidates AS")) return { rows: [childUpdated] };
+      if (text.includes("UPDATE live_data_sheets") && text.includes("actual_context")) {
+        return { rows: [updated] };
+      }
+      if (text.includes("INSERT INTO live_data_sheet_context_versions")) return { rows: [{ id: 30 }] };
+      return { rows: [] };
+    },
+  };
+
+  const repository = createLiveActualSegmentRepository();
+  const result = await repository.updateLiveContext({
+    client,
+    liveDataSheetId: 8,
+    context: {
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      actual_streamer_id: 42,
+      actual_streamer_name_snapshot: "曾广钰",
+    },
+  });
+
+  assert.equal(result.liveSheet.actual_streamer_id, 42);
+  assert.equal(result.inheritedContinuations.length, 1);
+  const propagation = calls.find((call) => call.text.includes("WITH candidates AS"));
+  assert.deepEqual(propagation.params, [1, 1, 42, "曾广钰", "曾广钰"]);
+  const audits = calls.filter((call) =>
+    call.text.includes("INSERT INTO live_data_sheet_context_versions")
+  );
+  assert.equal(audits.at(-1).params[2], "由前序实际主播身份同步");
 });

@@ -3996,6 +3996,104 @@ const ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS = [
     FROM updated AS sheet
   `,
   `
+    WITH candidates AS (
+      SELECT
+        child.id,
+        to_jsonb(child) AS previous_sheet,
+        parent.actual_streamer_id AS inherited_streamer_id,
+        parent.actual_streamer_name_snapshot AS inherited_streamer_name
+      FROM live_data_sheets AS child
+      INNER JOIN LATERAL (
+        SELECT parent.*
+        FROM live_data_sheets AS parent
+        WHERE parent.schedule_entry_id = child.schedule_entry_id
+          AND parent.segment_no < child.segment_no
+          AND parent.actual_streamer_id IS NOT NULL
+          AND NULLIF(BTRIM(COALESCE(parent.actual_streamer_name_snapshot, '')), '') IS NOT NULL
+        ORDER BY parent.segment_no DESC
+        LIMIT 1
+      ) AS parent ON TRUE
+      WHERE child.segment_no > 1
+        AND child.actual_streamer_id IS NULL
+        AND child.has_actual_input = TRUE
+        AND BTRIM(COALESCE(child.host_name, '')) = BTRIM(COALESCE(parent.host_name, ''))
+        AND (
+          NULLIF(BTRIM(COALESCE(child.actual_context ->> 'host_name', '')), '') IS NULL
+          OR BTRIM(child.actual_context ->> 'host_name') = BTRIM(parent.host_name)
+        )
+        AND (
+          NULLIF(BTRIM(COALESCE(child.actual_streamer_name_snapshot, '')), '') IS NULL
+          OR BTRIM(child.actual_streamer_name_snapshot) = BTRIM(parent.actual_streamer_name_snapshot)
+          OR BTRIM(child.actual_streamer_name_snapshot) = BTRIM(parent.host_name)
+        )
+        AND EXISTS (
+          SELECT 1
+          FROM live_data_sheet_context_versions AS version
+          WHERE version.live_data_sheet_id = child.id
+            AND version.operation = 'actual_info_update'
+            AND version.reason = '新增续播'
+        )
+        AND NOT EXISTS (
+          SELECT 1
+          FROM live_data_sheet_context_versions AS version
+          WHERE version.live_data_sheet_id = child.id
+            AND NULLIF(BTRIM(COALESCE(version.after_snapshot ->> 'actual_streamer_id', '')), '') IS NOT NULL
+        )
+      FOR UPDATE OF child
+    ),
+    updated AS (
+      UPDATE live_data_sheets AS child
+      SET
+        actual_streamer_id = candidates.inherited_streamer_id,
+        actual_streamer_name_snapshot = candidates.inherited_streamer_name,
+        updated_at = NOW(),
+        revision = child.revision + 1
+      FROM candidates
+      WHERE child.id = candidates.id
+      RETURNING child.*, candidates.previous_sheet
+    )
+    INSERT INTO live_data_sheet_context_versions (
+      live_data_sheet_id, version_no, operation, reason,
+      before_snapshot, after_snapshot
+    )
+    SELECT
+      sheet.id,
+      COALESCE((
+        SELECT MAX(version.version_no)
+        FROM live_data_sheet_context_versions AS version
+        WHERE version.live_data_sheet_id = sheet.id
+      ), 0) + 1,
+      'migration_backfill',
+      '由前序实际主播身份同步',
+      jsonb_strip_nulls(jsonb_build_object(
+        'room_id', sheet.previous_sheet -> 'room_id',
+        'room_name', sheet.previous_sheet -> 'room_name',
+        'host_name', sheet.previous_sheet -> 'host_name',
+        'account_name', sheet.previous_sheet -> 'account_name',
+        'operator_name', sheet.previous_sheet -> 'operator_name',
+        'product_name', sheet.previous_sheet -> 'product_name',
+        'start_minute', sheet.previous_sheet -> 'start_minute',
+        'end_minute', sheet.previous_sheet -> 'end_minute',
+        'actual_streamer_id', sheet.previous_sheet -> 'actual_streamer_id',
+        'actual_streamer_name_snapshot', sheet.previous_sheet -> 'actual_streamer_name_snapshot',
+        'actual_context', sheet.previous_sheet -> 'actual_context'
+      )),
+      jsonb_strip_nulls(jsonb_build_object(
+        'room_id', sheet.room_id,
+        'room_name', sheet.room_name,
+        'host_name', sheet.host_name,
+        'account_name', sheet.account_name,
+        'operator_name', sheet.operator_name,
+        'product_name', sheet.product_name,
+        'start_minute', sheet.start_minute,
+        'end_minute', sheet.end_minute,
+        'actual_streamer_id', sheet.actual_streamer_id,
+        'actual_streamer_name_snapshot', sheet.actual_streamer_name_snapshot,
+        'actual_context', sheet.actual_context
+      ))
+    FROM updated AS sheet
+  `,
+  `
     CREATE TABLE IF NOT EXISTS qianchuan_live_sheet_link_versions (
       id BIGSERIAL PRIMARY KEY,
       qianchuan_data_sheet_id BIGINT NOT NULL

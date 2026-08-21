@@ -17,6 +17,53 @@ function businessDateText(value) {
   return typeof value === "string" ? value.slice(0, 10) : "";
 }
 
+function nonEmptyText(value) {
+  const text = String(value ?? "").trim();
+  return text || null;
+}
+
+function positiveInteger(value) {
+  const numeric = Number(value);
+  return Number.isInteger(numeric) && numeric > 0 ? numeric : null;
+}
+
+function sameText(left, right) {
+  const normalizedLeft = nonEmptyText(left);
+  const normalizedRight = nonEmptyText(right);
+  return normalizedLeft !== null && normalizedLeft === normalizedRight;
+}
+
+function inheritedActualStreamer(sourceSheet) {
+  const sourceStreamerId = positiveInteger(sourceSheet.actual_streamer_id);
+  if (sourceStreamerId !== null) {
+    return {
+      id: sourceStreamerId,
+      name:
+        nonEmptyText(sourceSheet.actual_streamer_name_snapshot) ||
+        nonEmptyText(sourceSheet.host_name),
+    };
+  }
+
+  const scheduledStreamerId = positiveInteger(sourceSheet.scheduled_streamer_id);
+  const scheduledHostName = nonEmptyText(sourceSheet.scheduled_host_name_snapshot);
+  const actualHostName = nonEmptyText(
+    jsonObject(sourceSheet.actual_context).host_name
+  );
+  if (
+    scheduledStreamerId === null ||
+    !scheduledHostName ||
+    !sameText(sourceSheet.host_name, scheduledHostName) ||
+    (actualHostName && !sameText(actualHostName, scheduledHostName))
+  ) {
+    return null;
+  }
+  return {
+    id: scheduledStreamerId,
+    name:
+      nonEmptyText(sourceSheet.scheduled_streamer_name) || scheduledHostName,
+  };
+}
+
 function actualContextSnapshot(sheet) {
   return {
     room_id: sheet.room_id ?? null,
@@ -68,6 +115,95 @@ async function appendContextVersion(
     ]
   );
   return result.rows[0] || null;
+}
+
+async function propagateActualStreamerIdentityToContinuations(
+  client,
+  sourceSheet
+) {
+  const streamerId = positiveInteger(sourceSheet.actual_streamer_id);
+  const scheduleEntryId = positiveInteger(sourceSheet.schedule_entry_id);
+  const sourceSegmentNo = Number(sourceSheet.segment_no || 1);
+  const streamerName = nonEmptyText(sourceSheet.actual_streamer_name_snapshot);
+  const sourceHostName = nonEmptyText(sourceSheet.host_name);
+  if (
+    streamerId === null ||
+    scheduleEntryId === null ||
+    !Number.isInteger(sourceSegmentNo) ||
+    sourceSegmentNo < 1 ||
+    !streamerName ||
+    !sourceHostName
+  ) {
+    return [];
+  }
+
+  const result = await client.query(
+    `
+      WITH candidates AS (
+        SELECT child.*, to_jsonb(child) AS previous_sheet
+        FROM live_data_sheets AS child
+        WHERE child.schedule_entry_id = $1
+          AND child.segment_no > $2
+          AND child.actual_streamer_id IS NULL
+          AND child.has_actual_input = TRUE
+          AND BTRIM(COALESCE(child.host_name, '')) = BTRIM($5)
+          AND (
+            NULLIF(BTRIM(COALESCE(child.actual_context ->> 'host_name', '')), '') IS NULL
+            OR BTRIM(child.actual_context ->> 'host_name') = BTRIM($5)
+          )
+          AND (
+            NULLIF(BTRIM(COALESCE(child.actual_streamer_name_snapshot, '')), '') IS NULL
+            OR BTRIM(child.actual_streamer_name_snapshot) = BTRIM($4)
+            OR BTRIM(child.actual_streamer_name_snapshot) = BTRIM($5)
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM live_data_sheets AS intermediate
+            WHERE intermediate.schedule_entry_id = child.schedule_entry_id
+              AND intermediate.segment_no > $2
+              AND intermediate.segment_no < child.segment_no
+              AND intermediate.actual_streamer_id IS NOT NULL
+              AND intermediate.actual_streamer_id <> $3
+          )
+          AND EXISTS (
+            SELECT 1
+            FROM live_data_sheet_context_versions AS version
+            WHERE version.live_data_sheet_id = child.id
+              AND version.operation = 'actual_info_update'
+              AND version.reason = '新增续播'
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM live_data_sheet_context_versions AS version
+            WHERE version.live_data_sheet_id = child.id
+              AND NULLIF(BTRIM(COALESCE(version.after_snapshot ->> 'actual_streamer_id', '')), '') IS NOT NULL
+          )
+        FOR UPDATE OF child
+      ),
+      updated AS (
+        UPDATE live_data_sheets AS child
+        SET
+          actual_streamer_id = $3,
+          actual_streamer_name_snapshot = $4,
+          updated_at = NOW(),
+          revision = child.revision + 1
+        FROM candidates
+        WHERE child.id = candidates.id
+        RETURNING child.*, candidates.previous_sheet
+      )
+      SELECT * FROM updated
+    `,
+    [scheduleEntryId, sourceSegmentNo, streamerId, streamerName, sourceHostName]
+  );
+  for (const child of result.rows) {
+    await appendContextVersion(client, {
+      previous: jsonObject(child.previous_sheet),
+      next: child,
+      operation: "actual_info_update",
+      reason: "由前序实际主播身份同步",
+    });
+  }
+  return result.rows;
 }
 
 async function resolveActualRoomContext(client, context, fallbackRoomId) {
@@ -227,16 +363,29 @@ function createLiveActualSegmentRepository() {
         actorId: context.actor_id || null,
         actorName: context.actor_name || null,
       });
-      return { liveSheet };
+      const inheritedContinuations =
+        positiveInteger(current.actual_streamer_id) === null &&
+        positiveInteger(liveSheet.actual_streamer_id) !== null
+          ? await propagateActualStreamerIdentityToContinuations(client, liveSheet)
+          : [];
+      return { liveSheet, inheritedContinuations };
     },
 
     async createActualSegment({ client, sourceSheetId, range }) {
         const sourceResult = await client.query(
           `
-            SELECT *
-            FROM live_data_sheets
-            WHERE id = $1
-            FOR UPDATE
+            SELECT
+              sheet.*,
+              entry.streamer_id AS scheduled_streamer_id,
+              streamer.name AS scheduled_streamer_name,
+              entry.host_name_snapshot AS scheduled_host_name_snapshot
+            FROM live_data_sheets AS sheet
+            LEFT JOIN schedule_entries AS entry
+              ON entry.id = sheet.schedule_entry_id
+            LEFT JOIN schedule_streamers AS streamer
+              ON streamer.id = entry.streamer_id
+            WHERE sheet.id = $1
+            FOR UPDATE OF sheet
           `,
           [sourceSheetId]
         );
@@ -260,6 +409,7 @@ function createLiveActualSegmentRepository() {
           `,
           [sourceSheet.schedule_entry_id]
         );
+        const inheritedStreamer = inheritedActualStreamer(sourceSheet);
         const inserted = await client.query(
           `
             INSERT INTO live_data_sheets (
@@ -303,8 +453,8 @@ function createLiveActualSegmentRepository() {
             }),
             Number(sourceSheet.source_schedule_revision || 0),
             sourceSheet.source_schedule_fingerprint || "",
-            sourceSheet.actual_streamer_id || null,
-            sourceSheet.actual_streamer_name_snapshot || sourceSheet.host_name || null,
+            inheritedStreamer?.id || null,
+            inheritedStreamer?.name || null,
           ]
         );
         const liveSheet = inserted.rows[0];
