@@ -139,6 +139,33 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async getByScheduleEntryId(scheduleEntryId) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_data_sheets
+          WHERE schedule_entry_id = $1
+          LIMIT 1
+        `,
+        [scheduleEntryId]
+      );
+      return result.rows[0] || null;
+    },
+
+    async getByScheduleEntryIdForUpdate(scheduleEntryId) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM qianchuan_data_sheets
+          WHERE schedule_entry_id = $1
+          LIMIT 1
+          FOR UPDATE
+        `,
+        [scheduleEntryId]
+      );
+      return result.rows[0] || null;
+    },
+
     async bindLiveDataSheet({
       qianchuanDataSheetId,
       liveDataSheetId,

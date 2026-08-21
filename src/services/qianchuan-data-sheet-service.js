@@ -951,13 +951,54 @@ function createQianchuanDataSheetService({
     const transactionRepository =
       activeRepository ||
       (client && repository?.withClient ? repository.withClient(client) : repository);
-    const qianchuanSheet =
+    let qianchuanSheet =
       linkedSheet ||
       (transactionRepository?.getByLiveDataSheetIdForUpdate
         ? await transactionRepository.getByLiveDataSheetIdForUpdate(liveDataSheetId)
         : transactionRepository?.getByLiveDataSheetId
           ? await transactionRepository.getByLiveDataSheetId(liveDataSheetId)
           : null);
+    if (!qianchuanSheet) {
+      const scheduleEntryId = Number(readField(liveSheet, "schedule_entry_id"));
+      const segmentNo = Number(readField(liveSheet, "segment_no") || 1);
+      const hasActualInput =
+        readField(liveSheet, "has_actual_input") === true ||
+        String(readField(liveSheet, "occurrence_state")) === "recorded";
+      // 主场千川单与直播主段共享稳定 scheduleEntryId。仅在实际已发生、两侧都未绑定时
+      // 自动补齐这一对一关联；续播和任何已有映射绝不按名称或时间猜测/改绑。
+      if (
+        segmentNo === 1 &&
+        Number.isInteger(scheduleEntryId) &&
+        scheduleEntryId > 0 &&
+        hasActualInput &&
+        typeof transactionRepository?.getByScheduleEntryIdForUpdate === "function" &&
+        typeof transactionRepository?.bindLiveDataSheet === "function"
+      ) {
+        const scheduledQianchuanSheet = await transactionRepository.getByScheduleEntryIdForUpdate(
+          scheduleEntryId
+        );
+        const scheduledLiveDataSheetId = Number(
+          readField(scheduledQianchuanSheet, "live_data_sheet_id")
+        );
+        if (
+          scheduledQianchuanSheet &&
+          !Number.isInteger(scheduledLiveDataSheetId)
+        ) {
+          const linked = await transactionRepository.bindLiveDataSheet({
+            qianchuanDataSheetId: scheduledQianchuanSheet.id,
+            liveDataSheetId,
+            reason: "系统补齐排班主场与实际直播数据单关联",
+          });
+          if (linked.status === "bound") {
+            qianchuanSheet = linked.sheet;
+          } else if (linked.status === "live_sheet_already_bound") {
+            qianchuanSheet = transactionRepository.getByLiveDataSheetIdForUpdate
+              ? await transactionRepository.getByLiveDataSheetIdForUpdate(liveDataSheetId)
+              : await transactionRepository.getByLiveDataSheetId(liveDataSheetId);
+          }
+        }
+      }
+    }
     if (!qianchuanSheet) return null;
     if (typeof transactionRepository?.syncLiveDataSheetContext !== "function") {
       throw sheetError("千川数据单上下文同步不可用", {

@@ -29,29 +29,58 @@ function readNumber(row, snake, camel, fallback = null) {
   return Number.isSafeInteger(number) ? number : fallback;
 }
 
-function buildRepairPlan({ liveSheet, qianchuanSheet }) {
+function dateText(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString().slice(0, 10);
+  }
+  return String(value || "").slice(0, 10);
+}
+
+function buildRepairPlan({
+  liveSheet,
+  qianchuanSheet = null,
+  scheduledQianchuanSheet = null,
+}) {
   const liveDataSheetId = readNumber(liveSheet, "id", "id");
   const scheduleEntryId = readNumber(liveSheet, "schedule_entry_id", "scheduleEntryId");
   const segmentNo = readNumber(liveSheet, "segment_no", "segmentNo", 1);
   const hasActualInput =
     liveSheet?.has_actual_input === true || liveSheet?.hasActualInput === true;
-  const existingQianchuanDataSheetId = readNumber(qianchuanSheet, "id", "id");
+  const existingQianchuanDataSheetId = readNumber(
+    qianchuanSheet || scheduledQianchuanSheet,
+    "id",
+    "id"
+  );
   const reasons = [];
+  let action = null;
   if (!liveSheet) reasons.push("live_sheet_not_found");
   if (liveSheet && !scheduleEntryId) reasons.push("schedule_entry_missing");
-  if (liveSheet && segmentNo <= 1) reasons.push("not_continuation_segment");
   if (liveSheet && !hasActualInput) reasons.push("actual_input_missing");
   if (qianchuanSheet) reasons.push("qianchuan_sheet_already_linked");
+  if (!reasons.length && segmentNo > 1) {
+    action = "create_continuation_qianchuan_sheet";
+  } else if (!reasons.length && segmentNo === 1) {
+    if (!scheduledQianchuanSheet) {
+      reasons.push("scheduled_qianchuan_sheet_not_found");
+    } else if (readNumber(scheduledQianchuanSheet, "live_data_sheet_id", "liveDataSheetId")) {
+      reasons.push("scheduled_qianchuan_sheet_already_bound");
+    } else {
+      action = "link_primary_qianchuan_sheet";
+    }
+  } else if (liveSheet && segmentNo < 1) {
+    reasons.push("invalid_segment_no");
+  }
   return {
     liveDataSheetId,
     scheduleEntryId,
     segmentNo,
-    businessDate: String(liveSheet?.business_date ?? liveSheet?.businessDate ?? ""),
+    businessDate: dateText(liveSheet?.business_date ?? liveSheet?.businessDate),
     range: {
       startMinute: readNumber(liveSheet, "start_minute", "startMinute"),
       endMinute: readNumber(liveSheet, "end_minute", "endMinute"),
     },
     existingQianchuanDataSheetId,
+    action,
     canApply: reasons.length === 0,
     reasons,
   };
@@ -66,7 +95,17 @@ async function inspect({
   const qianchuanSheet = liveSheet
     ? await qianchuanRepository.getByLiveDataSheetId(liveDataSheetId)
     : null;
-  return buildRepairPlan({ liveSheet, qianchuanSheet });
+  const segmentNo = readNumber(liveSheet, "segment_no", "segmentNo", 1);
+  const scheduleEntryId = readNumber(liveSheet, "schedule_entry_id", "scheduleEntryId");
+  const scheduledQianchuanSheet =
+    liveSheet &&
+    !qianchuanSheet &&
+    segmentNo === 1 &&
+    scheduleEntryId &&
+    typeof qianchuanRepository.getByScheduleEntryId === "function"
+      ? await qianchuanRepository.getByScheduleEntryId(scheduleEntryId)
+      : null;
+  return buildRepairPlan({ liveSheet, qianchuanSheet, scheduledQianchuanSheet });
 }
 
 async function apply({
@@ -83,18 +122,32 @@ async function apply({
     const qianchuanSheet = liveSheet
       ? await transactionQianchuanRepository.getByLiveDataSheetIdForUpdate(liveDataSheetId)
       : null;
-    const plan = buildRepairPlan({ liveSheet, qianchuanSheet });
-    if (!plan.canApply) {
-      throw new Error(`千川续播关联恢复条件不满足: ${plan.reasons.join(", ")}`);
-    }
-    const created = await qianchuanService.createForLiveActualSegment({
-      client,
+    const segmentNo = readNumber(liveSheet, "segment_no", "segmentNo", 1);
+    const scheduleEntryId = readNumber(liveSheet, "schedule_entry_id", "scheduleEntryId");
+    const scheduledQianchuanSheet =
+      liveSheet &&
+      !qianchuanSheet &&
+      segmentNo === 1 &&
+      scheduleEntryId &&
+      typeof transactionQianchuanRepository.getByScheduleEntryIdForUpdate === "function"
+        ? await transactionQianchuanRepository.getByScheduleEntryIdForUpdate(scheduleEntryId)
+        : null;
+    const plan = buildRepairPlan({
       liveSheet,
+      qianchuanSheet,
+      scheduledQianchuanSheet,
     });
+    if (!plan.canApply) {
+      throw new Error(`千川直播关联恢复条件不满足: ${plan.reasons.join(", ")}`);
+    }
+    const repaired = plan.action === "create_continuation_qianchuan_sheet"
+      ? await qianchuanService.createForLiveActualSegment({ client, liveSheet })
+      : await qianchuanService.syncFromLiveDataSheet({ client, liveSheet });
+    if (!repaired) throw new Error("千川直播关联恢复未返回目标数据单");
     return {
       ...plan,
       applied: true,
-      qianchuanDataSheetId: Number(created.id),
+      qianchuanDataSheetId: Number(repaired.id),
     };
   });
 }
@@ -145,5 +198,6 @@ if (require.main === module) {
 
 module.exports = {
   buildRepairPlan,
+  dateText,
   parseLiveSheetId,
 };

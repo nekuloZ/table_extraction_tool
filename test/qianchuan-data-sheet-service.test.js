@@ -36,6 +36,9 @@ function createMemoryRepository(initial = []) {
         ) || null
       );
     },
+    async getByScheduleEntryIdForUpdate(id) {
+      return this.getByScheduleEntryId(id);
+    },
     async getByLiveDataSheetId(liveDataSheetId) {
       return rows.find(
         (row) => Number(row.live_data_sheet_id) === Number(liveDataSheetId)
@@ -290,6 +293,83 @@ test("新增直播续播会创建独立千川数据单并只绑定新直播段",
   });
   assert.deepEqual(created.raw_metrics, {});
   assert.equal(created.current_snapshot_id, null);
+});
+
+test("主场实际信息会按同一排班关联既有千川单，并保留千川来源指标", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      revision: 4,
+      schedule_entry_id: 1,
+      live_data_sheet_id: null,
+      business_date: "2026-06-22",
+      room_id: 1,
+      room_name: "原直播间",
+      host_name: "原主播",
+      account_name: "原账号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "needs_review",
+      raw_metrics: { qianchuanGmv: { value: 10000, kind: "currency" } },
+    },
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: {},
+  });
+
+  const synchronized = await service.syncFromLiveDataSheet({
+    liveSheet: {
+      id: 11,
+      schedule_entry_id: 1,
+      segment_no: 1,
+      has_actual_input: true,
+      business_date: "2026-06-22",
+      room_id: 2,
+      room_name: "实际直播间",
+      host_name: "实际主播",
+      account_name: "实际账号",
+      operator_name: "实际运营",
+      start_minute: 600,
+      end_minute: 660,
+    },
+  });
+
+  assert.equal(synchronized.live_data_sheet_id, 11);
+  assert.equal(repository.rows[0].linkAudit.reason, "系统补齐排班主场与实际直播数据单关联");
+  assert.equal(repository.rows[0].end_minute, 660);
+  assert.deepEqual(repository.rows[0].raw_metrics, {
+    qianchuanGmv: { value: 10000, kind: "currency" },
+  });
+});
+
+test("续播不会占用排班主场千川单", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      schedule_entry_id: 1,
+      live_data_sheet_id: null,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "主播",
+      account_name: "账号",
+      start_minute: 600,
+      end_minute: 720,
+    },
+  ]);
+  const service = createQianchuanDataSheetService({ repository, scheduleRepository: {} });
+
+  const synchronized = await service.syncFromLiveDataSheet({
+    liveSheet: {
+      id: 11,
+      schedule_entry_id: 1,
+      segment_no: 2,
+      has_actual_input: true,
+    },
+  });
+
+  assert.equal(synchronized, null);
+  assert.equal(repository.rows[0].live_data_sheet_id, null);
 });
 
 test("直播实际信息同步已关联千川上下文，只重算派生指标并追加版本", async () => {

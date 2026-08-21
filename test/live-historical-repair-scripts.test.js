@@ -70,6 +70,7 @@ test("历史续播缺少千川绑定时只允许创建独立千川单", () => {
   assert.equal(plan.liveDataSheetId, 1017);
   assert.equal(plan.scheduleEntryId, 1117);
   assert.deepEqual(plan.range, { startMinute: 462, endMinute: 600 });
+  assert.equal(plan.action, "create_continuation_qianchuan_sheet");
   assert.equal(parseLiveSheetId("1017"), 1017);
 
   const alreadyLinked = buildQianchuanLiveSegmentLinkRepairPlan({
@@ -83,4 +84,20 @@ test("历史续播缺少千川绑定时只允许创建独立千川单", () => {
   });
   assert.equal(alreadyLinked.canApply, false);
   assert.deepEqual(alreadyLinked.reasons, ["qianchuan_sheet_already_linked"]);
+
+  const primary = buildQianchuanLiveSegmentLinkRepairPlan({
+    liveSheet: {
+      id: 1012,
+      schedule_entry_id: 1117,
+      segment_no: 1,
+      has_actual_input: true,
+      business_date: new Date("2026-08-21T00:00:00.000Z"),
+      start_minute: 360,
+      end_minute: 457,
+    },
+    scheduledQianchuanSheet: { id: 968, schedule_entry_id: 1117, live_data_sheet_id: null },
+  });
+  assert.equal(primary.canApply, true);
+  assert.equal(primary.action, "link_primary_qianchuan_sheet");
+  assert.equal(primary.businessDate, "2026-08-21");
 });
