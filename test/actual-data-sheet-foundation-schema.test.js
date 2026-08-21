@@ -18,5 +18,8 @@ test("实际数据单基础 schema 记录发生状态、实际输入与两类审
   assert.match(sql, /UNIQUE \(live_data_sheet_id, version_no\)/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_live_sheet_link_versions/i);
   assert.match(sql, /现有实际信息基线/i);
+  assert.match(sql, /由关联排班的稳定主播档案回填/i);
+  assert.match(sql, /sheet\.host_name\) = BTRIM\(entry\.host_name_snapshot\)/i);
+  assert.match(sql, /sheet\.actual_context ->> 'host_name'/i);
   assert.match(sql, /现有关联基线/i);
 });

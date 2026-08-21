@@ -3924,6 +3924,78 @@ const ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS = [
     )
   `,
   `
+    WITH eligible AS (
+      SELECT
+        sheet.id,
+        streamer.id AS streamer_id,
+        streamer.name AS streamer_name
+      FROM live_data_sheets AS sheet
+      INNER JOIN schedule_entries AS entry
+        ON entry.id = sheet.schedule_entry_id
+      INNER JOIN schedule_streamers AS streamer
+        ON streamer.id = entry.streamer_id
+      WHERE sheet.occurrence_state = 'recorded'
+        AND sheet.actual_streamer_id IS NULL
+        AND NULLIF(BTRIM(COALESCE(sheet.actual_streamer_name_snapshot, '')), '') IS NULL
+        AND NULLIF(BTRIM(COALESCE(sheet.actual_context ->> 'host_name', '')), '') IS NULL
+        AND BTRIM(COALESCE(sheet.schedule_context ->> 'host_name', sheet.host_name)) =
+          BTRIM(entry.host_name_snapshot)
+        AND BTRIM(sheet.host_name) = BTRIM(entry.host_name_snapshot)
+      FOR UPDATE OF sheet
+    ),
+    updated AS (
+      UPDATE live_data_sheets AS sheet
+      SET
+        actual_streamer_id = eligible.streamer_id,
+        actual_streamer_name_snapshot = eligible.streamer_name,
+        updated_at = NOW(),
+        revision = sheet.revision + 1
+      FROM eligible
+      WHERE sheet.id = eligible.id
+        AND sheet.actual_streamer_id IS NULL
+      RETURNING sheet.*, eligible.streamer_id AS backfilled_streamer_id,
+        eligible.streamer_name AS backfilled_streamer_name
+    )
+    INSERT INTO live_data_sheet_context_versions (
+      live_data_sheet_id, version_no, operation, reason,
+      before_snapshot, after_snapshot
+    )
+    SELECT
+      sheet.id,
+      COALESCE((
+        SELECT MAX(version.version_no)
+        FROM live_data_sheet_context_versions AS version
+        WHERE version.live_data_sheet_id = sheet.id
+      ), 0) + 1,
+      'migration_backfill',
+      '由关联排班的稳定主播档案回填',
+      jsonb_strip_nulls(jsonb_build_object(
+        'room_id', sheet.room_id,
+        'room_name', sheet.room_name,
+        'host_name', sheet.host_name,
+        'account_name', sheet.account_name,
+        'operator_name', sheet.operator_name,
+        'product_name', sheet.product_name,
+        'start_minute', sheet.start_minute,
+        'end_minute', sheet.end_minute,
+        'actual_context', sheet.actual_context
+      )),
+      jsonb_strip_nulls(jsonb_build_object(
+        'room_id', sheet.room_id,
+        'room_name', sheet.room_name,
+        'host_name', sheet.host_name,
+        'account_name', sheet.account_name,
+        'operator_name', sheet.operator_name,
+        'product_name', sheet.product_name,
+        'start_minute', sheet.start_minute,
+        'end_minute', sheet.end_minute,
+        'actual_streamer_id', sheet.backfilled_streamer_id,
+        'actual_streamer_name_snapshot', sheet.backfilled_streamer_name,
+        'actual_context', sheet.actual_context
+      ))
+    FROM updated AS sheet
+  `,
+  `
     CREATE TABLE IF NOT EXISTS qianchuan_live_sheet_link_versions (
       id BIGSERIAL PRIMARY KEY,
       qianchuan_data_sheet_id BIGINT NOT NULL
