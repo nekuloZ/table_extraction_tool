@@ -44,11 +44,14 @@ function readId(row, field = "id") {
 function isActiveLiveSheet(sheet) {
   return Boolean(sheet) &&
     String(sheet.status || "") !== "not_started" &&
+    String(sheet.status || "") !== "processing" &&
     String(sheet.occurrence_state || sheet.occurrenceState || "") !== "not_started";
 }
 
 function isActiveQianchuanSheet(sheet) {
-  return Boolean(sheet) && String(sheet.status || "") !== "not_started";
+  return Boolean(sheet) &&
+    String(sheet.status || "") !== "not_started" &&
+    String(sheet.status || "") !== "processing";
 }
 
 function buildLegacyMigrationPlan({ qianchuanSheet, candidateLiveSheets, existingChild }) {
@@ -98,14 +101,14 @@ async function listStageTargetIds(pool, stage, limit) {
       `
         SELECT legacy.id
         FROM qianchuan_data_sheets AS legacy
-        WHERE legacy.status <> 'not_started'
+        WHERE legacy.status NOT IN ('not_started', 'processing')
           AND legacy.live_data_sheet_id IS NULL
           AND legacy.schedule_entry_id IS NOT NULL
           AND EXISTS (
             SELECT 1
             FROM live_data_sheets AS live
             WHERE live.schedule_entry_id = legacy.schedule_entry_id
-              AND live.status <> 'not_started'
+              AND live.status NOT IN ('not_started', 'processing')
               AND live.occurrence_state <> 'not_started'
           )
         ORDER BY legacy.id
@@ -120,7 +123,7 @@ async function listStageTargetIds(pool, stage, limit) {
     `
       SELECT live.id
       FROM live_data_sheets AS live
-      WHERE live.status <> 'not_started'
+      WHERE live.status NOT IN ('not_started', 'processing')
         AND live.occurrence_state <> 'not_started'
         AND NOT EXISTS (
           SELECT 1
@@ -130,7 +133,7 @@ async function listStageTargetIds(pool, stage, limit) {
         AND NOT EXISTS (
           SELECT 1
           FROM qianchuan_data_sheets AS legacy
-          WHERE legacy.status <> 'not_started'
+          WHERE legacy.status NOT IN ('not_started', 'processing')
             AND legacy.live_data_sheet_id IS NULL
             AND legacy.schedule_entry_id = live.schedule_entry_id
         )
@@ -149,7 +152,7 @@ async function listActiveLivesForSchedule(client, scheduleEntryId) {
       SELECT *
       FROM live_data_sheets
       WHERE schedule_entry_id = $1
-        AND status <> 'not_started'
+        AND status NOT IN ('not_started', 'processing')
         AND occurrence_state <> 'not_started'
       ORDER BY id
       FOR UPDATE
@@ -167,7 +170,7 @@ async function listActiveLegacyQianchuanForSchedule(client, scheduleEntryId) {
       FROM qianchuan_data_sheets
       WHERE schedule_entry_id = $1
         AND live_data_sheet_id IS NULL
-        AND status <> 'not_started'
+        AND status NOT IN ('not_started', 'processing')
       ORDER BY id
       FOR UPDATE
     `,

@@ -74,3 +74,21 @@ test("存在旧千川候选时不新建空白子单覆盖待人工确认的事�
   assert.equal(plan.canApply, false);
   assert.deepEqual(plan.reasons, ["legacy_qianchuan_candidate_exists"]);
 });
+
+test("处理中直播或千川单不进入历史迁移批次", () => {
+  const qianchuanPlan = buildLegacyMigrationPlan({
+    qianchuanSheet: { ...activeLegacyQianchuan, status: "processing" },
+    candidateLiveSheets: [activeLive],
+    existingChild: null,
+  });
+  assert.equal(qianchuanPlan.canApply, false);
+  assert.deepEqual(qianchuanPlan.reasons, ["qianchuan_sheet_not_active"]);
+
+  const livePlan = buildMissingChildPlan({
+    liveSheet: { ...activeLive, status: "processing" },
+    existingChild: null,
+    legacyQianchuanSheets: [],
+  });
+  assert.equal(livePlan.canApply, false);
+  assert.deepEqual(livePlan.reasons, ["live_sheet_not_active"]);
+});
