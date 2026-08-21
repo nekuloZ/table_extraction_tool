@@ -44,6 +44,29 @@ function metricValueFromVersion(version, field) {
   return null;
 }
 
+function calculationStateFor(review, field) {
+  const currentVersion = review?.currentVersion;
+  return currentVersion?.calculationStates?.[field.key] ||
+    currentVersion?.versionData?.calculationStates?.[field.key] ||
+    null;
+}
+
+function calculationStateText(state, fieldsByKey) {
+  if (!state) return null;
+  if (state.status === "not_computable") {
+    if (state.reasonCode === "zero_denominator") return "不可计算（分母为 0）";
+    if (state.reasonCode === "invalid_duration") return "不可计算（实际时长无效）";
+    return "不可计算";
+  }
+  if (state.status === "waiting_input") {
+    const labels = (state.dependencyKeys || [])
+      .map((key) => fieldsByKey[key]?.label || key)
+      .join("、");
+    return labels ? `缺少：${labels}` : "等待来源数据";
+  }
+  return null;
+}
+
 function sameValue(left, right) {
   const first = displayValue(left);
   const second = displayValue(right);
@@ -154,6 +177,13 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
   const missingDependencies = missing
     ? missingCalculationDependencies(sheet, review, field, fieldsByKey)
     : [];
+  const persistedCalculationState = missing
+    ? calculationStateFor(review, field)
+    : null;
+  const persistedCalculationText = calculationStateText(
+    persistedCalculationState,
+    fieldsByKey
+  );
   const canCorrect = field.acceptsInput && onCorrectField;
 
   const label = (
@@ -187,9 +217,9 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
       <strong className={missing ? "mt-1.5 block text-lg font-semibold leading-5 text-ed-warning" : "mt-1.5 block truncate font-mono text-lg font-semibold leading-5 tabular-nums text-ed-ink xl:text-xl"} title={missing ? undefined : String(displayValue(value))}>
         {missing
           ? field.calculated
-            ? missingDependencies.length
+            ? persistedCalculationText || (missingDependencies.length
               ? `缺少：${missingDependencies.map((key) => fieldsByKey[key]?.label || key).join("、")}`
-              : "不可计算"
+              : "不可计算")
             : "待补录"
           : formatMetric(displayValue(value), field.kind)}
       </strong>

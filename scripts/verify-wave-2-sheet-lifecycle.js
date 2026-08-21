@@ -37,7 +37,10 @@ async function migrateBeforeWave2b(pool) {
     .filter(
       (group) =>
         group.name !== "sheet_lifecycle" &&
-        group.name !== "sheet_input_versioning"
+        group.name !== "sheet_input_versioning" &&
+        // 该 gate 先构造 Wave 2.b 之前的遗留库；实际数据单基础迁移依赖
+        // 指标版本指针，必须在后续完整 migrate 阶段再执行。
+        group.name !== "actual_data_sheet_foundation"
     )
     .flatMap((group) => group.migrations);
   const client = await pool.connect();
@@ -586,9 +589,9 @@ async function assertCompletedDownstreamBlocksOrdinaryAdoption(pool) {
     `
       INSERT INTO live_data_sheets (
         business_date, room_id, room_name, room_name_snapshot, host_name, account_name,
-        start_minute, end_minute, status, predecessor_sheet_id
+        start_minute, end_minute, status, occurrence_state, has_actual_input, predecessor_sheet_id
       )
-      VALUES ('2026-10-10', 1, '直播间 1', '直播间 1', '接播主播', '大号', 720, 840, 'completed', 1)
+      VALUES ('2026-10-10', 1, '直播间 1', '直播间 1', '接播主播', '大号', 720, 840, 'completed', 'recorded', TRUE, 1)
       RETURNING *
     `
   );
@@ -607,6 +610,7 @@ async function assertCompletedDownstreamBlocksOrdinaryAdoption(pool) {
     sourceMetadata: { calculationReason: "gate manual calculation" },
   });
   const repository = createLiveDataSheetRepository(pool);
+  const versionRepository = createSheetMetricVersionRepository(pool);
   const root = await repository.getSheet(1);
   const adoption = createSheetInputAdoptionService({
     pool,
@@ -614,7 +618,7 @@ async function assertCompletedDownstreamBlocksOrdinaryAdoption(pool) {
     repository,
     inputService: {},
     inputRepository,
-    versionRepository: {},
+    versionRepository,
     getSheet: async () => root,
     canWriteSheet: () => true,
     runLifecycle: async (sheetId, options, operation) => {

@@ -55,6 +55,42 @@ function metricPayloadFields(versionData = {}) {
   };
 }
 
+function stableJson(value) {
+  if (Array.isArray(value)) return value.map(stableJson);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((key) => [key, stableJson(value[key])])
+    );
+  }
+  return value;
+}
+
+function versionFingerprint({
+  snapshotId,
+  ocrRequestId,
+  origin,
+  calculationVersion,
+  versionData,
+  inputVersionId,
+  causedByMetricVersionId,
+}) {
+  const semanticVersionData = { ...(versionData || {}) };
+  // 这两个字段是审计元数据，不改变输入、结果或当前指针；纳入指纹会让同一
+  // 系统重算因为时间戳/父版本号变化而无限新增版本。
+  delete semanticVersionData.savedAt;
+  delete semanticVersionData.causedByMetricVersionId;
+  return JSON.stringify(stableJson({
+    snapshotId: snapshotId || null,
+    ocrRequestId: normalizeOcrRequestId(ocrRequestId),
+    origin: normalizeOrigin(origin),
+    calculationVersion: normalizeCalculationVersion(calculationVersion),
+    versionData: semanticVersionData,
+    inputVersionId: inputVersionId || null,
+  }));
+}
+
 function createSheetMetricVersionRepository(pool) {
   return {
     async appendRecoveryRecord({ client, sheetType, sheetId, versionData }) {
@@ -102,11 +138,79 @@ function createSheetMetricVersionRepository(pool) {
       causedByMetricVersionId = null,
       sheetStatus = null,
       markConfirmed = false,
-    }) {
-      const owner = ownerFor(sheetType);
-      const append = async (queryable) => {
-        const fields = metricPayloadFields(versionData);
-        const inserted = await queryable.query(
+      }) {
+        const owner = ownerFor(sheetType);
+        const append = async (queryable) => {
+          const fields = metricPayloadFields(versionData);
+          const normalizedOrigin = normalizeOrigin(origin);
+          const normalizedCalculationVersion = normalizeCalculationVersion(
+            calculationVersion || versionData?.calculationVersion
+          );
+          const normalizedOcrRequestId = normalizeOcrRequestId(ocrRequestId);
+          const requestedFingerprint = versionFingerprint({
+            snapshotId,
+            ocrRequestId: normalizedOcrRequestId,
+            origin: normalizedOrigin,
+            calculationVersion: normalizedCalculationVersion,
+            versionData,
+            inputVersionId,
+            causedByMetricVersionId,
+          });
+          const current = await queryable.query(
+            `
+              SELECT sheet.*, version.id AS metric_version_id,
+                     version.snapshot_id, version.ocr_request_id, version.origin,
+                     version.calculation_version, version.version_data,
+                     version.input_version_id, version.caused_by_metric_version_id
+              FROM ${owner.table} AS sheet
+              LEFT JOIN sheet_metric_versions AS version
+                ON version.id = sheet.current_version_id
+              WHERE sheet.id = $1
+              FOR UPDATE OF sheet
+            `,
+            [sheetId]
+          );
+          const currentSheet = current.rows[0] || null;
+          if (!currentSheet) return { version: null, sheet: null };
+          if (currentSheet.metric_version_id && currentSheet.version_data) {
+            const currentFingerprint = versionFingerprint({
+              snapshotId: currentSheet.snapshot_id,
+              ocrRequestId: currentSheet.ocr_request_id,
+              origin: currentSheet.origin,
+              calculationVersion: currentSheet.calculation_version,
+              versionData: currentSheet.version_data,
+              inputVersionId: currentSheet.input_version_id,
+              causedByMetricVersionId: currentSheet.caused_by_metric_version_id,
+            });
+            const shouldConfirm = Boolean(markConfirmed) &&
+              Number(currentSheet.confirmed_version_id) !== Number(currentSheet.current_version_id);
+            const shouldUpdateStatus = sheetStatus && String(currentSheet.status) !== String(sheetStatus);
+            if (currentFingerprint === requestedFingerprint) {
+              if (!shouldConfirm && !shouldUpdateStatus) {
+                return {
+                  version: { ...currentSheet, id: currentSheet.metric_version_id },
+                  sheet: currentSheet,
+                };
+              }
+              const reconciled = await queryable.query(
+                `
+                  UPDATE ${owner.table}
+                  SET confirmed_version_id = CASE WHEN $2 THEN current_version_id ELSE confirmed_version_id END,
+                      status = COALESCE($3, status),
+                      updated_at = NOW(),
+                      revision = revision + 1
+                  WHERE id = $1
+                  RETURNING *
+                `,
+                [sheetId, shouldConfirm, sheetStatus || null]
+              );
+              return {
+                version: { ...currentSheet, id: currentSheet.metric_version_id },
+                sheet: reconciled.rows[0] || currentSheet,
+              };
+            }
+          }
+          const inserted = await queryable.query(
           `
             INSERT INTO sheet_metric_versions (
               ${owner.column}, snapshot_id, ocr_request_id, origin,
@@ -123,11 +227,9 @@ function createSheetMetricVersionRepository(pool) {
           [
             sheetId,
             snapshotId || null,
-            normalizeOcrRequestId(ocrRequestId),
-            normalizeOrigin(origin),
-            normalizeCalculationVersion(
-              calculationVersion || versionData?.calculationVersion
-            ),
+            normalizedOcrRequestId,
+            normalizedOrigin,
+            normalizedCalculationVersion,
             JSON.stringify(versionData || {}),
             inputVersionId || null,
             causedByMetricVersionId || null,

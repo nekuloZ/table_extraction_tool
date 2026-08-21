@@ -246,6 +246,26 @@ function createLiveDataSheetService({
     }
   }
 
+  async function immutableBaseMetricsForCalculation(sheet, client = null) {
+    if (!versionRepository?.findCurrentVersion) {
+      return metricMap(sheet, LIVE_METRIC_SOURCE_FIELDS);
+    }
+    const currentVersion = await versionRepository.findCurrentVersion({
+      client,
+      sheetType: "live",
+      sheetId: sheet.id,
+    });
+    const baseMetrics = metricVersionBaseMetrics(currentVersion);
+    if (!Object.keys(baseMetrics).length) {
+      throw sheetError("当前指标版本缺少不可变来源值，不能重算", {
+        status: 409,
+        code: "SHEET_RECALCULATION_VERSION_MISSING",
+        details: { sheetId: Number(sheet.id) },
+      });
+    }
+    return baseMetrics;
+  }
+
   const inputAdoption =
     pool && inputVersionRepository && inputVersioningService && versionRepository
       ? createSheetInputAdoptionService({
@@ -291,7 +311,6 @@ function createLiveDataSheetService({
               {
                 isContinuation: appliesContinuation,
                 durationMinutes: durationMinutes(sheet),
-                forceContinuation: false,
               }
             );
           },
@@ -468,7 +487,8 @@ function createLiveDataSheetService({
   }
   async function recalculateDependents(
     predecessor,
-    activeRepository = repository
+    activeRepository = repository,
+    client = null
   ) {
     const scope = await loadActualTopologyScope(activeRepository, predecessor.id);
     if (scope.topologyStatus !== "confirmed") return;
@@ -478,7 +498,7 @@ function createLiveDataSheetService({
         ? null
         : predecessor;
     for (const dependent of scope.affectedRows.slice(1)) {
-      const sourceMetrics = metricMap(dependent, LIVE_METRIC_SOURCE_FIELDS);
+      const sourceMetrics = await immutableBaseMetricsForCalculation(dependent, client);
       if (!Object.keys(sourceMetrics).length) {
         current = dependent;
         continue;
@@ -492,13 +512,12 @@ function createLiveDataSheetService({
             current
               ? liveSourceMetricsForCalculation({
                   sheet: current,
-                  metrics: metricMap(current, LIVE_METRIC_SOURCE_FIELDS),
+                metrics: await immutableBaseMetricsForCalculation(current, client),
                 })
               : null,
             {
               isContinuation: Boolean(current),
               durationMinutes: durationMinutes(dependent),
-              forceContinuation: false,
             }
           )
         : { metrics: {}, warnings: [], waitingPredecessor: true };
@@ -506,19 +525,32 @@ function createLiveDataSheetService({
       const updated = await activeRepository.saveRecalculation(dependent.id, {
         calculated_metrics: calculation.metrics,
         calculation_warnings: calculation.warnings,
-        final_metrics: keepCompleted
+        final_metrics: keepCompleted && !calculation.needsReview
           ? buildFinalMetrics(calculation.metrics, manualOverrides, {
               durationMinutes: durationMinutes(dependent),
             })
           : {},
-        upstream_changed: needsManualReview && !calculation.waitingPredecessor,
+        upstream_changed:
+          (needsManualReview || calculation.needsReview) && !calculation.waitingPredecessor,
         status: calculation.waitingPredecessor
           ? "waiting_predecessor"
+          : calculation.needsReview
+            ? "needs_review"
           : keepCompleted
             ? "completed"
             : "needs_review",
       });
-      current = updated || dependent;
+      const versioned = updated
+        ? await persistSystemRecalculationVersion({
+            versionRepository,
+            sheetType: "live",
+            sheet: updated,
+            client,
+            calculationStates: calculation.calculationStates,
+            recalculationReason: "continuation_recompute",
+          })
+        : null;
+      current = versioned || updated || dependent;
     }
   }
 
@@ -535,37 +567,41 @@ function createLiveDataSheetService({
 
   async function recalculateSheet(
     sheet,
-    { preserveCompletion = false } = {},
-    activeRepository = repository
+    {
+      preserveCompletion = false,
+      sourceMetrics = null,
+      persistVersion = true,
+    } = {},
+    activeRepository = repository,
+    client = null
   ) {
-    const sourceMetrics = metricMap(sheet, LIVE_METRIC_SOURCE_FIELDS);
-    if (!Object.keys(sourceMetrics).length) return sheet;
+    const baseMetrics = sourceMetrics || await immutableBaseMetricsForCalculation(sheet, client);
+    if (!Object.keys(baseMetrics).length) return sheet;
     const scope = await loadActualTopologyScope(activeRepository, sheet.id);
     topologyBlocked(scope);
     const predecessor = scope.predecessor;
     const predecessorCompleted = !predecessor || String(readField(predecessor, "status")) === "completed";
     const calculation = predecessorCompleted
       ? calculateMetrics(
-          liveSourceMetricsForCalculation({ sheet, metrics: sourceMetrics }),
+          liveSourceMetricsForCalculation({ sheet, metrics: baseMetrics }),
           predecessor
             ? liveSourceMetricsForCalculation({
                 sheet: predecessor,
-                metrics: metricMap(predecessor, LIVE_METRIC_SOURCE_FIELDS),
+                metrics: await immutableBaseMetricsForCalculation(predecessor, client),
               })
             : null,
           {
             isContinuation: Boolean(predecessor),
             durationMinutes: durationMinutes(sheet),
-            forceContinuation: false,
           }
         )
       : { metrics: {}, warnings: [], waitingPredecessor: true };
     const manualOverrides = readField(sheet, "manual_overrides") || {};
     const keepCompleted = preserveCompletion && String(readField(sheet, "status")) === "completed";
-    return activeRepository.saveRecalculation(sheet.id, {
+    const recalculated = await activeRepository.saveRecalculation(sheet.id, {
       calculated_metrics: calculation.metrics,
       calculation_warnings: calculation.warnings,
-      final_metrics: keepCompleted
+      final_metrics: keepCompleted && !calculation.needsReview
         ? buildFinalMetrics(calculation.metrics, manualOverrides, {
             durationMinutes: durationMinutes(sheet),
           })
@@ -573,9 +609,25 @@ function createLiveDataSheetService({
       upstream_changed: false,
       status: calculation.waitingPredecessor
         ? "waiting_predecessor"
+        : calculation.needsReview
+          ? "needs_review"
         : keepCompleted
           ? "completed"
           : "needs_review",
+    });
+    if (!recalculated) return recalculated;
+    const projected = {
+      ...recalculated,
+      calculation_states: calculation.calculationStates,
+    };
+    if (!persistVersion) return projected;
+    return persistSystemRecalculationVersion({
+      versionRepository,
+      sheetType: "live",
+      sheet: projected,
+      client,
+      calculationStates: calculation.calculationStates,
+      recalculationReason: "recalculate_sheet",
     });
   }
 
@@ -584,13 +636,7 @@ function createLiveDataSheetService({
     client,
     activeRepository = repository
   ) {
-    const recalculated = await recalculateSheet(sheet, {}, activeRepository);
-    return persistSystemRecalculationVersion({
-      versionRepository,
-      sheetType: "live",
-      sheet: recalculated,
-      client,
-    });
+    return recalculateSheet(sheet, {}, activeRepository, client);
   }
 
   function topologyBlocked(scope) {
@@ -871,7 +917,6 @@ function createLiveDataSheetService({
           {
             isContinuation: Boolean(predecessor),
             durationMinutes: durationMinutes(sheet),
-            forceContinuation: false,
           }
         );
         if (calculation.waitingPredecessor) {
@@ -898,6 +943,7 @@ function createLiveDataSheetService({
           currentVersion,
           calculationVersion: "actual-chain-rebuild-v1",
           recalculationReason: "rebuild_actual_time_chain",
+          calculationStates: calculation.calculationStates,
         });
         predecessor = versioned;
         rebuilt.push(Number(sheet.id));
@@ -956,9 +1002,14 @@ function createLiveDataSheetService({
       upstream_changed: false,
       status: "needs_review",
     });
-    const recalculated = await recalculateSheet(saved, {}, repository);
-    await recalculateDependents(recalculated, repository);
-    return serializeSheet(await saveCurrentVersion(recalculated));
+    const recalculated = await recalculateSheet(
+      saved,
+      { sourceMetrics: rawMetrics, persistVersion: false },
+      repository
+    );
+    const versioned = await saveCurrentVersion(recalculated);
+    await recalculateDependents(versioned, repository);
+    return serializeSheet(versioned);
   }
 
   async function applyEmptySnapshot(sheet, snapshotId) {
@@ -1014,7 +1065,6 @@ function createLiveDataSheetService({
       {
         isContinuation: Boolean(predecessorSheet),
         durationMinutes: durationMinutes(sheet),
-        forceContinuation: false,
       }
     );
   }
@@ -1416,6 +1466,13 @@ function createLiveDataSheetService({
             : null,
           predecessorSheet
         );
+        if (calculation.continuationBlocked) {
+          throw sheetError("接播累计指标不完整或小于前序值，暂不能确认完成", {
+            status: 409,
+            code: "SHEET_CONTINUATION_METRICS_INVALID",
+            details: { warnings: calculation.warnings },
+          });
+        }
         const next = await transactionRepository.confirmSheet(sheet.id, {
           manual_overrides: manualOverrides,
           raw_metrics: Object.keys(baseMetrics).length
@@ -1430,7 +1487,7 @@ function createLiveDataSheetService({
           expected_revision: input.expectedRevision,
         });
         if (!next) throw sheetRevisionConflict();
-        await recalculateDependents(next, transactionRepository);
+        await recalculateDependents(next, transactionRepository, client);
         return persistConfirmedVersion({
           versionRepository,
           sheetType: "live",
@@ -1440,6 +1497,7 @@ function createLiveDataSheetService({
             currentVersion?.input_version_id ||
             currentVersion?.version_data?.sourceInputVersionId ||
             null,
+          calculationStates: calculation.calculationStates,
         });
       }, {
         resolveAdditionalSheetIds: resolveActualChainLocks(),
@@ -1449,6 +1507,7 @@ function createLiveDataSheetService({
 
     async markNotStarted(id, input = {}) {
       const updated = await runLifecycle(id, input, async ({
+        client,
         repository: transactionRepository,
         sheet: lockedSheet,
       }) => {
@@ -1461,7 +1520,7 @@ function createLiveDataSheetService({
           expected_revision: input.expectedRevision,
         });
         if (!next) throw sheetRevisionConflict();
-        await recalculateDependents(next, transactionRepository);
+        await recalculateDependents(next, transactionRepository, client);
         return next;
       });
       return serializeSheet(await getRequiredSheet(updated.id));
@@ -1487,7 +1546,7 @@ function createLiveDataSheetService({
           expected_revision: input.expectedRevision,
         });
         if (!next) throw sheetRevisionConflict();
-        await recalculateDependents(next, transactionRepository);
+        await recalculateDependents(next, transactionRepository, client);
         return next;
       });
       return serializeSheet(await getRequiredSheet(updated.id));
@@ -1535,7 +1594,7 @@ function createLiveDataSheetService({
             client,
             transactionRepository
           );
-          await recalculateDependents(versionSynced, transactionRepository);
+          await recalculateDependents(versionSynced, transactionRepository, client);
           await syncMappedQianchuanSheet({ client, liveSheet: versionSynced });
           return versionSynced;
         }
@@ -1545,7 +1604,7 @@ function createLiveDataSheetService({
           input,
           includeProductName: true,
           recalculateDependents: (next) =>
-            recalculateDependents(next, transactionRepository),
+            recalculateDependents(next, transactionRepository, client),
         });
       }, {
         resolveAdditionalSheetIds: resolveActualChainLocks(input),
@@ -1683,7 +1742,7 @@ function createLiveDataSheetService({
             client,
             transactionRepository
           );
-          await recalculateDependents(versionSynced, transactionRepository);
+          await recalculateDependents(versionSynced, transactionRepository, client);
           await syncMappedQianchuanSheet({ client, liveSheet: versionSynced });
           return versionSynced;
         }

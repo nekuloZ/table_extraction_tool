@@ -4,10 +4,17 @@ const {
 } = require("./qianchuan-metric-registry");
 const {
   applyContinuationDelta,
+  validateContinuationMetrics,
 } = require("./continuation-metrics");
 const {
-  deriveQianchuanHourlyValues,
+  QIANCHUAN_HOURLY_METRIC_SOURCES,
 } = require("./qianchuan-hourly-metrics");
+const {
+  CALCULATION_STATUS,
+  calculationState,
+  directCalculation,
+  ratioCalculation,
+} = require("./calculation-semantics");
 
 const {
   metricDefinitionMap: QIANCHUAN_METRIC_DEFINITION_MAP,
@@ -121,16 +128,18 @@ function rounded(value) {
   return Math.round((value + Number.EPSILON) * 10_000) / 10_000;
 }
 
-function ratioMetric(key, numerator, denominator, multiplier = 1) {
-  if (!Number.isFinite(numerator) || !Number.isFinite(denominator)) {
-    return null;
-  }
-  // 0 是插件已确认的事实值。没有成交时 0/0 按零业务结果展示；
-  // 只有分子非零、分母为零才是不成立的公式，不能伪造数值。
-  if (denominator === 0) {
-    return numerator === 0 ? metric(key, 0) : null;
-  }
-  return metric(key, rounded((numerator / denominator) * multiplier));
+function ratioMetric(key, numerator, denominator, multiplier = 1, dependencyKeys = []) {
+  const result = ratioCalculation({
+    numerator,
+    denominator,
+    multiplier,
+    round: rounded,
+    dependencyKeys,
+  });
+  return {
+    metric: result.value === null ? null : metric(key, result.value),
+    state: result.state,
+  };
 }
 
 function valueOf(metrics, key) {
@@ -138,10 +147,12 @@ function valueOf(metrics, key) {
   return Number.isFinite(v) ? v : null;
 }
 
-function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
+function deriveCalculation(metrics, { durationMinutes = 0 } = {}) {
   const derived = {};
+  const calculationStates = {};
   const set = (key, result) => {
-    if (result !== null) derived[key] = result;
+    calculationStates[key] = result.state;
+    if (result.metric) derived[key] = result.metric;
   };
 
   // 接播场次先扣减累计基础指标，再统一重算这些派生值；不要沿用 OCR 的累计口径。
@@ -159,98 +170,134 @@ function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
   const newFans = valueOf(metrics, "qianchuanNewFans");
   const shares = valueOf(metrics, "qianchuanShares");
 
-  set("qianchuanGpm", ratioMetric("qianchuanGpm", gmv, viewers, 1000));
-  set("qianchuanAverageOrderValue", ratioMetric("qianchuanAverageOrderValue", gmv, orders));
+  set("qianchuanGpm", ratioMetric("qianchuanGpm", gmv, viewers, 1000, ["qianchuanGmv", "qianchuanViewers"]));
+  set("qianchuanAverageOrderValue", ratioMetric("qianchuanAverageOrderValue", gmv, orders, 1, ["qianchuanGmv", "qianchuanTotalDealOrders"]));
   set(
     "qianchuanNetAverageOrderValue",
-    ratioMetric("qianchuanNetAverageOrderValue", netRevenue, netOrders)
+    ratioMetric("qianchuanNetAverageOrderValue", netRevenue, netOrders, 1, ["qianchuanNetRevenue", "qianchuanNetDealOrders"])
   );
 
-  set("qianchuanPaymentRoi", ratioMetric("qianchuanPaymentRoi", gmv, spend));
+  set("qianchuanPaymentRoi", ratioMetric("qianchuanPaymentRoi", gmv, spend, 1, ["qianchuanGmv", "qianchuanSpend"]));
   set(
     "qianchuanCostPerThousandExposure",
     ratioMetric(
       "qianchuanCostPerThousandExposure",
       spend,
       exposureCount,
-      1000
+      1000,
+      ["qianchuanSpend", "qianchuanExposureCount"]
     )
   );
-  set("qianchuanNetRevenueRoi", ratioMetric("qianchuanNetRevenueRoi", netRevenue, spend));
-  set("qianchuanTotalOrderCost", ratioMetric("qianchuanTotalOrderCost", spend, orders));
-  set("qianchuanNetOrderCost", ratioMetric("qianchuanNetOrderCost", spend, netOrders));
+  set("qianchuanNetRevenueRoi", ratioMetric("qianchuanNetRevenueRoi", netRevenue, spend, 1, ["qianchuanNetRevenue", "qianchuanSpend"]));
+  set("qianchuanTotalOrderCost", ratioMetric("qianchuanTotalOrderCost", spend, orders, 1, ["qianchuanSpend", "qianchuanTotalDealOrders"]));
+  set("qianchuanNetOrderCost", ratioMetric("qianchuanNetOrderCost", spend, netOrders, 1, ["qianchuanSpend", "qianchuanNetDealOrders"]));
   set(
     "qianchuanRefundRate1h",
-    ratioMetric("qianchuanRefundRate1h", refundAmount1h, gmv, 100)
+    ratioMetric("qianchuanRefundRate1h", refundAmount1h, gmv, 100, ["qianchuanRefundAmount1h", "qianchuanGmv"])
   );
   set(
     "qianchuanLiveRefundRate",
-    ratioMetric("qianchuanLiveRefundRate", liveRefundAmount, gmv, 100)
+    ratioMetric("qianchuanLiveRefundRate", liveRefundAmount, gmv, 100, ["qianchuanLiveRefundAmount", "qianchuanGmv"])
   );
   set(
     "qianchuanExposureViewRate",
-    ratioMetric("qianchuanExposureViewRate", viewers, exposureCount, 100)
+    ratioMetric("qianchuanExposureViewRate", viewers, exposureCount, 100, ["qianchuanViewers", "qianchuanExposureCount"])
   );
   set(
     "qianchuanViewConversionRate",
-    ratioMetric("qianchuanViewConversionRate", orders, viewers, 100)
+    ratioMetric("qianchuanViewConversionRate", orders, viewers, 100, ["qianchuanTotalDealOrders", "qianchuanViewers"])
   );
   set(
     "qianchuanProductClickRate",
-    ratioMetric("qianchuanProductClickRate", productClicks, productExposure, 100)
+    ratioMetric("qianchuanProductClickRate", productClicks, productExposure, 100, ["qianchuanProductClicks", "qianchuanProductExposure"])
   );
   set(
     "qianchuanFanConversionRate",
-    ratioMetric("qianchuanFanConversionRate", newFans, viewers, 100)
+    ratioMetric("qianchuanFanConversionRate", newFans, viewers, 100, ["qianchuanNewFans", "qianchuanViewers"])
   );
-  set("qianchuanShareRate", ratioMetric("qianchuanShareRate", shares, viewers, 100));
+  set("qianchuanShareRate", ratioMetric("qianchuanShareRate", shares, viewers, 100, ["qianchuanShares", "qianchuanViewers"]));
   set(
     "qianchuanNetRevenueSettlementRate",
-    ratioMetric("qianchuanNetRevenueSettlementRate", netRevenue, gmv, 100)
+    ratioMetric("qianchuanNetRevenueSettlementRate", netRevenue, gmv, 100, ["qianchuanNetRevenue", "qianchuanGmv"])
   );
   set(
     "qianchuanNetOrderSettlementRate",
-    ratioMetric("qianchuanNetOrderSettlementRate", netOrders, orders, 100)
+    ratioMetric("qianchuanNetOrderSettlementRate", netOrders, orders, 100, ["qianchuanNetDealOrders", "qianchuanTotalDealOrders"])
   );
-  for (const [key, value] of Object.entries(
-    deriveQianchuanHourlyValues(metrics, durationMinutes)
-  )) {
-    set(key, metric(key, value));
+  const durationHours = Number(durationMinutes) / 60;
+  for (const [key, sourceKey] of Object.entries(QIANCHUAN_HOURLY_METRIC_SOURCES)) {
+    const source = valueOf(metrics, sourceKey);
+    if (!Number.isFinite(durationHours) || durationHours <= 0) {
+      calculationStates[key] = calculationState(
+        CALCULATION_STATUS.NOT_COMPUTABLE,
+        "invalid_duration",
+        [sourceKey]
+      );
+      continue;
+    }
+    const hourly = directCalculation({
+      value: Number.isFinite(source) ? rounded(source / durationHours) : null,
+      dependencyKeys: [sourceKey],
+    });
+    calculationStates[key] = hourly.state;
+    if (hourly.value !== null) derived[key] = metric(key, hourly.value);
   }
 
-  return derived;
+  return { metrics: derived, calculationStates };
+}
+
+function deriveMetrics(metrics, options = {}) {
+  return deriveCalculation(metrics, options).metrics;
 }
 
 function calculateMetrics(
   rawMetrics,
   predecessorMetrics,
-  { isContinuation = false, forceContinuation = false, durationMinutes = 0 } = {}
+  { isContinuation = false, durationMinutes = 0 } = {}
 ) {
   if (isContinuation && !predecessorMetrics) {
     return {
       metrics: {},
       warnings: [],
       waitingPredecessor: true,
+      calculationStates: {},
     };
   }
 
   const normalized = normalizeMetrics(rawMetrics);
+  const continuation = validateContinuationMetrics(
+    normalized,
+    predecessorMetrics,
+    CUMULATIVE_METRIC_KEYS,
+    { isContinuation }
+  );
+  if (!continuation.valid) {
+    return {
+      metrics: {},
+      warnings: continuation.warnings,
+      waitingPredecessor: false,
+      needsReview: true,
+      continuationBlocked: true,
+      calculationStates: {},
+    };
+  }
   const warnings = applyContinuationDelta(
     normalized,
     predecessorMetrics,
     CUMULATIVE_METRIC_KEYS,
-    { isContinuation, forceContinuation, round: rounded }
+    { isContinuation, round: rounded }
   );
 
-  const derived = deriveMetrics(normalized, { durationMinutes });
+  const derived = deriveCalculation(normalized, { durationMinutes });
 
   return {
     metrics: {
       ...normalized,
-      ...derived,
+      ...derived.metrics,
     },
     warnings,
     waitingPredecessor: false,
+    calculationStates: derived.calculationStates,
   };
 }
 
@@ -274,6 +321,7 @@ module.exports = {
   buildFinalMetrics,
   calculateMetrics,
   CUMULATIVE_METRIC_KEYS,
+  deriveCalculation,
   deriveMetrics,
   normalizeMetrics,
   numericValue,

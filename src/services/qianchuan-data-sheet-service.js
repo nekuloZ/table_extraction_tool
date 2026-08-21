@@ -120,14 +120,9 @@ function splitRawMetricOverrides(overrides = {}) {
   return { rawOverrides, unsupportedKeys };
 }
 
-function qianchuanCalculationOptions({
-  sheet,
-  isContinuation = false,
-  forceContinuation = false,
-} = {}) {
+function qianchuanCalculationOptions({ sheet, isContinuation = false } = {}) {
   return {
     isContinuation,
-    forceContinuation,
     durationMinutes: durationMinutes(sheet),
   };
 }
@@ -313,6 +308,26 @@ function createQianchuanDataSheetService({
     }
   }
 
+  async function immutableBaseMetricsForCalculation(sheet, client = null) {
+    if (!versionRepository?.findCurrentVersion) {
+      return metricMap(sheet, "raw_metrics");
+    }
+    const currentVersion = await versionRepository.findCurrentVersion({
+      client,
+      sheetType: "qianchuan",
+      sheetId: sheet.id,
+    });
+    const baseMetrics = metricVersionBaseMetrics(currentVersion);
+    if (!Object.keys(baseMetrics).length) {
+      throw sheetError("当前指标版本缺少不可变来源值，不能重算", {
+        status: 409,
+        code: "SHEET_RECALCULATION_VERSION_MISSING",
+        details: { sheetId: Number(sheet.id) },
+      });
+    }
+    return baseMetrics;
+  }
+
   function calculateQianchuanWithPredecessor({
     sheet,
     baseMetrics,
@@ -353,9 +368,22 @@ function createQianchuanDataSheetService({
     client = null,
   }) {
     const topology = await loadQianchuanTopologyScope(activeRepository, sheet.id);
-    const predecessor = topology.topologyStatus === "confirmed"
-      ? topology.predecessor
-      : null;
+    if (topology.topologyStatus !== "confirmed") {
+      return {
+        metrics: {},
+        warnings: [
+          {
+            code: "qianchuan_topology_unconfirmed",
+            message: "千川实际直播链存在分叉、歧义或无效时间，暂不能按首场计算",
+          },
+        ],
+        waitingPredecessor: false,
+        needsReview: true,
+        topologyBlocked: true,
+        calculationStates: {},
+      };
+    }
+    const predecessor = topology.predecessor;
     return calculateQianchuanWithPredecessor({
       sheet,
       baseMetrics,
@@ -562,15 +590,41 @@ function createQianchuanDataSheetService({
     const scope = await loadQianchuanTopologyScope(activeRepository, predecessor.id);
     if (scope.topologyStatus !== "confirmed") return [];
     const updated = [];
+    let current = predecessor;
     for (const dependent of scope.affectedRows.slice(1)) {
-      if (!hasMetricValues(metricMap(dependent, "raw_metrics"))) continue;
-      const recalculated = await recalculateSheet(
-        dependent,
-        { preserveCompletion: false },
-        activeRepository,
-        client
-      );
-      if (recalculated) updated.push(recalculated);
+      const baseMetrics = await immutableBaseMetricsForCalculation(dependent, client);
+      if (!hasMetricValues(baseMetrics)) {
+        current = dependent;
+        continue;
+      }
+      const calculation = calculateQianchuanWithPredecessor({
+        sheet: dependent,
+        baseMetrics,
+        predecessorSheet: current,
+        predecessorBaseMetrics: await predecessorBaseMetricsFor({
+          client,
+          predecessorSheet: current,
+        }),
+      });
+      const recalculated = await activeRepository.saveRecalculation(dependent.id, {
+        normalized_metrics: calculation.metrics,
+        final_metrics: {},
+        calculation_warnings: calculation.warnings,
+        upstream_changed: Boolean(calculation.needsReview),
+        status: statusAfterCalculation(calculation),
+      });
+      const versioned = recalculated
+        ? await persistSystemRecalculationVersion({
+            versionRepository,
+            sheetType: "qianchuan",
+            sheet: recalculated,
+            client,
+            calculationStates: calculation.calculationStates,
+            recalculationReason: "continuation_recompute",
+          })
+        : null;
+      if (versioned || recalculated) updated.push(versioned || recalculated);
+      current = versioned || recalculated || dependent;
     }
     return updated;
   }
@@ -581,7 +635,7 @@ function createQianchuanDataSheetService({
     activeRepository = repository,
     client = null
   ) {
-    const rawMetrics = metricMap(sheet, "raw_metrics");
+    const rawMetrics = await immutableBaseMetricsForCalculation(sheet, client);
     if (!hasMetricValues(rawMetrics)) return sheet;
     const calculation = await calculateQianchuanTopology({
       sheet,
@@ -590,7 +644,7 @@ function createQianchuanDataSheetService({
       client,
     });
     const keepCompleted = preserveCompletion && String(readField(sheet, "status")) === "completed";
-    return activeRepository.saveRecalculation(sheet.id, {
+    const recalculated = await activeRepository.saveRecalculation(sheet.id, {
       normalized_metrics: calculation.metrics,
       final_metrics: keepCompleted
         ? qianchuanFinalMetrics(sheet, calculation.metrics)
@@ -598,6 +652,15 @@ function createQianchuanDataSheetService({
       calculation_warnings: calculation.warnings,
       upstream_changed: false,
       status: statusAfterCalculation(calculation, keepCompleted),
+    });
+    if (!recalculated) return recalculated;
+    return persistSystemRecalculationVersion({
+      versionRepository,
+      sheetType: "qianchuan",
+      sheet: recalculated,
+      client,
+      calculationStates: calculation.calculationStates,
+      recalculationReason: "recalculate_sheet",
     });
   }
 
@@ -616,7 +679,10 @@ function createQianchuanDataSheetService({
       upstream_changed: false,
       status: statusAfterCalculation(calculation),
     });
-    return serializeSheet(await saveCurrentVersion(updated));
+    return serializeSheet(await saveCurrentVersion({
+      ...updated,
+      calculation_states: calculation.calculationStates,
+    }));
   }
 
   async function applyEmptySnapshot(sheet, snapshotId) {
@@ -727,6 +793,15 @@ function createQianchuanDataSheetService({
       baseMetrics: rawMetrics,
       activeRepository,
     });
+    if (calculation.continuationBlocked || calculation.topologyBlocked) {
+      throw sheetError("实际直播链或接播累计指标尚不可核算，暂不能确认完成", {
+        status: 409,
+        code: calculation.topologyBlocked
+          ? "SHEET_TOPOLOGY_UNCONFIRMED"
+          : "SHEET_CONTINUATION_METRICS_INVALID",
+        details: { warnings: calculation.warnings },
+      });
+    }
     if (!hasMetricValues(calculation.metrics)) {
       throw sheetError("请先上传并完成截图识别");
     }
@@ -761,7 +836,10 @@ function createQianchuanDataSheetService({
     if (!confirmed) {
       throw sheetRevisionConflict();
     }
-    return confirmed;
+    return {
+      ...confirmed,
+      calculationStates: calculation.calculationStates,
+    };
   }
 
   async function migrateLegacyRawOverrides(sheet) {
@@ -921,6 +999,7 @@ function createQianchuanDataSheetService({
               sheet: recalculated,
               client,
               calculationVersion: HOURLY_METRICS_REPAIR_CALCULATION_VERSION,
+              calculationStates: lockedPreview.calculation.calculationStates,
               recalculationReason: "derive_hourly_metrics",
             });
             return {
@@ -992,6 +1071,7 @@ function createQianchuanDataSheetService({
       currentVersion,
       calculationVersion: LIVE_CONTEXT_SYNC_CALCULATION_VERSION,
       recalculationReason: "sync_live_actual_context",
+      calculationStates: calculation.calculationStates,
     });
   }
 
@@ -1384,13 +1464,16 @@ function createQianchuanDataSheetService({
             currentVersion?.input_version_id ||
             currentVersion?.version_data?.sourceInputVersionId ||
             null,
+          calculationStates: confirmed?.calculationStates || null,
         });
         await recalculateDependents(versionSynced, transactionRepository, client);
         return versionSynced;
       }, {
         resolveAdditionalSheetIds: async ({ repository: transactionRepository, sheetId }) => {
           const topology = await loadQianchuanTopologyScope(transactionRepository, sheetId);
-          return topology.predecessor ? [Number(topology.predecessor.id)] : [];
+          return (topology.chainRows || [])
+            .map((row) => Number(readField(row, "id")))
+            .filter(Number.isInteger);
         },
       }
       );

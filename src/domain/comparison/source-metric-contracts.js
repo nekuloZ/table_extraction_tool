@@ -6,6 +6,7 @@ const {
   deriveQianchuanHourlyValues,
 } = require("../qianchuan-hourly-metrics");
 const { numericValue } = require("../live-data-sheet-metrics");
+const { ratioCalculation } = require("../calculation-semantics");
 
 const COMPARISON_SOURCES = Object.freeze(["live", "qianchuan"]);
 
@@ -89,11 +90,12 @@ function rounded(value) {
 }
 
 function ratio(numerator, denominator, multiplier = 1) {
-  if (!Number.isFinite(numerator) || !Number.isFinite(denominator)) {
-    return null;
-  }
-  if (denominator === 0) return numerator === 0 ? 0 : null;
-  return rounded((numerator / denominator) * multiplier);
+  return ratioCalculation({
+    numerator,
+    denominator,
+    multiplier,
+    round: rounded,
+  }).value;
 }
 
 function absoluteEndKey(sheet) {

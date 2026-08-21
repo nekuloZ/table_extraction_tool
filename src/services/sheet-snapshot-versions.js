@@ -29,11 +29,14 @@ function snapshotNoOcrKey(snapshotId) {
 }
 
 function buildVersionPayload(sheet, snapshot) {
+  const rawMetrics = jsonObject(readField(sheet, "raw_metrics"));
   return {
     snapshotId: Number(snapshot?.id ?? nullableSnapshotId(sheet)),
     ocrRequestId: snapshot?.ocrRequestId || snapshot?.ocr_request_id || null,
     productName: readField(sheet, "product_name") || null,
-    rawMetrics: jsonObject(readField(sheet, "raw_metrics")),
+    // 每个版本都显式固化来源基线；rawMetrics 仅保留兼容读取。
+    baseMetrics: rawMetrics,
+    rawMetrics,
     normalizedMetrics: jsonObject(readField(sheet, "normalized_metrics")),
     calculatedMetrics: jsonObject(readField(sheet, "calculated_metrics")),
     finalMetrics: jsonObject(readField(sheet, "final_metrics")),
@@ -41,6 +44,7 @@ function buildVersionPayload(sheet, snapshot) {
     calculationWarnings: Array.isArray(readField(sheet, "calculation_warnings"))
       ? readField(sheet, "calculation_warnings")
       : [],
+    calculationStates: jsonObject(readField(sheet, "calculation_states")),
     upstreamChanged: Boolean(readField(sheet, "upstream_changed")),
     status: String(readField(sheet, "status") || "pending"),
     notes: readField(sheet, "notes") || "",
@@ -101,6 +105,7 @@ async function persistConfirmedVersion({
   sheet,
   client = null,
   sourceInputVersionId = null,
+  calculationStates = null,
 }) {
   if (!versionRepository?.appendCurrentVersion || !sheetType) return sheet;
   const versionData = {
@@ -109,6 +114,7 @@ async function persistConfirmedVersion({
     ...(sourceInputVersionId
       ? { sourceInputVersionId: Number(sourceInputVersionId) }
       : {}),
+    calculationStates: jsonObject(calculationStates),
   };
   const saved = await versionRepository.appendCurrentVersion({
     client,
@@ -148,6 +154,7 @@ async function persistSystemRecalculationVersion({
   currentVersion = null,
   calculationVersion: suppliedCalculationVersion = null,
   recalculationReason = null,
+  calculationStates = null,
 }) {
   if (!versionRepository?.appendCurrentVersion || !sheetType || !sheet) return sheet;
   const current =
@@ -187,6 +194,7 @@ async function persistSystemRecalculationVersion({
       ? calculatedMetrics
       : normalizedMetrics,
     calculationVersion,
+    calculationStates: jsonObject(calculationStates || currentData.calculationStates),
     causedByMetricVersionId: Number(current.id),
     ...(recalculationReason ? { recalculationReason } : {}),
     ...(inputVersionId ? { sourceInputVersionId: inputVersionId } : {}),
@@ -206,6 +214,7 @@ async function persistSystemRecalculationVersion({
     inputVersionId: null,
     causedByMetricVersionId: Number(current.id),
     sheetStatus: String(readField(sheet, "status") || "needs_review"),
+    markConfirmed: String(readField(sheet, "status") || "") === "completed",
   });
   return saved.sheet || sheet;
 }

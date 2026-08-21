@@ -769,6 +769,68 @@ test("可以通过 JSON 直接导入指标而不需要截图", async () => {
   assert.equal(repository.rows[0].current_snapshot_id, null);
 });
 
+test("新截图先以本次来源计算并固化版本，不回退读取旧版本来源", async () => {
+  const repository = createLifecycleRepository([
+    {
+      id: 1,
+      business_date: "2026-06-22",
+      room_name: "直播间 1",
+      host_name: "曾广钰",
+      account_name: "大号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+    },
+  ]);
+  let currentVersion = {
+    id: 7,
+    version_data: {
+      baseMetrics: { liveRevenue: { value: 1, kind: "currency" } },
+    },
+  };
+  let appended;
+  const service = createLiveDataSheetService({
+    repository,
+    scheduleRepository: {},
+    snapshotService: {
+      async uploadSnapshot() {
+        return {
+          snapshot: {
+            id: 9,
+            metrics: {
+              liveRevenue: { value: 1000, kind: "currency" },
+              dealPeople: { value: 10, kind: "counter" },
+            },
+          },
+        };
+      },
+    },
+    versionRepository: {
+      async findCurrentVersion() {
+        return currentVersion;
+      },
+      async appendCurrentVersion(input) {
+        appended = input;
+        currentVersion = { id: 8, version_data: input.versionData };
+        return { version: currentVersion, sheet: repository.rows[0] };
+      },
+    },
+  });
+
+  const imported = await service.upload(1, {
+    file: { buffer: Buffer.from("image") },
+    sourceIp: "127.0.0.1",
+  });
+
+  assert.equal(imported.calculatedMetrics.liveRevenue.value, 1000);
+  assert.equal(imported.calculatedMetrics.gmvAverageOrderValue.value, 100);
+  assert.equal(appended.versionData.baseMetrics.liveRevenue.value, 1000);
+  assert.equal(
+    appended.versionData.calculationStates.gmvAverageOrderValue.status,
+    "computed"
+  );
+});
+
 test("上传识别后先进入待确认，确认后解锁等待中的接播数据单", async () => {
   const repository = createLifecycleRepository([
     {

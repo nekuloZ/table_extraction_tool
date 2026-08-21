@@ -72,7 +72,7 @@ test("千川来源只消费千川 contract，并自动计算千次曝光成本",
   assert.equal(result.metrics.qianchuanHourlySpend.value, 150);
 });
 
-test("范围对比沿用数据单的明确零值口径", () => {
+test("范围对比不把零分母伪造成零结果", () => {
   const live = aggregateSourceMetrics("live", [
     sheet({
       final_metrics: metrics({
@@ -95,12 +95,12 @@ test("范围对比沿用数据单的明确零值口径", () => {
     }),
   ]);
 
-  assert.equal(live.metrics.gmvAverageOrderValue.value, 0);
-  assert.equal(live.metrics.averageOrderValue.value, 0);
-  assert.equal(live.metrics.returnRate.value, 0);
-  assert.equal(qianchuan.metrics.qianchuanAverageOrderValue.value, 0);
-  assert.equal(qianchuan.metrics.qianchuanNetAverageOrderValue.value, 0);
-  assert.equal(qianchuan.metrics.qianchuanRefundRate1h.value, 0);
+  assert.equal(live.metrics.gmvAverageOrderValue, undefined);
+  assert.equal(live.metrics.averageOrderValue, undefined);
+  assert.equal(live.metrics.returnRate, undefined);
+  assert.equal(qianchuan.metrics.qianchuanAverageOrderValue, undefined);
+  assert.equal(qianchuan.metrics.qianchuanNetAverageOrderValue, undefined);
+  assert.equal(qianchuan.metrics.qianchuanRefundRate1h, undefined);
 });
 
 test("千川对比不保留按排班号回退关联的旧规则", () => {

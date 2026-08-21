@@ -90,7 +90,7 @@ test("接播金额扣减不保留 JavaScript 浮点误差", () => {
   assert.equal(result.metrics.hourlySpend.value, 445.65);
 });
 
-test("自动接播遇到累计值倒退时不做扣减", () => {
+test("接播累计值倒退时整张停止计算并进入复核", () => {
   const result = calculateMetrics(
     normalizeMetrics({
       liveRevenue: { value: 5000, kind: "currency" },
@@ -105,13 +105,15 @@ test("自动接播遇到累计值倒退时不做扣减", () => {
     { isContinuation: true, durationMinutes: 120 }
   );
 
-  assert.equal(result.metrics.liveRevenue.value, 5000);
-  assert.equal(result.metrics.qianchuanSpend.value, 800);
-  assert.equal(result.metrics.paymentRoi.value, 6.25);
-  assert.deepEqual(result.warnings, []);
+  assert.equal(result.continuationBlocked, true);
+  assert.equal(result.needsReview, true);
+  assert.deepEqual(result.metrics, {});
+  assert.deepEqual(result.warnings.map((warning) => warning.code), [
+    "continuation_cumulative_metric_regressed",
+  ]);
 });
 
-test("手动强制接播允许负数并给出复核 warning", () => {
+test("接播累计值倒退时不允许强制生成负数", () => {
   const result = calculateMetrics(
     normalizeMetrics({
       liveRevenue: { value: 5000, kind: "currency" },
@@ -124,12 +126,11 @@ test("手动强制接播允许负数并给出复核 warning", () => {
     { isContinuation: true, forceContinuation: true }
   );
 
-  assert.equal(result.metrics.liveRevenue.value, -1000);
-  assert.equal(result.metrics.qianchuanSpend.value, -200);
-  assert.deepEqual(
-    result.warnings.map((warning) => warning.metricKey).sort(),
-    ["liveRevenue", "qianchuanSpend"]
-  );
+  assert.equal(result.continuationBlocked, true);
+  assert.deepEqual(result.metrics, {});
+  assert.deepEqual(result.warnings.map((warning) => warning.code), [
+    "continuation_cumulative_metric_regressed",
+  ]);
 });
 
 test("业绩数据和每小时数据均由当前主播真实基础数据计算", () => {
@@ -274,7 +275,7 @@ test("人工修正只覆盖可编辑源指标并保留指标元数据", () => {
   assert.equal(sourceMetrics.netRevenue, undefined);
 });
 
-test("非零分子除以零时不生成无穷大指标，明确零值仍保留", () => {
+test("分母为零时不生成派生数值，并写入不可计算状态", () => {
   const result = calculateMetrics(
     normalizeMetrics({
       liveRevenue: { value: 1000 },
@@ -289,14 +290,17 @@ test("非零分子除以零时不生成无穷大指标，明确零值仍保留",
 
   assert.equal(result.metrics.gmvAverageOrderValue, undefined);
   assert.equal(result.metrics.revenuePerThousandViews, undefined);
-  assert.equal(result.metrics.viewConversionRate.value, 0);
-  assert.equal(result.metrics.exposureEntryRate.value, 0);
+  assert.equal(result.metrics.viewConversionRate, undefined);
+  assert.equal(result.metrics.exposureEntryRate, undefined);
   assert.equal(result.metrics.paymentRoi, undefined);
-  assert.equal(result.metrics.costPerThousandExposure.value, 0);
+  assert.equal(result.metrics.costPerThousandExposure, undefined);
   assert.equal(result.metrics.hourlyGmv, undefined);
+  assert.equal(result.calculationStates.gmvAverageOrderValue.status, "not_computable");
+  assert.equal(result.calculationStates.viewConversionRate.status, "not_computable");
+  assert.equal(result.calculationStates.hourlyGmv.reasonCode, "invalid_duration");
 });
 
-test("明确零值按零业务结果计算，只有非零除以零才保持不可计算", () => {
+test("明确零来源值保留，零分母派生指标标记不可计算", () => {
   const result = calculateMetrics(
     normalizeMetrics({
       liveRevenue: { value: 0 },
@@ -311,11 +315,12 @@ test("明确零值按零业务结果计算，只有非零除以零才保持不�
   );
 
   assert.equal(result.metrics.netRevenue.value, 0);
-  assert.equal(result.metrics.gmvAverageOrderValue.value, 0);
-  assert.equal(result.metrics.averageOrderValue.value, 0);
-  assert.equal(result.metrics.returnRate.value, 0);
+  assert.equal(result.metrics.gmvAverageOrderValue, undefined);
+  assert.equal(result.metrics.averageOrderValue, undefined);
+  assert.equal(result.metrics.returnRate, undefined);
   assert.equal(result.metrics.revenuePerThousandViews.value, 0);
   assert.equal(result.metrics.viewConversionRate.value, 0);
   assert.equal(result.metrics.paymentRoi.value, 0);
   assert.equal(result.metrics.hourlyGmv.value, 0);
+  assert.equal(result.calculationStates.gmvAverageOrderValue.reasonCode, "zero_denominator");
 });

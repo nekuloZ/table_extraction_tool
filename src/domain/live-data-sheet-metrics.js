@@ -1,7 +1,14 @@
 const { LIVE_METRIC_REGISTRY } = require("./live-metric-registry");
 const {
   applyContinuationDelta,
+  validateContinuationMetrics,
 } = require("./continuation-metrics");
+const {
+  CALCULATION_STATUS,
+  calculationState,
+  directCalculation,
+  ratioCalculation,
+} = require("./calculation-semantics");
 
 const { metricDefinitionMap: METRIC_DEFINITION_MAP } = LIVE_METRIC_REGISTRY;
 
@@ -67,16 +74,18 @@ function rounded(value) {
   return Math.round((value + Number.EPSILON) * 10_000) / 10_000;
 }
 
-function ratioMetric(key, numerator, denominator, multiplier = 1) {
-  if (!Number.isFinite(numerator) || !Number.isFinite(denominator)) {
-    return null;
-  }
-  // 插件已明确回传 0 时，它是有效业务事实而不是缺失值。没有任何成交时，
-  // 以 0 展示该场的客单价/退款率；若分子非零而分母为 0，才保留为不可计算。
-  if (denominator === 0) {
-    return numerator === 0 ? metric(key, 0) : null;
-  }
-  return metric(key, rounded((numerator / denominator) * multiplier));
+function ratioMetric(key, numerator, denominator, multiplier = 1, dependencyKeys = []) {
+  const result = ratioCalculation({
+    numerator,
+    denominator,
+    multiplier,
+    round: rounded,
+    dependencyKeys,
+  });
+  return {
+    metric: result.value === null ? null : metric(key, result.value),
+    state: result.state,
+  };
 }
 
 function baseMetrics(metrics = {}) {
@@ -111,126 +120,157 @@ function applyManualOverrides(sourceMetrics, overrides = {}) {
   return result;
 }
 
-function deriveMetrics(metrics, { durationMinutes = 0 } = {}) {
+function deriveCalculation(metrics, { durationMinutes = 0 } = {}) {
   const derived = {};
+  const calculationStates = {};
   const sourceValue = (key) => numericValue(metrics[key]?.value);
   const derivedValue = (key) => numericValue(derived[key]?.value);
   const value = (key) =>
     key === "netRevenue" ? derivedValue(key) : sourceValue(key);
   const set = (key, result) => {
-    if (result) derived[key] = result;
+    calculationStates[key] = result.state;
+    if (result.metric) derived[key] = result.metric;
   };
 
   const liveRevenue = sourceValue("liveRevenue");
   const refundAmount = sourceValue("refundAmount");
-  if (Number.isFinite(liveRevenue) && Number.isFinite(refundAmount)) {
-    derived.netRevenue = metric(
-      "netRevenue",
-      rounded(liveRevenue - refundAmount)
-    );
-  }
+  const netRevenue = directCalculation({
+    value:
+      Number.isFinite(liveRevenue) && Number.isFinite(refundAmount)
+        ? rounded(liveRevenue - refundAmount)
+        : null,
+    dependencyKeys: ["liveRevenue", "refundAmount"],
+  });
+  set("netRevenue", {
+    metric:
+      netRevenue.value === null ? null : metric("netRevenue", netRevenue.value),
+    state: netRevenue.state,
+  });
 
   set(
-    "revenuePerThousandViews",
-    ratioMetric(
       "revenuePerThousandViews",
-      value("liveRevenue"),
-      value("cumulativeViewers"),
-      1000
-    )
+      ratioMetric(
+        "revenuePerThousandViews",
+        value("liveRevenue"),
+        value("cumulativeViewers"),
+        1000,
+        ["liveRevenue", "cumulativeViewers"]
+      )
   );
   set(
     "gmvAverageOrderValue",
     ratioMetric(
-      "gmvAverageOrderValue",
-      value("liveRevenue"),
-      value("dealPeople")
+        "gmvAverageOrderValue",
+        value("liveRevenue"),
+        value("dealPeople"),
+        1,
+        ["liveRevenue", "dealPeople"]
     )
   );
   set(
     "averageOrderValue",
     ratioMetric(
-      "averageOrderValue",
-      value("netRevenue"),
-      value("dealPeople")
+        "averageOrderValue",
+        value("netRevenue"),
+        value("dealPeople"),
+        1,
+        ["netRevenue", "dealPeople"]
     )
   );
   set(
     "returnRate",
     ratioMetric(
-      "returnRate",
-      value("refundAmount"),
-      value("liveRevenue"),
-      100
+        "returnRate",
+        value("refundAmount"),
+        value("liveRevenue"),
+        100,
+        ["refundAmount", "liveRevenue"]
     )
   );
   set(
     "viewConversionRate",
     ratioMetric(
-      "viewConversionRate",
-      value("dealPeople"),
-      value("cumulativeViewers"),
-      100
+        "viewConversionRate",
+        value("dealPeople"),
+        value("cumulativeViewers"),
+        100,
+        ["dealPeople", "cumulativeViewers"]
     )
   );
   set(
     "exposureEntryRate",
     ratioMetric(
-      "exposureEntryRate",
-      value("cumulativeViewers"),
-      value("exposureCount"),
-      100
+        "exposureEntryRate",
+        value("cumulativeViewers"),
+        value("exposureCount"),
+        100,
+        ["cumulativeViewers", "exposureCount"]
     )
   );
   set(
     "paymentRoi",
     ratioMetric(
-      "paymentRoi",
-      value("liveRevenue"),
-      value("qianchuanSpend")
+        "paymentRoi",
+        value("liveRevenue"),
+        value("qianchuanSpend"),
+        1,
+        ["liveRevenue", "qianchuanSpend"]
     )
   );
   set(
     "netRevenueRoi",
     ratioMetric(
-      "netRevenueRoi",
-      value("netRevenue"),
-      value("qianchuanSpend")
+        "netRevenueRoi",
+        value("netRevenue"),
+        value("qianchuanSpend"),
+        1,
+        ["netRevenue", "qianchuanSpend"]
     )
   );
   set(
     "costPerThousandExposure",
     ratioMetric(
-      "costPerThousandExposure",
-      value("qianchuanSpend"),
-      value("exposureCount"),
-      1000
+        "costPerThousandExposure",
+        value("qianchuanSpend"),
+        value("exposureCount"),
+        1000,
+        ["qianchuanSpend", "exposureCount"]
     )
   );
 
   const durationHours = Number(durationMinutes) / 60;
-  if (Number.isFinite(durationHours) && durationHours > 0) {
-    const hourlySources = {
-      hourlyExposure: "exposureCount",
-      hourlyViewers: "cumulativeViewers",
-      hourlyOrders: "dealItems",
-      hourlyOrderPeople: "dealPeople",
-      hourlyGmv: "liveRevenue",
-      hourlyNetRevenue: "netRevenue",
-      hourlySpend: "qianchuanSpend",
-    };
-    for (const [targetKey, sourceKey] of Object.entries(hourlySources)) {
-      const sourceValue = value(sourceKey);
-      if (Number.isFinite(sourceValue)) {
-        derived[targetKey] = metric(
-          targetKey,
-          rounded(sourceValue / durationHours)
-        );
-      }
+  const hourlySources = {
+    hourlyExposure: "exposureCount",
+    hourlyViewers: "cumulativeViewers",
+    hourlyOrders: "dealItems",
+    hourlyOrderPeople: "dealPeople",
+    hourlyGmv: "liveRevenue",
+    hourlyNetRevenue: "netRevenue",
+    hourlySpend: "qianchuanSpend",
+  };
+  for (const [targetKey, sourceKey] of Object.entries(hourlySources)) {
+    const source = value(sourceKey);
+    if (!Number.isFinite(durationHours) || durationHours <= 0) {
+      calculationStates[targetKey] = calculationState(
+        CALCULATION_STATUS.NOT_COMPUTABLE,
+        "invalid_duration",
+        [sourceKey]
+      );
+      continue;
     }
+    const hourly = directCalculation({
+      value: Number.isFinite(source) ? rounded(source / durationHours) : null,
+      dependencyKeys: [sourceKey],
+    });
+    calculationStates[targetKey] = hourly.state;
+    if (hourly.value !== null) derived[targetKey] = metric(targetKey, hourly.value);
   }
 
-  return derived;
+  return { metrics: derived, calculationStates };
+}
+
+function deriveMetrics(metrics, options = {}) {
+  return deriveCalculation(metrics, options).metrics;
 }
 
 function calculateMetrics(
@@ -239,7 +279,6 @@ function calculateMetrics(
   {
     isContinuation = false,
     durationMinutes = 0,
-    forceContinuation = false,
     manualOverrides = {},
   } = {}
 ) {
@@ -248,24 +287,43 @@ function calculateMetrics(
       metrics: {},
       warnings: [],
       waitingPredecessor: true,
+      calculationStates: {},
     };
   }
 
   const base = applyManualOverrides(currentMetrics, manualOverrides);
+  const continuation = validateContinuationMetrics(
+    base,
+    predecessorMetrics,
+    CUMULATIVE_METRIC_KEYS,
+    { isContinuation }
+  );
+  if (!continuation.valid) {
+    return {
+      metrics: {},
+      warnings: continuation.warnings,
+      waitingPredecessor: false,
+      needsReview: true,
+      continuationBlocked: true,
+      calculationStates: {},
+    };
+  }
   const warnings = applyContinuationDelta(
     base,
     predecessorMetrics,
     CUMULATIVE_METRIC_KEYS,
-    { isContinuation, forceContinuation, round: rounded }
+    { isContinuation, round: rounded }
   );
 
+  const derived = deriveCalculation(base, { durationMinutes });
   return {
     metrics: {
       ...base,
-      ...deriveMetrics(base, { durationMinutes }),
+      ...derived.metrics,
     },
     warnings,
     waitingPredecessor: false,
+    calculationStates: derived.calculationStates,
   };
 }
 
@@ -288,6 +346,7 @@ module.exports = {
   applyManualOverrides,
   buildFinalMetrics,
   calculateMetrics,
+  deriveCalculation,
   deriveMetrics,
   normalizeMetrics,
   numericValue,

@@ -65,6 +65,7 @@ function serializeMetricVersion(version, fallbackStatus = "pending") {
     baseMetrics: metricMap(version, "base_metrics"),
     calculatedMetrics: metricMap(version, "calculated_metrics"),
     finalMetrics: metricMap(version, "final_metrics"),
+    calculationStates: object(versionData.calculationStates),
     calculationWarnings: Array.isArray(value(version, "calculation_warnings"))
       ? value(version, "calculation_warnings")
       : Array.isArray(versionData.calculationWarnings)

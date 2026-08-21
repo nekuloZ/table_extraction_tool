@@ -7,12 +7,18 @@ function metric(label, kind, value) {
   return { label, kind, value };
 }
 
-async function seedCurrentVersion(pool, { sheetType, sheetId, baseMetrics }) {
+async function seedCurrentVersion(pool, {
+  sheetType,
+  sheetId,
+  baseMetrics,
+  calculatedMetrics,
+  finalMetrics,
+}) {
   const ownerColumn = sheetType === "live" ? "live_data_sheet_id" : "qianchuan_data_sheet_id";
   const versionData = {
     baseMetrics,
-    calculatedMetrics: {},
-    finalMetrics: {},
+    calculatedMetrics,
+    finalMetrics,
     calculationWarnings: [],
     calculationVersion: "legacy-v1",
   };
@@ -22,10 +28,16 @@ async function seedCurrentVersion(pool, { sheetType, sheetId, baseMetrics }) {
         ${ownerColumn}, origin, calculation_version, version_data,
         base_metrics, calculated_metrics, final_metrics, calculation_warnings
       )
-      VALUES ($1, 'legacy_snapshot', 'legacy-v1', $2::jsonb, $3::jsonb, '{}'::jsonb, '{}'::jsonb, '[]'::jsonb)
+      VALUES ($1, 'legacy_snapshot', 'legacy-v1', $2::jsonb, $3::jsonb, $4::jsonb, $5::jsonb, '[]'::jsonb)
       RETURNING id
     `,
-    [sheetId, JSON.stringify(versionData), JSON.stringify(baseMetrics)]
+    [
+      sheetId,
+      JSON.stringify(versionData),
+      JSON.stringify(baseMetrics),
+      JSON.stringify(calculatedMetrics),
+      JSON.stringify(finalMetrics),
+    ]
   );
   const versionId = inserted.rows[0].id;
   const table = sheetType === "live" ? "live_data_sheets" : "qianchuan_data_sheets";
@@ -82,6 +94,16 @@ async function seedFixture(pool) {
       refundAmount: metric("退款金额", "currency", 0),
       dealPeople: metric("成交人数", "counter", 0),
     },
+    calculatedMetrics: {
+      gmvAverageOrderValue: metric("GMV 客单价", "currency", 0),
+      averageOrderValue: metric("净成交客单价", "currency", 0),
+      returnRate: metric("退款率", "ratio", 0),
+    },
+    finalMetrics: {
+      gmvAverageOrderValue: metric("GMV 客单价", "currency", 0),
+      averageOrderValue: metric("净成交客单价", "currency", 0),
+      returnRate: metric("退款率", "ratio", 0),
+    },
   });
   const qianchuanVersionId = await seedCurrentVersion(pool, {
     sheetType: "qianchuan",
@@ -93,6 +115,18 @@ async function seedFixture(pool) {
       qianchuanNetDealOrders: metric("净成交订单数", "counter", 0),
       qianchuanRefundAmount1h: metric("1小时内退款金额", "currency", 0),
       qianchuanLiveRefundAmount: metric("直播间退款金额", "currency", 0),
+    },
+    calculatedMetrics: {
+      qianchuanAverageOrderValue: metric("整体成交客单价", "currency", 0),
+      qianchuanNetAverageOrderValue: metric("净成交客单价", "currency", 0),
+      qianchuanRefundRate1h: metric("1小时内退款率", "ratio", 0),
+      qianchuanLiveRefundRate: metric("直播间退款率", "ratio", 0),
+    },
+    finalMetrics: {
+      qianchuanAverageOrderValue: metric("整体成交客单价", "currency", 0),
+      qianchuanNetAverageOrderValue: metric("净成交客单价", "currency", 0),
+      qianchuanRefundRate1h: metric("1小时内退款率", "ratio", 0),
+      qianchuanLiveRefundRate: metric("直播间退款率", "ratio", 0),
     },
   });
   return {
@@ -119,7 +153,7 @@ async function main() {
 
     const live = await pool.query(`
       SELECT sheet.current_version_id, sheet.confirmed_version_id, sheet.revision,
-             current.final_metrics, current.calculated_metrics,
+             current.final_metrics, current.calculated_metrics, current.version_data,
              previous.final_metrics AS previous_final_metrics
       FROM live_data_sheets AS sheet
       INNER JOIN sheet_metric_versions AS current ON current.id = sheet.current_version_id
@@ -128,15 +162,19 @@ async function main() {
     `, [fixture.liveSheetId, fixture.liveVersionId]);
     assert.notEqual(live.rows[0].current_version_id, String(fixture.liveVersionId));
     assert.equal(live.rows[0].confirmed_version_id, live.rows[0].current_version_id);
-    assert.equal(valueOf(live.rows[0].final_metrics, "gmvAverageOrderValue"), 0);
-    assert.equal(valueOf(live.rows[0].final_metrics, "averageOrderValue"), 0);
-    assert.equal(valueOf(live.rows[0].final_metrics, "returnRate"), 0);
-    assert.equal(valueOf(live.rows[0].calculated_metrics, "gmvAverageOrderValue"), 0);
-    assert.deepEqual(live.rows[0].previous_final_metrics, {});
+    assert.equal(valueOf(live.rows[0].final_metrics, "gmvAverageOrderValue"), undefined);
+    assert.equal(valueOf(live.rows[0].final_metrics, "averageOrderValue"), undefined);
+    assert.equal(valueOf(live.rows[0].final_metrics, "returnRate"), undefined);
+    assert.equal(valueOf(live.rows[0].calculated_metrics, "gmvAverageOrderValue"), undefined);
+    assert.equal(
+      live.rows[0].version_data.calculationStates.gmvAverageOrderValue.reasonCode,
+      "zero_denominator"
+    );
+    assert.equal(valueOf(live.rows[0].previous_final_metrics, "gmvAverageOrderValue"), 0);
 
     const qianchuan = await pool.query(`
       SELECT sheet.current_version_id, sheet.confirmed_version_id, sheet.revision,
-             current.final_metrics, current.calculated_metrics,
+             current.final_metrics, current.calculated_metrics, current.version_data,
              previous.final_metrics AS previous_final_metrics
       FROM qianchuan_data_sheets AS sheet
       INNER JOIN sheet_metric_versions AS current ON current.id = sheet.current_version_id
@@ -145,12 +183,16 @@ async function main() {
     `, [fixture.qianchuanSheetId, fixture.qianchuanVersionId]);
     assert.notEqual(qianchuan.rows[0].current_version_id, String(fixture.qianchuanVersionId));
     assert.equal(qianchuan.rows[0].confirmed_version_id, qianchuan.rows[0].current_version_id);
-    assert.equal(valueOf(qianchuan.rows[0].final_metrics, "qianchuanAverageOrderValue"), 0);
-    assert.equal(valueOf(qianchuan.rows[0].final_metrics, "qianchuanNetAverageOrderValue"), 0);
-    assert.equal(valueOf(qianchuan.rows[0].final_metrics, "qianchuanRefundRate1h"), 0);
-    assert.equal(valueOf(qianchuan.rows[0].final_metrics, "qianchuanLiveRefundRate"), 0);
-    assert.equal(valueOf(qianchuan.rows[0].calculated_metrics, "qianchuanAverageOrderValue"), 0);
-    assert.deepEqual(qianchuan.rows[0].previous_final_metrics, {});
+    assert.equal(valueOf(qianchuan.rows[0].final_metrics, "qianchuanAverageOrderValue"), undefined);
+    assert.equal(valueOf(qianchuan.rows[0].final_metrics, "qianchuanNetAverageOrderValue"), undefined);
+    assert.equal(valueOf(qianchuan.rows[0].final_metrics, "qianchuanRefundRate1h"), undefined);
+    assert.equal(valueOf(qianchuan.rows[0].final_metrics, "qianchuanLiveRefundRate"), undefined);
+    assert.equal(valueOf(qianchuan.rows[0].calculated_metrics, "qianchuanAverageOrderValue"), undefined);
+    assert.equal(
+      qianchuan.rows[0].version_data.calculationStates.qianchuanAverageOrderValue.reasonCode,
+      "zero_denominator"
+    );
+    assert.equal(valueOf(qianchuan.rows[0].previous_final_metrics, "qianchuanAverageOrderValue"), 0);
 
     await migrate(pool);
     const counts = await pool.query(`
@@ -159,7 +201,7 @@ async function main() {
         (SELECT COUNT(*)::integer FROM sheet_metric_versions WHERE qianchuan_data_sheet_id = $2) AS qianchuan_count
     `, [fixture.liveSheetId, fixture.qianchuanSheetId]);
     assert.deepEqual(counts.rows[0], { live_count: 2, qianchuan_count: 2 });
-    console.log("Zero-value metrics backfill PostgreSQL gate passed");
+    console.log("Zero-denominator calculation-state backfill PostgreSQL gate passed");
   } finally {
     await pool.end();
   }

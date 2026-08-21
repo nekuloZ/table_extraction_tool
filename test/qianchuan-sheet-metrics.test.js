@@ -7,7 +7,7 @@ const {
   normalizeMetrics,
 } = require("../src/domain/qianchuan-sheet-metrics");
 
-test("千川自动接播遇到累计值倒退时不做扣减", () => {
+test("千川接播累计值倒退时整张停止计算并进入复核", () => {
   const result = calculateMetrics(
     {
       qianchuanGmv: { value: 5000, kind: "currency" },
@@ -24,14 +24,12 @@ test("千川自动接播遇到累计值倒退时不做扣减", () => {
     { isContinuation: true }
   );
 
-  assert.equal(result.metrics.qianchuanGmv.value, 5000);
-  assert.equal(result.metrics.qianchuanSpend.value, 800);
-  assert.equal(result.metrics.qianchuanTotalDealOrders.value, 10);
-  assert.equal(result.metrics.qianchuanOnlineViewers.value, 18);
-  assert.equal(result.metrics.qianchuanPaymentRoi.value, 6.25);
-  assert.equal(result.metrics.qianchuanTotalOrderCost.value, 80);
-  assert.equal(result.metrics.qianchuanCostPerThousandExposure, undefined);
-  assert.deepEqual(result.warnings, []);
+  assert.equal(result.continuationBlocked, true);
+  assert.equal(result.needsReview, true);
+  assert.deepEqual(result.metrics, {});
+  assert.deepEqual(result.warnings.map((warning) => warning.code), [
+    "continuation_cumulative_metric_regressed",
+  ]);
 });
 
 test("千川千次曝光成本由消耗和曝光次数派生", () => {
@@ -90,7 +88,7 @@ test("千川下播/接播前在线人数识别为点位值，不参与接播扣�
   assert.deepEqual(result.warnings, []);
 });
 
-test("千川手动强制接播允许负数并给出复核 warning", () => {
+test("千川接播累计值倒退时不允许强制生成负数", () => {
   const result = calculateMetrics(
     {
       qianchuanGmv: { value: 5000, kind: "currency" },
@@ -105,17 +103,11 @@ test("千川手动强制接播允许负数并给出复核 warning", () => {
     { isContinuation: true, forceContinuation: true }
   );
 
-  assert.equal(result.metrics.qianchuanGmv.value, -1000);
-  assert.equal(result.metrics.qianchuanSpend.value, -200);
-  assert.equal(result.metrics.qianchuanTotalDealOrders.value, -2);
-  assert.deepEqual(
-    result.warnings.map((warning) => warning.metricKey).sort(),
-    [
-      "qianchuanGmv",
-      "qianchuanSpend",
-      "qianchuanTotalDealOrders",
-    ]
-  );
+  assert.equal(result.continuationBlocked, true);
+  assert.deepEqual(result.metrics, {});
+  assert.deepEqual(result.warnings.map((warning) => warning.code), [
+    "continuation_cumulative_metric_regressed",
+  ]);
 });
 
 
@@ -137,7 +129,7 @@ test("千川结算率和转化率统一使用百分数口径", () => {
   assert.equal(finalMetrics.qianchuanViewConversionRate.value, 1);
 });
 
-test("千川明确零值不会被 truthy 判断漏算", () => {
+test("千川明确零来源值保留，零分母派生指标标记不可计算", () => {
   const result = calculateMetrics({
     qianchuanGmv: { value: 0, kind: "currency" },
     qianchuanNetRevenue: { value: 0, kind: "currency" },
@@ -147,8 +139,10 @@ test("千川明确零值不会被 truthy 判断漏算", () => {
     qianchuanLiveRefundAmount: { value: 0, kind: "currency" },
   });
 
-  assert.equal(result.metrics.qianchuanAverageOrderValue.value, 0);
-  assert.equal(result.metrics.qianchuanNetAverageOrderValue.value, 0);
-  assert.equal(result.metrics.qianchuanRefundRate1h.value, 0);
-  assert.equal(result.metrics.qianchuanLiveRefundRate.value, 0);
+  assert.equal(result.metrics.qianchuanGmv.value, 0);
+  assert.equal(result.metrics.qianchuanAverageOrderValue, undefined);
+  assert.equal(result.metrics.qianchuanNetAverageOrderValue, undefined);
+  assert.equal(result.metrics.qianchuanRefundRate1h, undefined);
+  assert.equal(result.metrics.qianchuanLiveRefundRate, undefined);
+  assert.equal(result.calculationStates.qianchuanAverageOrderValue.reasonCode, "zero_denominator");
 });

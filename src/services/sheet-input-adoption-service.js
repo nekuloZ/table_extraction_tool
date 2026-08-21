@@ -194,6 +194,8 @@ function createSheetInputAdoptionService({
     });
     const status = calculation.waitingPredecessor
       ? "waiting_predecessor"
+      : calculation.needsReview
+        ? "needs_review"
       : forceNeedsReview
         ? "needs_review"
         : statusOf(sheet);
@@ -204,6 +206,7 @@ function createSheetInputAdoptionService({
       calculationWarnings: Array.isArray(calculation.warnings)
         ? calculation.warnings
         : [],
+      calculationStates: jsonObject(calculation.calculationStates),
       calculationVersion,
       status,
       ...(effectiveInputVersionId ? { inputVersionId: effectiveInputVersionId } : {}),
