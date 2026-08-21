@@ -83,6 +83,28 @@ test("直播实际信息同步只更新千川场次上下文，不写入来源�
   ]);
 });
 
+test("历史迁移只把唯一可证明的旧排班引用转为直播父单，不改来源指标", async () => {
+  let call;
+  const repository = createQianchuanDataSheetRepository({
+    async query(text, params) {
+      call = { text, params };
+      return { rows: [{ id: 8, live_data_sheet_id: 101 }] };
+    },
+  });
+
+  await repository.migrateLegacyScheduleChildToLive({
+    qianchuanDataSheetId: 8,
+    liveDataSheetId: 101,
+    expectedScheduleEntryId: 55,
+  });
+
+  assert.match(call.text, /live_data_sheet_id = \$2/);
+  assert.match(call.text, /schedule_entry_id = NULL/);
+  assert.match(call.text, /legacy\.live_data_sheet_id IS NULL/);
+  assert.doesNotMatch(call.text, /raw_metrics\s*=/);
+  assert.deepEqual(call.params, [8, 101, 55]);
+});
+
 test("千川仓储不提供按排班号查单或人工重绑直播单方法", () => {
   const repository = createQianchuanDataSheetRepository({
     async query() { return { rows: [] }; },

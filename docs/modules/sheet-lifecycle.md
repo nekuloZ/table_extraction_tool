@@ -93,6 +93,16 @@ needs_review + 无 completionBlockers → confirm → confirmed metric version �
 5. 新写入只经插件输入、OCR 预览→候选→采用，或截图缺失时人工核算→候选→采用。删除旧一步写入口后，不以平行旧路径做兼容回退。
 6. 临时 PostgreSQL Gate 通过后，再以三条用户提供的脱敏真实样本逐项核验输入、计算、状态和页面。`W2-E1` 当前 `blocked_external`，未完成前 Wave 2 不可完成或部署。
 
+### 6.1 旧排班直连千川单的分级修复
+
+旧记录只能通过离线维护脚本 `scripts/repair-qianchuan-legacy-parentage.js` 处理，不提供 API 或页面“手动关联”入口：
+
+1. `migrate-deterministic`：千川单未冻结、未绑定父单，且旧 `schedule_entry_id` 只对应一张活跃直播单时，原子迁移为 `live_data_sheet_id` 子单、清空旧排班外键，再按直播实际上下文追加系统重算版本。原始指标、截图、人工修正、备注和旧版本均保留。
+2. `create-missing`：活跃直播单没有任何千川子单、也没有旧千川候选时，创建新的空白子单。不会凭名称、时间或相邻记录寻找指标来源。
+3. 多个活跃直播候选、找不到父直播、已有其他子单或被冻结的记录不写入，保留历史只读和候选清单，等待人工基于证据确认。
+
+每次必须先 dry-run，生产应用分批执行后重新盘点；删除排班得到的 `not_started` 记录永不进入任何修复阶段。
+
 ## 7. 实现边界与验证
 
 | 层 | 位置 |

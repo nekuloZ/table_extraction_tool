@@ -160,6 +160,38 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows[0] || null;
     },
 
+    // 只供离线历史迁移脚本使用：原始 schedule_entry_id 是旧模型留下的
+    // 可审计证据。这里不对外暴露通用“关联/重绑”能力，且只接受无父单的
+    // 千川记录，防止任何业务流程把已冻结或已关联的数据重新接回主链。
+    async migrateLegacyScheduleChildToLive({
+      qianchuanDataSheetId,
+      liveDataSheetId,
+      expectedScheduleEntryId,
+    }) {
+      const result = await pool.query(
+        `
+          UPDATE qianchuan_data_sheets AS legacy
+          SET
+            live_data_sheet_id = $2,
+            schedule_entry_id = NULL,
+            updated_at = NOW(),
+            revision = revision + 1
+          WHERE legacy.id = $1
+            AND legacy.live_data_sheet_id IS NULL
+            AND legacy.schedule_entry_id = $3
+            AND legacy.status <> 'not_started'
+            AND NOT EXISTS (
+              SELECT 1
+              FROM qianchuan_data_sheets AS existing
+              WHERE existing.live_data_sheet_id = $2
+            )
+          RETURNING legacy.*
+        `,
+        [qianchuanDataSheetId, liveDataSheetId, expectedScheduleEntryId]
+      );
+      return result.rows[0] || null;
+    },
+
     async getSheetForUpdate(id) {
       const result = await pool.query(
         `
