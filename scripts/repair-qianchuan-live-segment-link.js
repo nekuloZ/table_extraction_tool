@@ -7,6 +7,9 @@ const {
   createQianchuanDataSheetRepository,
 } = require("../src/db/repositories/qianchuan-data-sheet-repository");
 const {
+  createSheetMetricVersionRepository,
+} = require("../src/db/repositories/sheet-metric-version-repository");
+const {
   createQianchuanDataSheetService,
 } = require("../src/services/qianchuan-data-sheet-service");
 
@@ -164,6 +167,7 @@ async function main() {
     pool,
     repository: qianchuanRepository,
     scheduleRepository: {},
+    versionRepository: createSheetMetricVersionRepository(pool),
   });
   try {
     const result = shouldApply
