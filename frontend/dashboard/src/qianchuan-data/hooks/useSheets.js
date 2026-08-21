@@ -7,7 +7,6 @@ export function useQianchuanSheets(selectedDate) {
   const [day, setDay] = useState({
     businessDate: selectedDate,
     sheets: [],
-    issues: [],
     integrity: null,
   });
   const [initialLoading, setInitialLoading] = useState(true);
@@ -52,7 +51,7 @@ export function useQianchuanSheets(selectedDate) {
         if (isInitial) {
           setInitialLoading(true);
           setRefreshing(false);
-          setDay({ businessDate: selectedDate, sheets: [], issues: [], integrity: null });
+          setDay({ businessDate: selectedDate, sheets: [], integrity: null });
           setSelectedId(null);
         } else {
           setRefreshing(true);
@@ -70,7 +69,6 @@ export function useQianchuanSheets(selectedDate) {
           return { ok: false, superseded: true };
         }
         const sheets = result.data.sheets || [];
-        const issues = result.data.issues || [];
         const businessDate = result.data.businessDate || selectedDate;
         const roomsInSheets = [
           ...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean)),
@@ -80,7 +78,7 @@ export function useQianchuanSheets(selectedDate) {
           ? sheets.filter((sheet) => sheet.roomName === nextSelectedRoom)
           : sheets;
         setSelectedRoom(nextSelectedRoom);
-        setDay({ businessDate, sheets, issues, integrity: result.data.integrity || null });
+        setDay({ businessDate, sheets, integrity: result.data.integrity || null });
         setSelectedId((prev) => {
           const stillExists = roomSheets.some(
             (sheet) => Number(sheet.id) === Number(prev)
@@ -186,17 +184,6 @@ export function useQianchuanSheets(selectedDate) {
     await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
   }, [refreshMutationIfCurrent, selectedDate, selectedSheet]);
 
-  const updateContext = useCallback(
-    async (context) => {
-      if (!selectedSheet) return;
-      await api.patch(
-        `/api/qianchuan-data-sheets/${selectedSheet.id}/context`,
-        { ...context, expectedRevision: selectedSheet.revision }
-      );
-      await refreshMutationIfCurrent(selectedDate, selectedSheet.id);
-    },
-    [refreshMutationIfCurrent, selectedDate, selectedSheet]
-  );
   return {
     selectedDate,
     day,
@@ -220,6 +207,5 @@ export function useQianchuanSheets(selectedDate) {
     ...realtime,
     confirmSheet,
     resetSheet,
-    updateContext,
   };
 }

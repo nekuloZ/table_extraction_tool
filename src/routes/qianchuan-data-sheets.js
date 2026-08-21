@@ -274,16 +274,6 @@ function createQianchuanDataSheetsRouter({
     }
   });
 
-  router.patch("/:id/context", async (req, res, next) => {
-    try {
-      const data = await service.updateContext(req.params.id, req.body);
-      await notify(req, data, "update_context", ["context"]);
-      res.json({ data });
-    } catch (error) {
-      next(error);
-    }
-  });
-
   router.use((error, req, res, next) => {
     if (error instanceof multer.MulterError) {
       res.status(400).json({

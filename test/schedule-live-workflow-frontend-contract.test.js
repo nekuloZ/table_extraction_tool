@@ -89,15 +89,12 @@ test("既有数据单只从详情右上角的编辑数据单入口修改", () =>
 
 test("编辑实际数据单从直播间配置读取账号，并保留历史账号", () => {
   const liveDialog = source("live-data", "components", "ContextDialog.jsx");
-  const qianchuanDialog = source("qianchuan-data", "components", "ContextDialog.jsx");
   const roomAccounts = source("lib", "roomAccounts.js");
 
-  for (const dialog of [liveDialog, qianchuanDialog]) {
-    assert.match(dialog, /accountOptionsForRoom/);
-    assert.match(dialog, /configuredAccountNames/);
-    assert.doesNotMatch(dialog, /<option value="大号">/);
-    assert.doesNotMatch(dialog, /<option value="小号">/);
-  }
+  assert.match(liveDialog, /accountOptionsForRoom/);
+  assert.match(liveDialog, /configuredAccountNames/);
+  assert.doesNotMatch(liveDialog, /<option value="大号">/);
+  assert.doesNotMatch(liveDialog, /<option value="小号">/);
   assert.match(roomAccounts, /current && !configured\.includes\(current\)/);
 });
 
@@ -109,6 +106,14 @@ test("千川单由直播数据单自动创建，页面不提供人工重绑入�
   assert.doesNotMatch(view, /LiveDataSheetLinkDialog|live-data-sheet-link/);
   assert.match(detail, /场次信息由绑定的直播数据单同步/);
   assert.doesNotMatch(detail, /调整千川场次信息/);
+  assert.equal(
+    fs.existsSync(path.join(__dirname, "..", "frontend", "dashboard", "src", "qianchuan-data", "components", "ContextDialog.jsx")),
+    false
+  );
+  assert.equal(
+    fs.existsSync(path.join(__dirname, "..", "frontend", "dashboard", "src", "qianchuan-data", "components", "LiveDataSheetLinkDialog.jsx")),
+    false
+  );
 });
 
 test("中控按全量排班边界自动计算，周视图查看交接、月视图仅展示概览", () => {

@@ -75,7 +75,7 @@ export function SheetDetail({
             选择一条千川数据单
           </strong>
           <p className="text-sm text-ed-muted">
-            从左侧按排班时段选择，上传对应场次的千川后台截图。
+            从左侧选择实际直播场次，上传对应的千川后台截图。
           </p>
         </div>
       </section>
@@ -87,6 +87,7 @@ export function SheetDetail({
     isScheduleOrphaned,
     isReadOnly,
     readOnlyReason,
+    readOnlyCopy,
     hasSnapshot,
     editable,
     canRecordInput,
@@ -161,7 +162,7 @@ export function SheetDetail({
               </span>
               <StatusPill tone={status.tone}>{status.label}</StatusPill>
               {isReadOnly && (
-                <StatusPill tone="warning">{isScheduleOrphaned ? "排班已删除" : "历史只读"}</StatusPill>
+                <StatusPill tone="warning">{readOnlyCopy.label}</StatusPill>
               )}
             </div>
             <h2 className="text-2xl font-bold text-ed-ink">
@@ -177,7 +178,7 @@ export function SheetDetail({
         </div>
         {isReadOnly && (
           <div role="status" className="mt-4 rounded-lg border border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
-            {readOnlyReason || "对应排班已删除"}，数据单与截图仅保留作历史核对，不能再上传或修改指标。
+            {readOnlyCopy.message}
           </div>
         )}
         {sheet.liveDataSheetId && !isReadOnly && (

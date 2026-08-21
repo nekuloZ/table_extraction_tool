@@ -218,7 +218,7 @@ function createSnapshotService(metrics = {}) {
   };
 }
 
-test("关联直播数据单的千川数据单拒绝直接修改共享场次上下文", async () => {
+test("千川服务不再提供手工场次编辑入口", () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -239,10 +239,7 @@ test("关联直播数据单的千川数据单拒绝直接修改共享场次上�
     scheduleRepository: {},
   });
 
-  await assert.rejects(
-    () => service.updateContext(1, { startMinute: 620, endMinute: 700 }),
-    (error) => error.code === "QIANCHUAN_CONTEXT_MANAGED_BY_LIVE"
-  );
+  assert.equal(typeof service.updateContext, "undefined");
 });
 
 test("新增直播续播会创建独立千川数据单并只绑定新直播段", async () => {
@@ -552,7 +549,44 @@ test("千川业务列表隐藏未开播和无父直播单的历史记录", async
   const day = await service.listDay("2026-06-22");
 
   assert.deepEqual(day.sheets.map((sheet) => sheet.id), [1]);
+  assert.equal(day.sheets[0].isScheduleOrphaned, false);
   assert.equal(day.historyCount, 0);
+});
+
+test("已绑定直播场次但尚未输入的千川子单可以接收指标", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 4,
+      revision: 1,
+      schedule_entry_id: null,
+      live_data_sheet_id: 11,
+      business_date: "2026-06-22",
+      room_id: 1,
+      room_name: "直播间 1",
+      host_name: "主播 A",
+      account_name: "小号",
+      start_minute: 600,
+      end_minute: 720,
+      status: "pending",
+      continuation_mode: "auto",
+      predecessor_sheet_id: null,
+    },
+  ]);
+  const service = createQianchuanDataSheetService({
+    repository,
+    scheduleRepository: { async listEntries() { return []; } },
+  });
+
+  const result = await service.importMetrics(4, {
+    metrics: {
+      qianchuanGmv: { value: 10000, kind: "currency" },
+      qianchuanSpend: { value: 2000, kind: "currency" },
+    },
+  });
+
+  assert.equal(result.isScheduleOrphaned, false);
+  assert.equal(result.status, "needs_review");
+  assert.equal(result.normalizedMetrics.qianchuanGmv.value, 10000);
 });
 
 test("直播源已转为历史时，千川的 OCR、插件与人工写入统一拒绝", async () => {
@@ -1211,7 +1245,7 @@ test("千川人工修正会重算同一实际链的后续场次", async () => {
   assert.deepEqual(dependent.final_metrics, {});
 });
 
-test("千川不再支持手动设置接播关系", async () => {
+test("千川服务不再提供手工接播设置入口", async () => {
   const repository = createMemoryRepository([
     {
       id: 1,
@@ -1255,10 +1289,7 @@ test("千川不再支持手动设置接播关系", async () => {
     scheduleRepository: { async listEntries() { return []; } },
   });
 
-  await assert.rejects(
-    () => service.setContinuation(2, { mode: "manual_yes", predecessorSheetId: 1 }),
-    (error) => error.code === "SHEET_CONTINUATION_SETTING_REMOVED"
-  );
+  assert.equal(typeof service.setContinuation, "undefined");
 });
 
 test("未开播前序不扣减后续场次", async () => {

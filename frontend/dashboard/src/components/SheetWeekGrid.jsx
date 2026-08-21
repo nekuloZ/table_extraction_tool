@@ -45,7 +45,7 @@ function SheetCards({ day, statusMeta, selectedRoom, onSelectSheet }) {
             {sheet.roomName || "直播间未填写"} · {sheet.accountName || "账号未填写"}
           </span>
           {sheet.isScheduleOrphaned ? (
-            <span className="mt-1 inline-block text-xs text-ed-warning">排班已删除 · 仅历史查看</span>
+            <span className="mt-1 inline-block text-xs text-ed-warning">历史只读</span>
           ) : null}
         </button>
       ))}

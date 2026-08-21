@@ -233,13 +233,13 @@ export function QianchuanDataView() {
             </h1>
             <p className="text-sm text-ed-ink-soft mt-1">
               {isWeekView
-                ? `${sheetWeek.week.startDate || selectedDate} 起 · ${weekProgress.total} 场排班 · ${weekProgress.completed} 场已处理`
-                : day.sheets.filter((sheet) => !sheet.isScheduleOrphaned).length > 0
-                ? `${day.sheets.filter((sheet) => !sheet.isScheduleOrphaned).length} 场排班 · ${
-                    day.sheets.filter((sheet) => !sheet.isScheduleOrphaned && sheet.status === "completed")
+                ? `${sheetWeek.week.startDate || selectedDate} 起 · ${weekProgress.total} 张千川单 · ${weekProgress.completed} 张已完成`
+                : day.sheets.length > 0
+                ? `${day.sheets.length} 张千川单 · ${
+                    day.sheets.filter((sheet) => sheet.status === "completed")
                       .length
-                  } 场已处理`
-                : "按排班顺序补齐每一场千川后台数据。"}
+                  } 张已完成`
+                : "当天暂无千川数据单。"}
               {activeLastSuccessfulAt ? (
                 <span className="ml-2 text-xs text-ed-muted">
                   更新于 {formatTime(activeLastSuccessfulAt)}
@@ -460,7 +460,6 @@ export function QianchuanDataView() {
             <div className="flex min-h-[40rem] flex-1 flex-col overflow-hidden rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
               <SheetList
                 sheets={day.sheets}
-                issues={day.issues}
                 selectedRoom={selectedRoom}
                 setSelectedRoom={setSelectedRoom}
                 selectedId={selectedId}

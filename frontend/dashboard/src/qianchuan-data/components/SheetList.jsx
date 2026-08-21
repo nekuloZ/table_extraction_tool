@@ -1,11 +1,9 @@
 import { timeRange } from "@/lib/date";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
-import { StatusPill } from "@/components/StatusPill";
 import { SheetStatusPresentation } from "@/components/SheetStatusPresentation";
 
 export function SheetList({
   sheets,
-  issues,
   selectedRoom,
   setSelectedRoom,
   selectedId,
@@ -38,9 +36,8 @@ export function SheetList({
   );
   const displaySheets = filtered;
 
-  const activeSheets = roomSheets.filter((sheet) => !sheet.isScheduleOrphaned);
-  const total = activeSheets.length;
-  const processed = activeSheets.filter((sheet) =>
+  const total = roomSheets.length;
+  const processed = roomSheets.filter((sheet) =>
     ["completed"].includes(sheet.status)
   ).length;
   const percent = total ? Math.round((processed / total) * 100) : 0;
@@ -78,10 +75,10 @@ export function SheetList({
           </div>
           <p className="text-xs text-ed-muted">
             {total === 0
-              ? "当天没有可生成的千川数据单"
+              ? "当天暂无千川数据单"
               : processed === total
-                ? "当天千川数据单已全部收口"
-                : `还有 ${total - processed} 条千川数据单需要处理`}
+                ? "当天千川单已全部完成"
+                : `待处理 ${total - processed} 张千川单`}
           </p>
         </div>
       </div>
@@ -118,23 +115,10 @@ export function SheetList({
         </label>
       </div>
 
-      {issues.length > 0 && (
-        <div className="border-b border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
-          <strong className="mb-1 block">
-            {issues.length} 条排班未生成千川数据单
-          </strong>
-          {issues.map((issue, idx) => (
-            <p key={idx}>
-              {issue.message}
-            </p>
-          ))}
-        </div>
-      )}
-
       <div className="flex-1 overflow-auto p-2">
         {initialLoading ? (
           <div className="p-6 md:p-8 text-center text-sm text-ed-muted">
-            正在生成当天千川数据单…
+            正在读取当天千川数据单…
           </div>
         ) : loadError ? (
           <div role="alert" className="p-6 text-center text-sm md:p-8">
@@ -151,17 +135,9 @@ export function SheetList({
         ) : sheets.length === 0 ? (
           <div className="p-4 md:p-6 text-center text-sm">
             <strong className="block text-ed-ink mb-1">
-              当天没有千川数据单
+              当天暂无千川数据单
             </strong>
-            <p className="text-ed-muted mb-4">
-              请先在“直播排班”中安排场次。
-            </p>
-            <a
-              href="/schedule"
-              className="inline-flex items-center px-4 py-2 rounded-md bg-ed-surface-soft text-sm font-medium text-ed-ink hover:bg-ed-border"
-            >
-              前往排班
-            </a>
+            <p className="text-ed-muted">对应直播场次生成后，会自动出现在这里。</p>
           </div>
         ) : displaySheets.length === 0 ? (
           <div className="p-6 text-center text-sm text-ed-muted md:p-8">
@@ -202,9 +178,6 @@ export function SheetList({
                         {timeRange(sheet)}
                       </span>
                       <SheetStatusPresentation status={sheet.status} statusMeta={QIANCHUAN_STATUS_META} />
-                      {sheet.isScheduleOrphaned && (
-                        <StatusPill tone="warning">排班已删除</StatusPill>
-                      )}
                     </div>
                     <div className="mt-1">
                       <strong className="block text-sm text-ed-ink">

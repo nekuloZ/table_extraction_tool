@@ -2,6 +2,29 @@ import { QIANCHUAN_SHEET_DETAIL_GROUPS } from "./metrics.js";
 
 export const QIANCHUAN_DETAIL_GROUPS = QIANCHUAN_SHEET_DETAIL_GROUPS;
 
+export function qianchuanReadOnlyCopy({ isScheduleOrphaned, readOnlyReason } = {}) {
+  if (
+    isScheduleOrphaned ||
+    readOnlyReason === "SCHEDULE_DELETED" ||
+    readOnlyReason === "SOURCE_SCHEDULE_DELETED"
+  ) {
+    return {
+      label: "直播场次已删除",
+      message: "绑定直播场次已删除，仅可查看历史数据。",
+    };
+  }
+  if (readOnlyReason === "MISSING_LIVE_SOURCE") {
+    return {
+      label: "缺少直播场次",
+      message: "未找到绑定直播场次，仅可查看历史数据。",
+    };
+  }
+  return {
+    label: "历史只读",
+    message: "该数据单仅可查看历史数据。",
+  };
+}
+
 function workflowCapability(workflow, key, fallback) {
   return typeof workflow?.[key] === "boolean" ? workflow[key] : fallback;
 }
@@ -81,15 +104,20 @@ export function buildQianchuanSheetDetailState({
 }) {
   if (!sheet) return { empty: true };
 
+  const isScheduleOrphaned = Boolean(sheet.isScheduleOrphaned);
+  const readOnlyReason = sheet.readOnlyReason || null;
+  const isReadOnly = Boolean(isScheduleOrphaned || readOnlyReason);
+
   return {
     empty: false,
     status: statusMeta[sheet.status] || statusMeta.pending || {
       label: sheet.status || "待上传",
       tone: "neutral",
     },
-    isScheduleOrphaned: Boolean(sheet.isScheduleOrphaned),
-    isReadOnly: Boolean(sheet.isScheduleOrphaned || sheet.readOnlyReason),
-    readOnlyReason: sheet.readOnlyReason || null,
+    isScheduleOrphaned,
+    isReadOnly,
+    readOnlyReason,
+    readOnlyCopy: qianchuanReadOnlyCopy({ isScheduleOrphaned, readOnlyReason }),
     groups: QIANCHUAN_DETAIL_GROUPS,
     hasSnapshot: Boolean(sheet.currentSnapshotId),
     editable: isQianchuanSheetEditable(sheet, workflow),

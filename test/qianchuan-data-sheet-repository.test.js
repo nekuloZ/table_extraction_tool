@@ -114,4 +114,5 @@ test("千川仓储不提供按排班号查单或人工重绑直播单方法", ()
   assert.equal(typeof repository.getByScheduleEntryIdForUpdate, "undefined");
   assert.equal(typeof repository.bindLiveDataSheet, "undefined");
   assert.equal(typeof repository.listUnboundByLiveDataSheetLinkAudit, "undefined");
+  assert.equal(typeof repository.updateContext, "undefined");
 });

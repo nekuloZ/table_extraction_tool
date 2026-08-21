@@ -4,30 +4,6 @@ function jsonObject(value) {
     : {};
 }
 
-async function resolveActualRoomContext(pool, input) {
-  const actualContext = { ...jsonObject(input.actual_context) };
-  if (!Object.prototype.hasOwnProperty.call(actualContext, "room_name")) {
-    return actualContext;
-  }
-  const result = await pool.query(
-    `
-      SELECT slot_index
-      FROM schedule_rooms
-      WHERE LOWER(BTRIM(name)) = LOWER(BTRIM($1))
-      LIMIT 1
-    `,
-    [actualContext.room_name]
-  );
-  if (!result.rows[0]) {
-    const error = new Error("实际直播间不在直播间字典中，请先在排班模块维护直播间");
-    error.status = 409;
-    error.expose = true;
-    throw error;
-  }
-  actualContext.room_id = Number(result.rows[0].slot_index);
-  return actualContext;
-}
-
 function createQianchuanDataSheetRepository(pool) {
   return {
     withClient(client) {
@@ -502,45 +478,6 @@ function createQianchuanDataSheetRepository(pool) {
       );
       return result.rows[0] || null;
     },
-    async updateContext(id, input) {
-      const actualContext = await resolveActualRoomContext(pool, input);
-      const result = await pool.query(
-        `
-          UPDATE qianchuan_data_sheets
-          SET
-            room_id = COALESCE(
-              NULLIF($8::jsonb ->> 'room_id', '')::smallint,
-              room_id
-            ),
-            room_name = $1,
-            host_name = $2,
-            account_name = $3,
-            operator_name = $4,
-            start_minute = $5,
-            end_minute = $6,
-            notes = $7,
-            actual_context = $8::jsonb,
-            context_overridden = ($8::jsonb <> '{}'::jsonb),
-            updated_at = NOW(), revision = revision + 1
-          WHERE id = $9 AND ($10::bigint IS NULL OR revision = $10)
-          RETURNING *
-        `,
-        [
-          input.room_name,
-          input.host_name,
-          input.account_name,
-          input.operator_name || null,
-          input.start_minute,
-          input.end_minute,
-          input.notes || null,
-          JSON.stringify(actualContext),
-          id,
-          input.expected_revision ?? null,
-        ]
-      );
-      return result.rows[0] || null;
-    },
-
     async syncLiveDataSheetContext(id, context) {
       const result = await pool.query(
         `

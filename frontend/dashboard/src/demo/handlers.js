@@ -610,11 +610,6 @@ function handleQianchuanDataSheet(method, pathname, searchParams, body) {
     updateQianchuanDataSheet(id, { status: "pending", calculatedMetrics: {}, finalMetrics: {} });
     return ok({ success: true });
   }
-  if (method === "PATCH" && /^\/api\/qianchuan-data-sheets\/\d+\/context$/.test(pathname)) {
-    const id = pathname.split("/")[3];
-    updateQianchuanDataSheet(id, body);
-    return ok({ success: true });
-  }
   return null;
 }
 

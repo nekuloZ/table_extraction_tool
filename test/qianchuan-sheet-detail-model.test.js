@@ -56,6 +56,25 @@ const metricVersionMetricsFile = path.join(
   "sheets",
   "MetricVersionMetrics.jsx"
 );
+const listFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "qianchuan-data",
+  "components",
+  "SheetList.jsx"
+);
+const viewFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "views",
+  "QianchuanDataView.jsx"
+);
 
 test("千川数据单详情模型识别状态、可编辑和确认按钮", async () => {
   const { buildQianchuanSheetDetailState } = await import(modelUrl);
@@ -107,6 +126,25 @@ test("千川数据单详情模型锁定处理中和空指标状态", async () =>
   assert.equal(emptyMetrics.resetDisabled, false);
 });
 
+test("已绑定直播场次但尚未输入的千川单保持可编辑", async () => {
+  const { buildQianchuanSheetDetailState } = await import(modelUrl);
+  const state = buildQianchuanSheetDetailState({
+    sheet: {
+      id: 19,
+      liveDataSheetId: 11,
+      scheduleEntryId: null,
+      status: "pending",
+      isScheduleOrphaned: false,
+      readOnlyReason: null,
+      normalizedMetrics: {},
+    },
+    statusMeta,
+  });
+
+  assert.equal(state.isReadOnly, false);
+  assert.equal(state.editable, true);
+});
+
 test("千川详情以服务端 workflow 放开接播补录，但不自行放开确认", async () => {
   const { buildQianchuanSheetDetailState } = await import(modelUrl);
   const state = buildQianchuanSheetDetailState({
@@ -143,6 +181,16 @@ test("排班已删除的千川数据单在详情中只读", async () => {
   assert.equal(state.canConfirm, false);
   assert.equal(state.confirmDisabled, true);
   assert.equal(state.resetDisabled, true);
+  assert.equal(state.readOnlyCopy.label, "直播场次已删除");
+  assert.equal(state.readOnlyCopy.message, "绑定直播场次已删除，仅可查看历史数据。");
+});
+
+test("千川历史提示区分缺少父直播场次", async () => {
+  const { qianchuanReadOnlyCopy } = await import(modelUrl);
+  assert.deepEqual(qianchuanReadOnlyCopy({ readOnlyReason: "MISSING_LIVE_SOURCE" }), {
+    label: "缺少直播场次",
+    message: "未找到绑定直播场次，仅可查看历史数据。",
+  });
 });
 
 test("千川数据单详情模型固定分组和可编辑组", async () => {
@@ -300,4 +348,20 @@ test("千川数据单详情组件读取模型结果而不是内联状态判断",
   assert.doesNotMatch(detail, /Object\.keys\(sheet\.normalizedMetrics/);
   assert.doesNotMatch(detail, /sheet\.status === "processing"/);
   assert.doesNotMatch(detail, /sheet\.status === "completed"\s*\?/);
+});
+
+test("千川列表只描述直播场次子单，不保留排班直连文案", () => {
+  const detail = fs.readFileSync(detailFile, "utf8");
+  const list = fs.readFileSync(listFile, "utf8");
+  const view = fs.readFileSync(viewFile, "utf8");
+
+  assert.match(detail, /实际直播场次/);
+  assert.doesNotMatch(detail, /按排班时段选择/);
+  assert.match(list, /对应直播场次生成后，会自动出现在这里。/);
+  assert.doesNotMatch(list, /正在生成当天千川数据单/);
+  assert.doesNotMatch(list, /排班未生成千川数据单/);
+  assert.doesNotMatch(list, /前往排班/);
+  assert.match(view, /张千川单/);
+  assert.doesNotMatch(view, /场排班/);
+  assert.doesNotMatch(view, /按排班顺序补齐/);
 });

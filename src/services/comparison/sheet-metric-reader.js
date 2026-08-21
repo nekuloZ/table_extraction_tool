@@ -12,50 +12,6 @@ const BASE_METRIC_KEYS = [
   "netRevenue",
 ];
 
-const QIANCHUAN_BASE_METRIC_KEYS = [
-  "qianchuanSpend",
-  "qianchuanNetRevenue",
-  "qianchuanNetDealOrders",
-  "qianchuanNetOrderCost",
-  "qianchuanNetPaidAmount",
-  "qianchuanNetRevenueSettlementRate",
-  "qianchuanNetOrderSettlementRate",
-  "qianchuanRefundAmount1h",
-  "qianchuanRefundOrders1h",
-  "qianchuanRefundRate1h",
-  "qianchuanViewers",
-  "qianchuanExposureCount",
-  "qianchuanExposureViewRate",
-  "qianchuanGmv",
-  "qianchuanGpm",
-  "qianchuanViewConversionRate",
-  "qianchuanTotalDealOrders",
-  "qianchuanTotalOrderCost",
-  "qianchuanTotalPaidAmount",
-  "qianchuanNetPaidAmount",
-  "qianchuanLiveRefundAmount",
-  "qianchuanLiveRefundRate",
-  "qianchuanProductExposure",
-  "qianchuanProductClicks",
-  "qianchuanProductClickRate",
-  "qianchuanNewFans",
-  "qianchuanFanConversionRate",
-  "qianchuanComments",
-  "qianchuanShares",
-  "qianchuanShareRate",
-  "qianchuanTips",
-  "qianchuanCouponAmount",
-  "qianchuanPlatformSubsidy",
-  "qianchuanPreSaleEstimate",
-  "qianchuanOnlineViewers",
-  "qianchuanAvgStayDuration",
-  "qianchuanAverageOrderValue",
-  "qianchuanNetAverageOrderValue",
-  "qianchuanLikesRate",
-  "qianchuanPaymentRoi",
-  "qianchuanNetRevenueRoi",
-];
-
 function getField(sheet, snake, camel = snake) {
   return sheet[snake] ?? sheet[camel];
 }
@@ -106,95 +62,11 @@ function getAllMetrics(sheet) {
   return result;
 }
 
-function getQianchuanActiveMetrics(sheet) {
-  const finalMetrics = getField(sheet, "final_metrics", "finalMetrics") || {};
-
-  const result = {};
-  const knownKeys = new Set(QIANCHUAN_BASE_METRIC_KEYS);
-  for (const key of Object.keys(finalMetrics || {})) {
-    if (key.startsWith("qianchuan")) knownKeys.add(key);
-  }
-
-  for (const key of knownKeys) {
-    const value = numericValue(finalMetrics[key]?.value);
-    if (Number.isFinite(value)) {
-      result[key] = { value };
-    }
-  }
-  return result;
-}
-
 function toIntegerId(value) {
   if (Number.isInteger(value)) return value;
   if (typeof value === "bigint") return Number(value);
   if (typeof value === "string" && /^-?\d+$/.test(value)) return Number(value);
   return null;
-}
-
-function joinLiveAndQianchuanSheets(liveSheets, qianchuanSheets) {
-  const qianchuanByScheduleId = new Map();
-  const qianchuanByLiveSheetId = new Map();
-
-  for (const sheet of qianchuanSheets) {
-    const status = String(getField(sheet, "status", "status") || "");
-    if (status !== "completed") continue;
-    const scheduleId = toIntegerId(
-      getField(sheet, "schedule_entry_id", "scheduleEntryId")
-    );
-    const liveSheetId = toIntegerId(
-      getField(sheet, "live_data_sheet_id", "liveDataSheetId")
-    );
-    if (scheduleId && scheduleId > 0) {
-      qianchuanByScheduleId.set(scheduleId, sheet);
-    }
-    if (liveSheetId && liveSheetId > 0) {
-      qianchuanByLiveSheetId.set(liveSheetId, sheet);
-    }
-  }
-
-  const joined = [];
-  for (const liveSheet of liveSheets) {
-    const scheduleId = toIntegerId(
-      getField(liveSheet, "schedule_entry_id", "scheduleEntryId")
-    );
-    const liveSheetId = toIntegerId(getField(liveSheet, "id"));
-    const qianchuanSheet =
-      (liveSheetId && qianchuanByLiveSheetId.get(liveSheetId)) ||
-      (scheduleId && scheduleId > 0 && qianchuanByScheduleId.get(scheduleId)) ||
-      null;
-
-    const qianchuanMetrics = qianchuanSheet
-      ? getQianchuanActiveMetrics(qianchuanSheet)
-      : {};
-    const hasQianchuanMetrics = Object.keys(qianchuanMetrics).length > 0;
-    const qianchuanSheetId = hasQianchuanMetrics
-      ? getField(qianchuanSheet, "id")
-      : null;
-    const linkedLiveSheetId =
-      liveSheetId || toIntegerId(getField(qianchuanSheet || {}, "live_data_sheet_id", "liveDataSheetId"));
-
-    joined.push({
-      ...liveSheet,
-      status: qianchuanSheet
-        ? getField(qianchuanSheet, "status", "status")
-        : getField(liveSheet, "status", "status"),
-      final_metrics: {
-        ...(qianchuanSheet?.final_metrics || {}),
-      },
-      calculated_metrics: {
-        ...(qianchuanSheet?.calculated_metrics || {}),
-      },
-      normalized_metrics: {
-        ...(qianchuanSheet?.normalized_metrics || {}),
-      },
-      qianchuanSheetId,
-      liveDataSheetId: linkedLiveSheetId,
-      hasQianchuanData: hasQianchuanMetrics,
-      combinedMetrics: qianchuanMetrics,
-    });
-  }
-
-  return joined;
 }
 
 function isInterpretableSheet(sheet, metricsExtractor = getActiveMetrics) {
@@ -255,10 +127,8 @@ module.exports = {
   getActiveMetrics,
   getAllMetrics,
   getField,
-  getQianchuanActiveMetrics,
   isContinuation,
   isInterpretableSheet,
-  joinLiveAndQianchuanSheets,
   normalizeSheetDate,
   toIntegerId,
 };

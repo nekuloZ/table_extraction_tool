@@ -1,4 +1,6 @@
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
 const test = require("node:test");
 
 const {
@@ -68,6 +70,17 @@ test("千川来源只消费千川 contract，并自动计算千次曝光成本",
   assert.equal(result.metrics.qianchuanNetOrderCost.value, 30);
   assert.equal(result.metrics.qianchuanHourlyGmv.value, 600);
   assert.equal(result.metrics.qianchuanHourlySpend.value, 150);
+});
+
+test("千川对比不保留按排班号回退关联的旧规则", () => {
+  const reader = fs.readFileSync(
+    path.join(__dirname, "..", "src", "services", "comparison", "sheet-metric-reader.js"),
+    "utf8"
+  );
+
+  assert.doesNotMatch(reader, /qianchuanByScheduleId/);
+  assert.doesNotMatch(reader, /joinLiveAndQianchuanSheets/);
+  assert.doesNotMatch(reader, /getQianchuanActiveMetrics/);
 });
 
 test("同账号、同直播间且实际时间严格相接的接播合并；有空档则拆链", () => {

@@ -177,7 +177,6 @@
 | POST | `/api/qianchuan-data-sheets/:id/input-candidates/:inputVersionId/reopen-and-adopt` | 以完整 revision 集合原子重开整条已完成链路后采用 |
 | POST | `/api/qianchuan-data-sheets/:id/confirm` | 以当前待确认版本确认；缺少领域 `completionBlockers` 时返回 `409` |
 | POST | `/api/qianchuan-data-sheets/:id/reset` | 重置清零 |
-| PATCH | `/api/qianchuan-data-sheets/:id/context` | 仅允许千川专属展示字段；日期、主播、直播间、账号、运营、实际起止和接播标记由父直播数据单同步，修改这些共享字段返回 `409` |
 
 千川插件提交一律先通过 `input-submission-targets` 取得服务端签发的 `sheetId`、`token`、`submissionKey` 和目标 `revision`，再调用 `input-submissions`。所有新千川单均由父直播数据单创建，`scheduleEntryId = null`；客户端不得以排班 ID 重新定位、拒绝或替换这个目标。不存在人工“关联直播数据单”或手工覆盖接播的 API；接播判断始终来自父直播实际场次拓扑。签发接口只返回可见且可写的千川子单；没有目标时必须返回机器可读原因。自动上传的时间窗口使用目标数据单自身的 `businessDate`、`startMinute` 与 `endMinute`。
 

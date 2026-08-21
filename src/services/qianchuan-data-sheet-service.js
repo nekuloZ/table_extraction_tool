@@ -10,8 +10,6 @@ const {
   QIANCHUAN_METRIC_DEFINITIONS,
 } = require("../domain/qianchuan-metric-definitions");
 const {
-  assertSheetCanAcceptUpdates: assertBaseSheetCanAcceptUpdates,
-  applySheetContextUpdate,
   dateText,
   durationMinutes,
   hasMetricValues,
@@ -57,10 +55,40 @@ const {
 const HOURLY_METRICS_REPAIR_CALCULATION_VERSION = "qianchuan-hourly-metrics-v1";
 const LIVE_CONTEXT_SYNC_CALCULATION_VERSION = "qianchuan-live-context-sync-v1";
 
+function classifyQianchuanHistory(sheet) {
+  const sourceMissing =
+    sheet.live_source_missing === true || sheet.liveSourceMissing === true;
+  const hasSourceSchedule =
+    Object.prototype.hasOwnProperty.call(sheet, "live_source_schedule_entry_id") ||
+    Object.prototype.hasOwnProperty.call(sheet, "liveSourceScheduleEntryId");
+  const sourceScheduleEntryId = Object.prototype.hasOwnProperty.call(
+    sheet,
+    "live_source_schedule_entry_id"
+  )
+    ? sheet.live_source_schedule_entry_id
+    : sheet.liveSourceScheduleEntryId;
+  return historyClassification(sheet, {
+    liveSheet: sourceMissing
+      ? null
+      : !hasSourceSchedule
+        ? undefined
+        : { schedule_entry_id: sourceScheduleEntryId },
+  });
+}
+
 function serializeSheet(row) {
   const liveDataSheetId = readField(row, "live_data_sheet_id");
+  const classification = classifyQianchuanHistory(row);
+  const readOnlyReason =
+    readField(row, "read_only_reason") || classification.readOnlyReason || null;
+  // 千川单自身不再保存排班号。是否已转历史只能由父直播场次判定，
+  // 不能把“尚未收到千川输入”误当成“排班已删除”。
+  const isScheduleOrphaned = ["SCHEDULE_DELETED", "SOURCE_SCHEDULE_DELETED"].includes(
+    readOnlyReason
+  );
   const serialized = {
     ...serializeSheetBase(row),
+    isScheduleOrphaned,
     liveDataSheetId:
       liveDataSheetId === null ||
       liveDataSheetId === undefined
@@ -69,7 +97,6 @@ function serializeSheet(row) {
     errorMessage: readField(row, "error_message") || null,
     confirmedAt: readField(row, "confirmed_at") || null,
   };
-  const readOnlyReason = readField(row, "read_only_reason");
   if (readOnlyReason) serialized.readOnlyReason = String(readOnlyReason);
   return serialized;
 }
@@ -134,8 +161,8 @@ function qianchuanSnapshotForLiveActualSegment(liveSheet) {
   const liveDataSheetId = Number(readField(liveSheet, "id"));
   const liveContext = liveContextForQianchuan(liveSheet);
   return {
-    // 同一原排班可以产生多个实际直播段，但千川表的 schedule_entry_id 是唯一的。
-    // 续播千川单因此只绑定其对应的实际直播数据单，避免排班投影覆盖或误绑主场。
+    // 同一来源排班可以产生多个实际直播段；每段千川单只绑定自身父直播单，
+    // 不保留排班外键，避免投影覆盖或误绑主场。
     schedule_entry_id: null,
     live_data_sheet_id: liveDataSheetId,
     room_id: liveContext.room_id,
@@ -257,32 +284,11 @@ function createQianchuanDataSheetService({
     return row;
   }
 
-  function classifyQianchuanHistory(sheet) {
-    const sourceMissing =
-      sheet.live_source_missing === true || sheet.liveSourceMissing === true;
-    const hasSourceSchedule =
-      Object.prototype.hasOwnProperty.call(sheet, "live_source_schedule_entry_id") ||
-      Object.prototype.hasOwnProperty.call(sheet, "liveSourceScheduleEntryId");
-    const sourceScheduleEntryId = Object.prototype.hasOwnProperty.call(
-      sheet,
-      "live_source_schedule_entry_id"
-    )
-      ? sheet.live_source_schedule_entry_id
-      : sheet.liveSourceScheduleEntryId;
-    return historyClassification(sheet, {
-      liveSheet: sourceMissing
-        ? null
-        : !hasSourceSchedule
-          ? undefined
-          : { schedule_entry_id: sourceScheduleEntryId },
-    });
-  }
-
   function assertQianchuanSheetCanAcceptUpdates(sheet) {
     const classification = classifyQianchuanHistory(sheet);
     if (classification.isHistory) {
       throw sheetError(
-        "对应直播数据单已进入历史记录，千川数据单不能继续写入。请重新排班后使用新数据单。",
+        "绑定直播场次已转为历史记录，千川数据单不能继续写入。请使用新的直播场次。",
         {
           status: 409,
           code: "SHEET_HISTORICAL_READ_ONLY",
@@ -290,7 +296,7 @@ function createQianchuanDataSheetService({
         }
       );
     }
-    return assertBaseSheetCanAcceptUpdates(sheet);
+    return sheet;
   }
 
   // 千川写入口统一经此函数检查其直播源是否已被转入历史。
@@ -1079,7 +1085,6 @@ function createQianchuanDataSheetService({
         sheets,
         historicalSheets: partitioned.history.map(serializeSheet),
         historyCount: partitioned.history.length,
-        issues: [],
         integrity: await buildDayIntegrity({
           sheetType: "qianchuan",
           sheets,
@@ -1418,20 +1423,6 @@ function createQianchuanDataSheetService({
         return next;
       });
       return serializeSheet(await getRequiredSheet(updated.id));
-    },
-
-    async updateContext() {
-      throw sheetError("千川场次信息由绑定的直播数据单统一维护，请到直播数据单修改实际信息。", {
-        status: 409,
-        code: "QIANCHUAN_CONTEXT_MANAGED_BY_LIVE",
-      });
-    },
-
-    async setContinuation() {
-      throw sheetError("千川数据单不支持接播扣减设置；请关联实际直播数据单后独立录入", {
-        status: 410,
-        code: "SHEET_CONTINUATION_SETTING_REMOVED",
-      });
     },
 
     async listSnapshots(id, { includeAdjacentDays = false } = {}) {
