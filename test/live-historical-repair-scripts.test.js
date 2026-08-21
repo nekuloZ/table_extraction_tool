@@ -9,6 +9,10 @@ const {
   buildRetirementPlan,
   parseSheetIds,
 } = require("../scripts/retire-duplicate-live-sheets");
+const {
+  buildRepairPlan: buildQianchuanLiveSegmentLinkRepairPlan,
+  parseLiveSheetId,
+} = require("../scripts/repair-qianchuan-live-segment-link");
 
 test("空当前版本可由完整数据单来源安全恢复", () => {
   const plan = buildRepairPlan({
@@ -47,4 +51,36 @@ test("历史重复数据单只能归档非 recorded 行", () => {
   });
   assert.equal(blocked.canApply, false);
   assert.deepEqual(blocked.recordedSheetIds, [993]);
+});
+
+test("历史续播缺少千川绑定时只允许创建独立千川单", () => {
+  const plan = buildQianchuanLiveSegmentLinkRepairPlan({
+    liveSheet: {
+      id: 1017,
+      schedule_entry_id: 1117,
+      segment_no: 2,
+      has_actual_input: true,
+      business_date: "2026-08-21",
+      start_minute: 462,
+      end_minute: 600,
+    },
+    qianchuanSheet: null,
+  });
+  assert.equal(plan.canApply, true);
+  assert.equal(plan.liveDataSheetId, 1017);
+  assert.equal(plan.scheduleEntryId, 1117);
+  assert.deepEqual(plan.range, { startMinute: 462, endMinute: 600 });
+  assert.equal(parseLiveSheetId("1017"), 1017);
+
+  const alreadyLinked = buildQianchuanLiveSegmentLinkRepairPlan({
+    liveSheet: {
+      id: 1017,
+      schedule_entry_id: 1117,
+      segment_no: 2,
+      has_actual_input: true,
+    },
+    qianchuanSheet: { id: 973, live_data_sheet_id: 1017 },
+  });
+  assert.equal(alreadyLinked.canApply, false);
+  assert.deepEqual(alreadyLinked.reasons, ["qianchuan_sheet_already_linked"]);
 });
