@@ -1,8 +1,10 @@
 # 文档入口
 
-更新日期：2026-08-11
+更新日期：2026-08-22
 
 本目录是“直播运营工作台”的长期开发文档入口。历史方案保留在 `docs/plans/`，后续开发优先阅读本页列出的稳定契约文档。
+
+线上稳定代码基线为 `1.1.220` / `9cdd73b`；本地浏览器工具发布物的版本与校验方式见[浏览器会话代理部署](browser-session-agent-deployment.md)。历史 Review 的原始状态不等同于当前实施状态，统一从[审查记录入口](reviews/README.md)进入。
 
 ## 阅读顺序
 
@@ -14,8 +16,9 @@
 6. [API 端口与 Agent 接入说明](api-ports-and-agent-integration.md)：外部 client 的 Base URL、只读接入与预览隧道。
 7. [插件契约](plugin-contract.md)：浏览器插件、CDP、定时、分页、去重和发布规则。
 8. [测试矩阵](testing.md)：改模块后按这里选择最小但足够的验证。
-9. [部署与回滚](deployment.md)：上线、重试、回滚必须按这里执行。
-10. [发布检查清单](release-checklist.md)：部署前最后核对。
+9. [浏览器会话代理部署](browser-session-agent-deployment.md)：打包、安装与本机工具版本边界。
+10. [部署与回滚](deployment.md)：上线、重试、回滚必须按这里执行。
+11. [发布检查清单](release-checklist.md)：部署前最后核对。
 
 ## 模块文档
 
@@ -29,12 +32,19 @@
 - [截图、OCR 与采集执行器](modules/capture-and-snapshots.md)
 - [同行定时采集](modules/competitor-collection.md)
 - [评论分析与快捷回复](modules/comment-analysis-and-quick-replies.md)
+- [直播评论采集](modules/live-comment-capture.md)
 - [协作事件与审计](modules/collaboration-and-audit.md)
 - [浏览器会话与采集终端](modules/browser-session-and-terminal.md)
 - [数据单共享生命周期](modules/sheet-lifecycle.md)
 - [数据库与 migration](modules/database-and-migrations.md)
 - [仪表盘前端基础设施](modules/frontend-foundation.md)
+- [千川数据对比](modules/qianchuan-comparison.md)
+- [主播数据对比](modules/streamer-comparison.md)
 - [页面采集插件契约](plugin-contract.md)
+
+## 历史审查记录
+
+- [Wave 审查记录入口](reviews/README.md)：Wave 0、1、1.5、3 的历史决策、证据和当前适用边界。
 
 ## 新增功能怎么开始
 
@@ -52,4 +62,4 @@
 - 模块规则只写一处：业务口径进 `data-contract.md`，模块边界进 `docs/modules/*`，插件规则进 `plugin-contract.md`。
 - README 只保留产品总览和快速启动，不再承载完整 API 与细节规则。
 - 文档发现过时就随代码一起修，尤其是公式、状态流转、部署命令、采集协议和测试命令。
-- Wave 0 架构审查期间，模块覆盖与待补文档以 [覆盖矩阵](reviews/wave-0/module-coverage-matrix.md) 为准；未创建的模块文档不能先写入失效链接或被视为已覆盖。
+- 模块覆盖与待补文档以 [Wave 0 覆盖矩阵](reviews/wave-0/module-coverage-matrix.md) 为历史证据；当前开发仍以本页链接的稳定契约为准。

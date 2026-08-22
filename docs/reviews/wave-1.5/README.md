@@ -4,6 +4,8 @@
 路线图：[其他模块完整架构级 Review 路线图](../../plans/2026-08-11-other-modules-full-architecture-review-roadmap.md)
 状态：`complete`
 
+> 状态更新（2026-08-22）：本文是已关闭的增量交付记录；后续数据单与比较模块演进不回写本文，当前实现以稳定契约为准。
+
 本目录记录 Wave 1 之后、Wave 2 之前的排班与主播增量。它关闭稳定 room/streamer identity、排班外发事实、readiness 保护，以及前端待处理和恢复路径；不扩展到数据单内部生命周期。
 
 ## 评审目标与改造判断

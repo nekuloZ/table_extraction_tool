@@ -1,7 +1,9 @@
 # Wave 3 Code Quality Review
 
 更新日期：2026-08-17<br>
-状态：`review_complete_delivery_not_started`
+状态：`historical_review__implemented_in_1.1.220`
+
+> 状态更新（2026-08-22）：下文记录的是交付前的质量审查结论。相关替换已在后续生产基线完成；不得再把“delivery_not_started”解读为当前状态。
 
 ## 结论
 

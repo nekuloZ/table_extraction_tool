@@ -2,7 +2,9 @@
 
 更新日期：2026-08-11<br>
 路线图：[其他模块完整架构级 Review 路线图](../../plans/2026-08-11-other-modules-full-architecture-review-roadmap.md)<br>
-状态：`complete`（Wave 0.a、0.b.1、0.b.2、0.b.3.1、0.b.3.2、0.c 已完成；千川素材、评论分析/快捷回复按 D-W0-002 延期）
+状态：`historical_baseline__complete`
+
+> 状态更新（2026-08-22）：本文保留 2026-08-11 的 Wave 0 基线与当时延期项；当前模块边界和实现状态以 [文档入口](../../README.md) 中的稳定契约为准。
 
 本目录是 Wave 0 的唯一审查记录入口。这里记录的是已由代码或现有文档证实的当前事实；没有代码证据的内容一律标记为 `unknown` 或 `revalidate`，不把目标设计写成现状。
 

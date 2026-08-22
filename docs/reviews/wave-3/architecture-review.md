@@ -1,7 +1,9 @@
 # Wave 3 Architecture Review
 
 更新日期：2026-08-18<br>
-状态：`requirements_refrozen_implementation_pending`
+状态：`historical_review__implemented_in_1.1.220`
+
+> 状态更新（2026-08-22）：下文保留 2026-08-18 的需求冻结快照。相关实现后来已随 `1.1.220` / `9cdd73b` 交付；当前实现与接口以稳定契约、模块文档和测试矩阵为准。
 
 ## 收口结论
 

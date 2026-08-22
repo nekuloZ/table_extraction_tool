@@ -1,7 +1,9 @@
 # Wave 3 Test Review
 
 更新日期：2026-08-18<br>
-状态：`requirements_refrozen_gates_pending_implementation`
+状态：`historical_review__implemented_in_1.1.220`
+
+> 状态更新（2026-08-22）：下文的 Gate 清单保留为原始验收依据。相关实现已在后续生产基线交付；当前测试入口见 [测试矩阵](../../testing.md)。
 
 ## 结论
 

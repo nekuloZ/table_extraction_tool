@@ -2,7 +2,9 @@
 
 更新日期：2026-08-12<br>
 路线图：[其他模块完整架构级 Review 路线图](../../plans/2026-08-11-other-modules-full-architecture-review-roadmap.md)<br>
-状态：`delivery_slices_frozen_next_1a1`
+状态：`historical_review__delivery_completed_by_later_releases`
+
+> 状态更新（2026-08-22）：本文的 `next_1a1`、`reviewing` 等表述保留为 2026-08-12 的 Review 快照。后续交付已进入生产稳定基线；当前规则以稳定契约和数据单、排班模块文档为准。
 
 本目录是 Wave 1 的唯一审查记录入口。Wave 1 已按依赖和职责拆为四个顺序子波次；当前只完成 Discovery 的范围冻结，不代表代码审查、问题确认、实施或 Gate 已完成。
 

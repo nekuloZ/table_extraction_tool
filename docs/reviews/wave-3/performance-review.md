@@ -1,7 +1,9 @@
 # Wave 3 Performance Review
 
 更新日期：2026-08-17<br>
-状态：`review_complete_requirements_frozen`
+状态：`historical_review__implemented_in_1.1.220`
+
+> 状态更新（2026-08-22）：下文保留交付前的性能边界。相关实现已在后续生产基线交付；当前查询与性能规则以稳定契约为准。
 
 ## 结论
 
