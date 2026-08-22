@@ -113,10 +113,14 @@ docker compose ps
 - `GET /api/schedules/streamers`
 - `POST /api/schedules/streamers`
 - `PUT /api/schedules/streamers/:id`
+- `POST /api/schedules/streamers/:id/archive`
+- `POST /api/schedules/streamers/:id/restore`
+- `GET /api/schedules/readiness?roomId&date`
 - `DELETE /api/schedules/streamers/:id`
 - `POST /api/schedules/copy-day`
 - `POST /api/schedules/copy-week`
-- `POST /api/schedules/share-day`：发送指定日期当天排班到飞书，优先使用请求里的 `target.chatId`，否则使用服务端默认 `LARK_SCHEDULE_CHAT_ID`
+- `POST /api/schedule-shares`：以直播间已配置的飞书群创建指定日期的外发记录；客户端提交版本号与 `requestId`，不再传递 `chatId`
+- `GET /api/schedule-shares?roomId&from&to&cursor`、`GET /api/schedule-shares/:recordId`、`POST /api/schedule-shares/:recordId/retry`、`POST /api/schedule-shares/:recordId/revoke`
 - `POST /api/schedules/preview-text`
 - `POST /api/schedules/preview-file`
 - `POST /api/schedules/import`

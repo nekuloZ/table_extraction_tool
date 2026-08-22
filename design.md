@@ -33,7 +33,6 @@
 | `/qianchuan-data` | 运营 | 补齐千川消耗、ROI、订单等数据 |
 | `/qianchuan-materials` | 运营 | 为单场抓取或导入素材表现 |
 | `/live-comparison` | 管理者 / 运营 / 主播 | 看清汇总表现、异常、排名和单场证据 |
-| `/live-comparison/session/:sheetId` | 运营 / 管理者 | 复核单场直播、千川和素材数据 |
 
 如果一个页面同时服务多类用户，先保留可扫描的经营信息，再提供展开、筛选或详情入口，不要把所有解释文案直接铺在首屏。
 
@@ -98,7 +97,6 @@
 | `/qianchuan-data` | 当天千川数据单进度 | 当前场次消耗、ROI、订单等字段 | 匹配状态、缺失字段与素材入口 | 补齐并确认千川数据 | 现有数据单左右工作流，且文案明确千川口径 |
 | `/qianchuan-materials` | 当前筛选范围与素材完整度 | 素材父行汇总 | 30 分钟子行明细和单场证据 | 抓取或导入素材数据 | `AssetTable` / `AssetDetailTable` 的宽表、固定列、展开子行和异常标记 |
 | `/live-comparison` | 数据来源、时间与单个直播间范围 | 整体汇总：整个直播间、当前范围内的排班账号 | 对比表、排名、异常和单场证据 | 调整范围并打开异常证据 | `DateRangeFilter`、`DataTable`、列设置、排序、固定列、展开单场和来源隔离 |
-| `/live-comparison/session/:sheetId` | 场次身份、账号、时段与复核状态 | 单场汇总和异常原因 | 截图、OCR、千川、素材等原始证据 | 确认复核 | 返回原筛选上下文、原始截图、素材表入口和单场证据链 |
 | `/competitors` | 最近开播、完整度与当前采集范围 | 同行达人和场景分析合并表 | 展开后的单场证据与重采入口 | 管理同行配置或采集当前达人 | 现有达人字段、场景字段和可追溯证据，不删减为简化卡片 |
 | `/browser-sessions` | 授权覆盖、在线状态和连接健康度 | 设备列表 | 数据连接与租约归属 | 刷新状态或处理待授权设备 | 两个现有 `DataTable`、授权操作、在线状态、连接归属和租约信息 |
 | `/comment-analysis` | 快捷回复/评论分析/话术库/待升级话术四个页签 | 当前页签的核心工作面（单条匹配、语料分析、话术表、待升级列表） | 相邻页签的切换与操作反馈 | 根据当前任务获取回复或分析覆盖 | 四页签独立不合并、话术库导入导出、待升级话术导出给 AI、首次使用引导 |
@@ -169,7 +167,7 @@
 - **长期使用：** 页面结构、状态语言、列设置和返回行为保持稳定；熟练用户不因统一设计而增加点击。
 - 数据来源、统计范围、最近更新时间和 partial 状态必须可见，不能通过视觉润色掩盖缺失或过期数据。
 - 自动刷新、筛选变化和确认操作不能造成静默跳转、滚动复位或表格展开状态丢失。
-**Decision JOURNEY-01（已确认）：** 在 `DataTable` 中点击异常锚点时，先展开对应父行并把键盘焦点 / 视口定位到第一条异常单场；只有点击明确的“复核”或“单场证据”入口才进入详情页。返回时恢复数据来源、筛选、排序、展开行和滚动位置。
+**Decision JOURNEY-01（已确认）：** 在对比树中点击异常或来源数据单时，先展开对应直播链并把键盘焦点 / 视口定位到证据；审计按需在链内展开，需修正时再进入对应数据单工作流。返回时恢复数据来源、筛选、排序、展开行和滚动位置。
 
 ## 5. 布局与视觉
 
@@ -287,7 +285,7 @@ Dark token：
 | --- | --- | --- | --- |
 | `Layout`、`Sidebar` | `src/components` | 全站工作台外壳与导航 | 保留路由和导航能力，统一 token、密度和窄屏行为 |
 | `TimelineGrid`、排班工具栏 | `src/schedule` | `/schedule` | 保留时间轴、拖拽、吸附、冲突和跨夜逻辑，只做主题统一 |
-| `SheetList`、`SheetDetail`、`MetricEditor` | `src/live-data`、`src/qianchuan-data` | 两类数据单工作流 | 保留左右结构、截图、OCR、校正和确认，只统一状态与视觉 |
+| `SheetList`、`SheetDetail`、`MetricVersionMetrics`、`OcrSupplementFlow`、`ManualCalculationFlow` | `src/live-data`、`src/qianchuan-data`、`src/sheets` | 两类数据单工作流 | 保留左右结构和证据链；插件为正常输入，有截图时 OCR 预览生成候选，无截图时人工核算生成带原因候选，均须显式采用后确认 |
 | `DataTable` | `src/comparison/components/DataTable.jsx` | 对比、素材、同行、设备 | 作为复杂表格唯一基准，禁止复制其排序、固定列、列设置和展开逻辑 |
 | `DateRangeFilter` | `src/comparison/components/DateRangeFilter.jsx` | 数据对比和按范围统计页面 | 保留时间范围语义和 URL 参数行为 |
 | `AccountSummary` | `src/comparison/components/AccountSummary.jsx` | 整体、账号和千川汇总 | 现有结构最接近确认稿，作为汇总系统的演进基础 |

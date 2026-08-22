@@ -133,6 +133,39 @@ test("自动提交按实际数据单分段结束时间定位续播段", () => {
   );
 });
 
+test("千川子数据单没有排班号时，仍按自身实际结束时间进入自动上传窗口", () => {
+  const childSheet = {
+    id: 1086,
+    liveDataSheetId: 1027,
+    scheduleEntryId: null,
+    businessDate: "2026-08-22",
+    roomName: "水泵直播间",
+    accountName: "小小号",
+    hostName: "邓旋颖",
+    startMinute: 6 * 60,
+    endMinute: 10 * 60,
+    status: "pending",
+  };
+
+  assert.deepEqual(submission.scheduleFromDataSheet(childSheet), {
+    id: null,
+    scheduleDate: "2026-08-22",
+    roomName: "水泵直播间",
+    accountName: "小小号",
+    hostNames: ["邓旋颖"],
+    startMinute: 360,
+    endMinute: 600,
+  });
+  assert.deepEqual(
+    submission.dueDataSheets(
+      [childSheet],
+      { roomName: "水泵直播间", accountName: "小小号" },
+      new Date("2026-08-22T10:01:00+08:00")
+    ).map((sheet) => sheet.id),
+    [1086]
+  );
+});
+
 test("自动提交跳过已标记未开播或已完成的实际数据单", () => {
   const sheets = [
     {

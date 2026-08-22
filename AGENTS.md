@@ -5,7 +5,7 @@
 这是“直播运营工作台 / table-extraction-tool”。当前 worktree：
 
 ```text
-E:\Seafile\Jarvis\projects\table-extraction-tool\.worktrees\vps-history-refactor
+E:\Seafile\Jarvis\projects\table-extraction-tool
 ```
 
 默认用简体中文沟通。代码标识符、API 路径、错误信息保持英文或原文。
@@ -25,10 +25,10 @@ E:\Seafile\Jarvis\projects\table-extraction-tool\.worktrees\vps-history-refactor
 
 如果任务涉及前端、图表、布局或日报页，还要读：
 
-- `frontend/comparison/index.html`
-- `frontend/comparison/src/App.jsx`
-- `frontend/comparison/src/views/*.jsx`
-- `frontend/comparison/src/components/**/*.jsx`
+- `frontend/dashboard/src/main.jsx`
+- `frontend/dashboard/src/App.jsx`
+- `frontend/dashboard/src/views/*.jsx`
+- `frontend/dashboard/src/components/**/*.jsx`
 - `test/comparison-frontend-contract.test.js`
 
 ## 端口
@@ -85,7 +85,7 @@ E:\Seafile\Jarvis\projects\table-extraction-tool\.worktrees\vps-history-refactor
 
 ```powershell
 npm test
-npm run build:comparison
+npm run build:dashboard
 node --test test\comparison-frontend-contract.test.js
 ```
 
@@ -102,15 +102,13 @@ node --test test\comparison-frontend-contract.test.js
 - 执行 `docker compose down -v`。
 - 把 `.env`、Token、Secret 打包、提交或粘贴。
 
-## 当前重点
+## 当前审查基线
 
-日报/数据对比页面：`/live-comparison`。
+架构级 Review 的共享文档入口：`docs/reviews/wave-0/`。业务代码与模块文档的后续修改必须先冻结实际文件范围和验证 gate，不能把静态发现结论直接当作完成实现。
 
-该页面主要文件：
+仪表盘前端统一位于 `frontend/dashboard/`；`/live-comparison` 的主要文件为：
 
-- `frontend/comparison/index.html`
-- `frontend/comparison/src/App.jsx`
-- `frontend/comparison/src/views/BossView.jsx`
-- `frontend/comparison/src/views/OperatorView.jsx`
-- `frontend/comparison/src/views/HostView.jsx`
+- `frontend/dashboard/src/router.jsx`
+- `frontend/dashboard/src/views/ComparisonView.jsx`
+- `frontend/dashboard/src/comparison/components/*`
 - `test/comparison-frontend-contract.test.js`

@@ -390,15 +390,20 @@ function dashboardSubmissionKey(executor = {}, schedule = {}, state = {}, target
   const snapshot = state.snapshot || {};
   const isQianchuan = executor.profileId === "qianchuan_dashboard";
   const targetSheetId = Number(targetSheet?.id) || 0;
+  if (isQianchuan) {
+    return [
+      "qianchuan-sheet",
+      targetSheetId || "unbound",
+      snapshot.context?.liveRoomId || "",
+      snapshot.session?.liveStartTime || "",
+    ].join("|");
+  }
   return LiveDashboardSubmission.submissionKey({
     scheduleEntryId: schedule.id,
     liveRoomId: snapshot.context?.liveRoomId || "",
     // 没有页面开播时间时，必须按实际数据单去重，不能把续播写回第 1 段。
-    liveStartTime: snapshot.session?.liveStartTime || (
-      isQianchuan
-        ? `schedule:${Number(schedule.id) || ""}:sheet:${targetSheetId || "default"}`
-        : `${snapshot.contentFingerprint || "snapshot"}:sheet:${targetSheetId || "default"}`
-    ),
+    liveStartTime: snapshot.session?.liveStartTime ||
+      `${snapshot.contentFingerprint || "snapshot"}:sheet:${targetSheetId || "default"}`,
   });
 }
 
@@ -756,9 +761,6 @@ async function retryLiveDashboardAutoUpload(input = {}) {
     throw autoUploadError("auto_upload_target_unavailable", "目标实际数据单已不可用，请刷新后重试");
   }
   const schedule = LiveDashboardSubmission.scheduleFromDataSheet(targetSheet);
-  if (!schedule) {
-    throw autoUploadError("auto_upload_target_unavailable", "目标实际数据单缺少排班信息");
-  }
   let state;
   try {
     state = await prepareScheduledLiveDashboardState(executor);
@@ -799,7 +801,6 @@ async function submitCurrentLiveDashboard(input = {}) {
     throw new Error("所选数据单不属于当前或上一业务日的直播间和账号，请刷新后重选");
   }
   const schedule = LiveDashboardSubmission.scheduleFromDataSheet(targetSheet);
-  if (!schedule) throw new Error("所选数据单缺少有效排班标识");
   const states = await getLiveDashboardBridgeStates();
   const state = findLiveDashboardState(states, executor);
   if (!state) throw new Error("尚未读取到当前直播大屏数据");
@@ -867,7 +868,7 @@ async function runScheduledLiveDashboardSubmissions() {
       (sheet) => Number(sheet.id) === Number(autoUpload.current.sheetId)
     );
     const schedule = LiveDashboardSubmission.scheduleFromDataSheet(targetSheet);
-    if (!targetSheet || !schedule) continue;
+    if (!targetSheet) continue;
     let state = null;
     let prepareError = null;
     try {

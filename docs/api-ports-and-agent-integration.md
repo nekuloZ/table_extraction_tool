@@ -1,7 +1,7 @@
 # API 端口与 Agent 接入说明
 
-> 更新时间：2026-06-27
-> 项目路径：`E:\Seafile\Jarvis\projects\table-extraction-tool\.worktrees\vps-history-refactor`
+> 更新时间：2026-08-11
+> 项目路径：`E:\Seafile\Jarvis\projects\table-extraction-tool`
 
 本文档说明外部 agent、脚本或其他客户端如何通过 HTTP API 获取本项目后端数据。这里的“接入”指作为 API client 调用后端服务，不是维护代码。
 
@@ -27,10 +27,17 @@
 |---|---|---|
 | 健康检查 | `/health` | 服务存活与依赖状态 |
 | 直播数据单 | `/api/live-data-sheets` | 查询、上传截图、确认、标记未开播、调整实际信息、接播设置 |
+| 千川数据单 | `/api/qianchuan-data-sheets` | 查询、上传、结构化导入、确认、重置、接播设置 |
 | 排班 | `/api/schedules` | 直播间、主播字典、排班 CRUD、导入、复制 |
 | 历史快照 | `/api/snapshots` | 查询、上传、获取原图 |
 | 数据对比 | `/api/live-comparison` | 生成解读、分享日报 |
 | 千川素材 | `/api/qianchuan-materials` | 生成插件抓取任务、导入素材数据、查询素材明细 |
+| 千川计划 | `/api/qianchuan-plans` | 计划登记 CRUD |
+| 采集执行器 | `/api/capture`、`/api/capture-lab` | 执行器登记、任务领取、结果上传和采集实验运行 |
+| 直播监控 | `/api/live-monitor` | 按直播间和账号读取采集监控状态 |
+| 浏览器会话 | `/api/browser-sessions` | 电脑授权、浏览器实例与数据来源连接管理 |
+| 快捷回复 | `/api/quick-replies` | 快捷回复与未匹配评论记录 |
+| 协作事件 | `/api/events` | SSE 变更通知；非审计查询接口 |
 
 ## 3. 健康检查
 
@@ -220,10 +227,10 @@ GET /api/qianchuan-materials?qianchuanDataSheetId=ID
 
 外部 agent 默认应先只读接入。确实需要写入时，必须明确调用目的。
 
-### 6.1 上传直播数据截图
+### 6.1 OCR 人工补录直播数据
 
 ```http
-POST /api/live-data-sheets/:id/upload
+POST /api/live-data-sheets/:id/ocr-inputs
 Content-Type: multipart/form-data
 field: image
 ```
@@ -234,6 +241,8 @@ field: image
 - 字段名必须是 `image`。
 - 大小由 `MAX_UPLOAD_MB` 控制，默认 8 MB。
 - 上传限流由 `UPLOAD_RATE_LIMIT` 控制，默认每小时 30 次。
+- OCR 结果作为待采用候选保留，不会自动覆盖当前数据；正常数据来源是浏览器插件自动提交。
+- 必须随 multipart body 提交当前数据单的 `expectedRevision`；陈旧 revision 返回 `409 SHEET_REVISION_CONFLICT`。
 
 ### 6.2 保存人工确认数据
 
@@ -345,7 +354,7 @@ field: image
 用途：
 
 - 不关联具体数据单，直接上传一张截图生成 OCR 快照。
-- 与 `POST /api/live-data-sheets/:id/upload` 不同，后者会把快照绑定到数据单。
+- 与 `POST /api/live-data-sheets/:id/ocr-inputs` 不同，后者会把快照绑定到数据单并生成待采用 OCR 候选。
 
 限制与 6.1 相同。
 
@@ -568,6 +577,8 @@ BASE_URL=http://127.0.0.1:27890
 数据对比：POST /api/live-comparison/interpret
 日报分享：POST /api/live-comparison/share
 千川素材：GET /api/qianchuan-materials?qianchuanDataSheetId=ID
+千川计划：GET /api/qianchuan-plans
+协作变更订阅：GET /api/events（SSE；非读取审计历史）
 
 所有成功响应优先读取 JSON 的 data 字段。
 日期格式使用 YYYY-MM-DD。

@@ -1,6 +1,6 @@
 # 千川素材数据模块
 
-更新日期：2026-07-06
+更新日期：2026-08-11
 
 ## 1. 模块职责
 
@@ -9,7 +9,7 @@
 只负责：
 
 - 按千川数据单绑定直播间、账号和采集上下文。
-- 保存执行器上传的素材批次和明细。
+- 保存手工导入、短期 token 上传或注册执行器上传的素材批次和明细。
 - 处理直播间画面、视频素材、AIGC 标签。
 - 按 30 分钟、60 分钟、每日粒度展示累计和增量。
 - 计算素材派生指标和占比。
@@ -37,7 +37,7 @@
 | --- | --- | --- |
 | 千川数据单 | `/api/qianchuan-data-sheets` | 提供场次上下文 |
 | 推广详情链接 | 用户配置 | 直播间 + 账号维度 |
-| 素材批次 | 浏览器执行器上传 | 每次采集一个或多个 tab |
+| 素材批次 | 手工导入、短期 token 或注册执行器上传 | 每次采集一个或多个 tab |
 | 素材明细 | 千川页面表格 | 直播间画面、视频素材 |
 | 原始 payload | 插件上传 | 用于审计和防重 |
 
@@ -61,6 +61,16 @@
 - 同一采集时间、业务上下文、tab 和 payload 的重复上传，复用既有 batch。
 - 不同采集时间的数据保留为新的时间点。
 
+### 两套作业入口
+
+| 入口 | 已确认职责 | 边界 |
+| --- | --- | --- |
+| `POST /api/qianchuan-materials/tasks` | 为单个千川数据单创建随机短期 token（默认 120 分钟，最小 10 分钟），返回上传路径。 | token 只用于 `/api/qianchuan-materials/tasks/:token/upload`；过期后返回失败，不能作为执行器凭据。 |
+| `/api/capture` | 注册 `qianchuan_material` 执行器、心跳、领取作业、上传与失败回报。 | 是共享采集调度面；上传时可把 `executorCaptureTaskId` 传给素材服务，但 API 归属仍在截图与采集执行器模块。 |
+| `POST /api/qianchuan-materials/import` | 在已给出业务上下文时导入可识别的 tab。 | 不能绕过素材字段、窗口和幂等校验。 |
+
+`GET /api/qianchuan-materials/tasks` 会先请求共享采集服务为日期补齐可分派作业，再返回素材任务视图；两个任务表和两套状态的长期收敛方式为 `unknown`，由 W5 冷读确认。
+
 ### 时间窗口
 
 素材上传要匹配账号开播窗口。跨日窗口、连续账号窗口、采集时间超出窗口都由 `qianchuan-material-window` 规则处理。
@@ -78,6 +88,7 @@
 | import | `src/services/qianchuan-material-import.js` | payload 清洗、tab 解析、旧插件拒绝 |
 | query | `src/services/qianchuan-material-query.js` | 资产查询、序列化、分层响应 |
 | tasks | `src/services/qianchuan-material-tasks.js` | token、链接、TTL、上传状态 |
+| 共享执行器 | `src/routes/capture.js`、`src/services/capture-service.js` | 注册执行器的分派、领取与回报；可将素材任务送回本模块入库 |
 | window | `src/services/qianchuan-material-window.js` | 采集时间与开播窗口匹配 |
 | idempotency | `src/services/qianchuan-material-idempotency.js` | 导入指纹和重复上传防重 |
 | repository | `src/db/repositories/qianchuan-material-repository.js` | 批次、明细、链接、任务 SQL |
@@ -117,6 +128,12 @@ node --test test\qianchuan-materials-frontend-contract.test.js
 node --test test\db-shape.test.js test\migration-groups.test.js test\migrate.test.js
 ```
 
+涉及注册执行器分派时还要运行：
+
+```powershell
+node --test test\capture-service.test.js test\capture-repository.test.js
+```
+
 ## 9. 新功能添加指南
 
 新增素材字段：
@@ -138,6 +155,8 @@ node --test test\db-shape.test.js test\migration-groups.test.js test\migrate.tes
 - 千川页面是累计值，忘记扣减会造成半小时数据虚高。
 - 占比分母如果只用当前 tab，会让直播间画面天然接近 100%，没有分析价值。
 - 插件 payload 版本变化必须先在 import 模块识别，不能让旧格式静默入库。
+- 短期 token 与注册执行器协议并存；不能把某一方的“已领取 / 已完成”直接解释成另一方的状态已同步。
+- 真实页面采集、插件版本升级后的兼容性和生产任务调度选择尚未复验，均为 `unknown`。
 
 ## 11. 设计评审纪要（2026-07-08）
 

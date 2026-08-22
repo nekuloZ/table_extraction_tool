@@ -2,10 +2,10 @@
 
 生成时间：2026-08-11 17:56（Asia/Shanghai）  
 生成方式：`office-hours` 需求收敛  
-分支：`codex/wave-d-identity-workbench`  
-状态：WAVE_1_COMPLETE__W1_5_COMPLETE__WAVE_2_COMPLETE_DEPLOYED_1.1.171__WAVE_3_NOT_STARTED
+基线：`1.1.220` / `9cdd73b`（生产稳定基线）
+状态：WAVE_1_COMPLETE__W1_5_COMPLETE__WAVE_2_COMPLETE__WAVE_3_COMPLETE_DEPLOYED_1.1.220
 计划批准：2026-08-12 00:34（Asia/Shanghai）  
-计划更新：2026-08-17（Asia/Shanghai）— Wave 2 架构级 Review、Delivery T1–T8 与后续 P0 修复已完成并上线（当前 `1.1.171` / `0bc6351`）；下一波调整为 Wave 3 数据对比与主播详情。素材数据、千川素材、评论分析/快捷回复继续等待开发完成后再 Review
+计划更新：2026-08-22（Asia/Shanghai）— Wave 2 架构级 Review、Delivery T1–T8 与后续 P0 修复已完成；Wave 3 的直播对比、实际前序关系与主播身份回填已随 `1.1.220` / `9cdd73b` 投入稳定生产。本文件保留为历史路线图；当前契约以模块文档、`docs/api-contract.md`、`docs/data-contract.md` 和 `docs/plugin-contract.md` 为准。
 模式：Builder
 
 ## 1. 问题陈述
@@ -595,38 +595,41 @@ Wave 0 只确认以下共享入口的当前事实和唯一入口，不提前实�
 - 共享状态机和各自差异规则边界明确。
 - 直播与千川任何一边新增状态或动作时，测试能提示另一边是否需要同步。
 
-## 9. Wave 3：直播对比、千川对比与主播详情
+## 9. Wave 3：直播对比
 
-状态：`not_started`
+状态：`requirements_frozen_implementation_pending`
 前置：Wave 2 的直播/千川数据单口径、确认版本和审计合同已冻结；只读对比不得反向修改数据单。
 
 ### 范围
 
-- live-comparison route/service/comparison pipeline。
-- `qianchuan-operator-metrics.js`
-- comparison 前端 model、views、DataTable 和主播详情。
+- 新的只读 `/live-comparison` 连续直播链工作面。
+- `live-comparison/chains` route/service、两套来源 adapter 与以实际 `predecessorSheetId` 建立的链拓扑。
+- 直播、千川各自的 metric contract / aggregation，以及 `qianchuan-operator-metrics.js`；共享拓扑不得共享指标、覆盖状态或审计。
+- comparison 前端的 `LiveChainLedger`、来源切换与场次审计展开。
 
 ### 重点问题
 
-- 直播与千川同名指标不能互相兜底或混用。
-- 聚合、异常排除、排序和有效汇总的唯一口径。
-- 被异常规则排除的数据仍必须显示证据。
-- 前后端重复计算的派生指标必须确定唯一所有者。
-- 缺失千川场次不能被过滤到不可见。
-- 大表格、详情展开和筛选是否保持可解释、可访问和可维护。
-- 均值、排名、阈值与异常归因在本 Wave 定义为服务端只读口径；数据单页面只可复用其明确输出，不复制浏览器公式。
+- 直播与千川同名指标不能互相兜底、拼接或混用；两者各自只读自己的 `final_metrics`。
+- 账号同日从开播到下播的连续直播只有在实际 `predecessorSheetId` 有效关联时才是一条 `liveChain`；时间相接但无前序关系必须拆链，有空档而有效续播仍同链。
+- 直播对比只选择 2–4 条 `liveChain`；主播时段只作为链内证据，不设计为本轮的可比记录。
+- 接播关系和 OCR/人工修正审计链始终保留在数据单证据入口；缺失、待处理、拓扑未确认、身份未确认必须可见。
+- 前后端重复计算的派生指标必须确定唯一所有者；前端只展示服务端结果。
+- 主播详情只能使用 `streamerId`，名称只作快照展示；无法确认身份的历史行不进入主播汇总。
+- 仅保留对比与证据。自动异常解释、评分、均值/排名阈值和可执行建议延后设计。
+- 大表格、详情展开和筛选必须保持可解释、可访问和可维护，且不为旧模板或旧两层表格叠兼容补丁。
 
 ### Gate
 
-- comparison、interpret、host detail 和 qianchuan operator metrics 测试。
-- 正常、无成交、异常排除、重名主播、缺失千川和大小号隔离的真实抽样。
+- 新 `chains`、两套 metric contract、实际续播拓扑与场次审计的行为测试。
+- 脱敏历史黄金样本：连续接播、时间相接重开、有空档续播、缺千川或身份未确认；只读验收，不改历史库。
 - 关键页面的桌面、窄屏、移动端与 Light/Dark 验证。
+- 查询必须以 `source + 日期范围 + roomId` 在数据库过滤；审计版本明细按具体场次展开后加载。
 
 ### 退出条件
 
-- 每个基础指标、派生指标、异常排除规则和汇总字段都有唯一所有者。
-- 缺失、异常、重名和被排除数据仍然可见并能追溯到原始数据单。
-- 前端不再维护与服务端冲突的第二套计算或状态判断。
+- 每个来源的基础指标、派生指标和汇总字段都有唯一所有者；没有跨源 fallback 或浏览器公式。
+- 缺失、待处理、重名/身份未确认数据仍然可见并能追溯到对应数据单与审计版本。
+- 旧 `interpret` / `share` 模板链路、姓名路由、混合证据对象与旧对比测试均已删除，不保留兼容层。
 - 三类视口与两套主题下，关键数据、错误和 partial 状态均可完成操作。
 
 ## 10. Wave 4：浏览器会话代理、页面插件与采集终端共享能力
@@ -1049,7 +1052,7 @@ NO UNRESOLVED DECISIONS
 - **架构结论：** D64–D102 共 39 项实现约束已冻结。本轮独立反证发现 2 个 P0（发送旧 worker 的外部重复副作用、撤回不确定结果），已分别收敛为 D101 与 D102。
 - **代码质量与性能：** 只读审查，没有修改业务代码；未进行新的性能测试，性能优化不在此增量范围。
 - **测试缺口：** 已产出切片级测试计划和故障矩阵；自动化测试尚未运行，不能据此宣称任何测试通过或生产就绪。
-- **已有产物：** 路线图中的决策、实施任务和测试矩阵，以及 [Wave 1.5 Eng Review 测试计划](C:/Users/nekulo/.gstack/projects/table-extraction-tool/nekulo-wave-d-identity-workbench-eng-review-test-plan-20260812-231530.md)。
+- **已有产物：** 路线图中的决策、实施任务和测试矩阵，以及仓库内的 [Wave 1 审查材料](../reviews/wave-1/README.md)。
 
 | Review | Trigger | Runs | Status | Findings |
 | --- | --- | --- | --- | --- |

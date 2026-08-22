@@ -1,6 +1,6 @@
 # 项目架构
 
-更新日期：2026-07-11
+更新日期：2026-08-11
 
 本文档说明“直播运营工作台”的长期模块边界。目标是让后续新增功能或新增模块时，先知道数据从哪里来、规则放在哪里、页面该依赖什么。
 
@@ -83,6 +83,12 @@ src/db/repositories
 
 截图 / OCR / R2 / 自动上传 / 插件采集是底层输入能力，不能反向依赖业务页面。
 ```
+
+当前已注册、但不属于上述主数据单链路的模块边界：
+
+- 千川计划：独立保存可脱敏的计划详情页身份（`aavid + adId`）及直播间、账号归属；不混入素材累计或数据单指标。
+- 采集执行器与直播监控：采集执行器负责领取/上传任务，直播监控只读取采集实验运行记录并生成状态，不能反向写入数据单。
+- 协作事件与审计：所有已接入的写操作可先记录脱敏审计，再通过 SSE 广播变更 topic；它是横切基础设施，不承担业务规则。
 
 ## 4. 数据流
 
@@ -187,7 +193,11 @@ finalMetrics
 | 直播数据单编排 | `src/services/live-data-sheet-service.js` |
 | 千川数据单编排 | `src/services/qianchuan-data-sheet-service.js` |
 | 素材分析口径 | `src/services/qianchuan-material-analytics.js` |
+| 千川计划登记 | `src/services/qianchuan-plan-service.js` / `src/domain/qianchuan-plan.js` |
 | 排班规则 | `src/services/schedule-core.js` / `src/domain/schedule-parser.js` |
+| 中控班次 | `src/services/control-shift-service.js` |
+| 采集执行器与直播监控 | `src/services/capture-service.js` / `src/services/live-monitor-service.js` |
+| 协作事件与审计 | `src/realtime/collaboration-events.js` / `src/collaboration/*` |
 | 前端页面状态 | `frontend/dashboard/src/views/*` |
 | 前端视图模型 | `frontend/dashboard/src/*/lib/*.js` |
 | 前端共享组件 | `frontend/dashboard/src/comparison/components/*` / `docs/frontend-component-reuse.md` |

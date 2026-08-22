@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.26";
+const BROWSER_EXTENSION_VERSION = "0.2.40";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -59,6 +59,7 @@ const COMPASS_CATEGORY_CAPABILITY_RETRY_MS = 1000;
 const LIVE_DASHBOARD_BRIDGE_INTERVAL_MS = 30 * 1000;
 const LIVE_DASHBOARD_STATUS_REFRESH_INTERVAL_MS = 60 * 1000;
 const LIVE_DASHBOARD_AUTO_UPLOAD_REFRESH_INTERVAL_MS = 30 * 1000;
+const LIVE_DASHBOARD_AUTO_UPLOAD_ACTIVE_REFRESH_INTERVAL_MS = 5 * 1000;
 const LIVE_DASHBOARD_BRIDGE_DEBOUNCE_MS = 1200;
 const LIVE_DASHBOARD_BASE_INFO_EVENT = "qianchuan-live-base-info";
 const QIANCHUAN_DASHBOARD_NETWORK_EVENT = "qianchuan-dashboard-network";
@@ -78,6 +79,7 @@ let liveDashboardDrawer = null;
 let liveDashboardSessionRefreshTimer = null;
 let liveDashboardStatusRefreshTimer = null;
 let liveDashboardAutoUploadRefreshTimer = null;
+let liveDashboardBindingRequestVersion = 0;
 let liveDashboardBindingState = {
   rooms: [],
   schedules: [],
@@ -2466,9 +2468,13 @@ function setLiveDashboardAutoUploadRefresh(enabled) {
   if (liveDashboardAutoUploadRefreshTimer) clearInterval(liveDashboardAutoUploadRefreshTimer);
   liveDashboardAutoUploadRefreshTimer = null;
   if (!enabled || document.visibilityState !== "visible") return;
+  const status = String(liveDashboardBindingState.submission?.autoUpload?.current?.status || "");
+  const interval = ["preparing_snapshot", "submitting"].includes(status)
+    ? LIVE_DASHBOARD_AUTO_UPLOAD_ACTIVE_REFRESH_INTERVAL_MS
+    : LIVE_DASHBOARD_AUTO_UPLOAD_REFRESH_INTERVAL_MS;
   liveDashboardAutoUploadRefreshTimer = setInterval(() => {
     loadLiveDashboardBinding().catch(() => {});
-  }, LIVE_DASHBOARD_AUTO_UPLOAD_REFRESH_INTERVAL_MS);
+  }, interval);
 }
 
 function liveDashboardSubmissionMessage(dataSheet = null) {
@@ -3395,6 +3401,7 @@ async function refreshLiveDashboardBrowserSession() {
 }
 
 async function loadLiveDashboardBinding() {
+  const requestVersion = ++liveDashboardBindingRequestVersion;
   const selectedSourceId = liveDashboardBindingState.selectedSourceId;
   const expandedRoomNames = new Set(liveDashboardBindingState.expandedRoomNames || []);
   const connectionGroupsInitialized = Boolean(liveDashboardBindingState.connectionGroupsInitialized);
@@ -3471,6 +3478,7 @@ async function loadLiveDashboardBinding() {
     const previousManualId = nextSelectedSourceId === selectedSourceId
       ? String(liveDashboardBindingState.selectedManualDataSheetId || "")
       : "";
+    if (requestVersion !== liveDashboardBindingRequestVersion) return liveDashboardBindingState;
     liveDashboardBindingState = {
       rooms: normalizeLiveDashboardBindingRooms(response.scheduleRooms),
       schedules: normalizeLiveDashboardSchedules(scheduleResponse.data),
@@ -3489,12 +3497,18 @@ async function loadLiveDashboardBinding() {
       error: "",
     };
   } catch (error) {
+    if (requestVersion !== liveDashboardBindingRequestVersion) return liveDashboardBindingState;
     liveDashboardBindingState = {
       ...liveDashboardBindingState,
       error: error.message || "无法读取数据连接状态",
     };
   }
   renderLiveDashboardBinding();
+  setLiveDashboardAutoUploadRefresh(
+    Boolean(liveDashboardDrawer?.refs?.app.classList.contains("is-open")) &&
+      liveDashboardDrawer?.activeView === "data"
+  );
+  return liveDashboardBindingState;
 }
 
 async function saveLiveDashboardSourceConfig() {

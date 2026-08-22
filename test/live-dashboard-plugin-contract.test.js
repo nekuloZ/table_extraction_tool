@@ -362,6 +362,8 @@ test("自动提交保存运行记录，并在侧边栏提供可操作的状态�
   assert.match(contentScript, /立即重试/);
   assert.match(contentScript, /LIVE_DASHBOARD_AUTO_UPLOAD_POLICY_SAVE/);
   assert.match(contentScript, /LIVE_DASHBOARD_AUTO_UPLOAD_RETRY_NOW/);
+  assert.match(contentScript, /liveDashboardBindingRequestVersion/);
+  assert.match(contentScript, /LIVE_DASHBOARD_AUTO_UPLOAD_ACTIVE_REFRESH_INTERVAL_MS/);
   assert.match(contentScript, /LIVE_DASHBOARD_DRAWER_OPEN/);
   assert.match(popupHtml, /liveDashboardAutoUploadCard/);
   assert.match(popup, /LIVE_DASHBOARD_AUTO_UPLOAD_SUMMARY_GET/);
@@ -388,11 +390,16 @@ test("自动提交以实际数据单为目标，并使用可持久化的延迟�
   assert.match(autoSubmissionSources, /LiveDashboardSubmission\.planAutoUpload\(/);
   assert.match(autoSubmissionSources, /autoSubmissionKey/);
   assert.match(read("live-dashboard-auto-submission-controller.js"), /route: "\/api\/qianchuan-data-sheets"/);
+  assert.match(read("live-dashboard-auto-submission-controller.js"), /liveDataSheetId \|\| item\.live_data_sheet_id/);
+  assert.doesNotMatch(read("live-dashboard-auto-submission-controller.js"), /所选数据单缺少有效排班标识/);
+  assert.doesNotMatch(read("live-dashboard-auto-submission-controller.js"), /目标实际数据单缺少排班信息/);
   assert.match(read("live-dashboard-auto-submission-controller.js"), /\$\{route\}\/input-submissions/);
   assert.doesNotMatch(read("live-dashboard-auto-submission-controller.js"), /structured-import/);
   assert.match(submission, /function planAutoUpload/);
   assert.match(submission, /function autoSubmissionKey/);
   assert.match(submission, /function dueDataSheets/);
+  assert.match(submission, /const elapsed = nowMs - endAt\.getTime\(\)/);
+  assert.doesNotMatch(submission, /if \(!Number\.isInteger\(scheduleEntryId\) \|\| scheduleEntryId <= 0\) return null/);
   assert.doesNotMatch(autoSubmissionSources, /recoverableSchedules/);
   assert.doesNotMatch(submission, /SCHEDULE_FINALIZE_RECOVERY_MS/);
   assert.doesNotMatch(submission, /recoverableSchedules/);

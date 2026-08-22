@@ -29,6 +29,14 @@ node --test test\qianchuan-sheet-metrics.test.js test\sheet-workflow.test.js tes
 node --test test\qianchuan-sheet-detail-model.test.js test\frontend-contract.test.js
 ```
 
+### 直播大屏与千川插件提交
+
+```powershell
+node --test test\live-dashboard-submission.test.js test\live-dashboard-plugin-contract.test.js
+```
+
+覆盖实际数据单签发、续播分段、提交幂等，以及千川子数据单缺少 `scheduleEntryId` 时的手动提交和自动上传。发布前还要校验 `manifest.json` 与 `BROWSER_EXTENSION_VERSION` 版本一致。
+
 ### 千川素材
 
 ```powershell
