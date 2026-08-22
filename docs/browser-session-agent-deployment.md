@@ -22,12 +22,33 @@ npm run package:browser-session-agent
 - `node.exe`：内置 Node.js 运行时
 - `browser-session-agent.js`：代理主程序
 - `browser-session-launcher.js`：容器启动逻辑
+- `browser-session-native-host.js`：Chrome/Edge Native Messaging Host
+- `browser-session-workstation.js`：本机工作站配置
+- `collector-runtime-client.js`：采集终端运行时桥接
 - `install-browser-session-agent.cmd`：安装脚本
-- `start-browser-session-agent.cmd`：手动启动脚本
+- `repair-browser-session-config.cmd`：本机容器配置诊断与修复
+- `uninstall-browser-session-agent.cmd`：取消注册脚本
+- `extension/`：与本包一起发布的页面采集扩展
+
+`VERSION.txt` 是 Agent 版本；`extension/manifest.json` 与扩展内容脚本中的
+`BROWSER_EXTENSION_VERSION` 必须相同。不要把已发布包的版本号复用于不同字节的
+Agent 或终端安装包。
+
+## 完整本机交付物
+
+一次发布包含三个独立但版本关联的文件：
+
+1. 页面采集扩展：`extension/`，由 `manifest.json` 标识版本。
+2. 浏览器会话代理：`dist/browser-session-agent/` 及其压缩包，`VERSION.txt` 标识版本。
+3. 采集终端：执行 `npm run package:collector` 生成
+   `dist/collector/直播工作台采集终端 Setup <terminal-version>.exe`。
+
+终端与 Agent 都必须从同一工作树构建，并各自内嵌同一份 `extensions/qianchuan-material-capture`。
+`dist/` 是发布产物目录，不提交到 Git；发布记录应保存三个版本和 SHA-256。
 
 ## 分发给同事
 
-1. 将 `dist/browser-session-agent/` 整个目录压缩为 zip。
+1. 将 `dist/browser-session-agent/` 整个目录压缩为 zip，文件名同时写明 Agent 与扩展版本。
 2. 发送给同事并解压到任意目录（例如桌面）。
 3. 同事双击 `install-browser-session-agent.cmd`。
 

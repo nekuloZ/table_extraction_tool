@@ -21,5 +21,7 @@ test("同行采集终端提供 Electron 启动和 Windows NSIS 打包合同", ()
   assert.match(builder, /target: nsis/);
   assert.match(builder, /oneClick: false/);
   assert.match(builder, /main: desktop\/collector\/main\.js/);
+  assert.match(builder, /from: extensions\/qianchuan-material-capture/);
+  assert.match(builder, /to: extension/);
   assert.ok(BROWSER_SESSION_AGENT_FILES.includes("collector-runtime-client.js"));
 });
