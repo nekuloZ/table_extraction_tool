@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>直播运营工作台 — 全模块设计预览 V5</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --canvas: #fbfaf6;
+      --canvas-2: #f2f0ea;
+      --surface: #fffefa;
+      --surface-raised: #ffffff;
+      --metric-surface: #f4f2ed;
+      --ink: #161511;
+      --ink-soft: #4f4b43;
+      --muted: #80796e;
+      --muted-2: #aaa399;
+      --border: #e2dccc;
+      --border-soft: #eee9df;
+      --primary: #2b2923;
+      --primary-2: #5f584d;
+      --primary-soft: rgba(43, 41, 35, 0.08);
+      --accent: #9a6a3b;
+      --accent-2: #b9854f;
+      --accent-soft: rgba(154, 106, 59, 0.12);
+      --success: #3f7156;
+      --success-soft: rgba(63, 113, 86, 0.12);
+      --warning: #a17725;
+      --warning-soft: rgba(161, 119, 37, 0.13);
+      --danger: #9f4c43;
+      --danger-soft: rgba(159, 76, 67, 0.12);
+      --info: #5f6f72;
+      --info-soft: rgba(95, 111, 114, 0.12);
+      --font-body: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "SF Mono", Consolas, monospace;
+      --font-display: Georgia, "Times New Roman", "Noto Serif SC", serif;
+      --radius-sm: 4px;
+      --radius-md: 8px;
+      --radius-lg: 10px;
+      --radius-xl: 14px;
+      --shadow-hairline: 0 1px 0 rgba(255,255,255,0.72) inset;
+      --shadow-panel: 0 1px 2px rgba(36, 32, 24, 0.035), 0 8px 20px rgba(36, 32, 24, 0.035), var(--shadow-hairline);
+      --shadow-lift: 0 12px 30px rgba(36, 32, 24, 0.08), 0 2px 0 rgba(255,255,255,0.65) inset;
+      --shadow-sticky: 8px 0 12px -12px rgba(15, 23, 42, 0.55);
+    }
+
+    [data-theme="dark"] {
+      --canvas: #12110f;
+      --canvas-2: #1b1916;
+      --surface: #1f1d19;
+      --surface-raised: #28251f;
+      --metric-surface: #24221d;
+      --ink: #f6f1e8;
+      --ink-soft: #d6cec0;
+      --muted: #a69b8c;
+      --muted-2: #7a7165;
+      --border: #39342b;
+      --border-soft: #2f2a24;
+      --primary: #f6f1e8;
+      --primary-2: #c8bca8;
+      --primary-soft: rgba(246, 241, 232, 0.08);
+      --accent: #c79a68;
+      --accent-2: #deb07b;
+      --accent-soft: rgba(199, 154, 104, 0.15);
+      --success: #6bc49a;
+      --success-soft: rgba(107, 196, 154, 0.14);
+      --warning: #ddb650;
+      --warning-soft: rgba(221, 182, 80, 0.15);
+      --danger: #e27b7b;
+      --danger-soft: rgba(226, 123, 123, 0.14);
+      --info: #7bb7c7;
+      --info-soft: rgba(123, 183, 199, 0.14);
+      --shadow-hairline: 0 1px 0 rgba(255,255,255,0.04) inset;
+      --shadow-panel: 0 8px 22px rgba(0,0,0,0.26), var(--shadow-hairline);
+      --shadow-lift: 0 20px 48px rgba(0,0,0,0.36), var(--shadow-hairline);
+      --shadow-sticky: 8px 0 12px -12px rgba(0, 0, 0, 0.85);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      min-width: 320px;
+      font-family: var(--font-body);
+      color: var(--ink);
+      background: var(--canvas);
+
+      line-height: 1.58;
+      letter-spacing: 0;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.24;
+      background-image:
+        linear-gradient(rgba(38,34,26,0.018) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(38,34,26,0.016) 1px, transparent 1px);
+      background-size: 32px 32px;
+      mask-image: linear-gradient(180deg, rgba(0,0,0,0.58), transparent 72%);
+    }
+    [data-theme="dark"] body::before { opacity: 0.22; }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    a { color: inherit; text-decoration: none; }
+    h1, h2, h3, h4, p { margin: 0; }
+
+    .page {
+      position: relative;
+      z-index: 1;
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 28px 22px 64px;
+    }
+    .topbar {
+      position: sticky;
+      top: 12px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 26px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      box-shadow: var(--shadow-panel);
+      backdrop-filter: blur(12px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      border-radius: 11px;
+      color: white;
+      font-size: 22px;
+      font-weight: 900;
+      background:
+        linear-gradient(135deg, rgba(255,255,255,0.16), transparent 42%),
+        linear-gradient(135deg, var(--primary), var(--accent));
+      box-shadow: 0 10px 18px rgba(31, 78, 121, 0.18), var(--shadow-hairline);
+    }
+    .brand strong { display: block; font-size: 15px; line-height: 1.2; }
+    .brand span { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .nav-pill, .theme-toggle {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface-raised);
+      color: var(--ink-soft);
+      padding: 8px 10px;
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: 0 1px 1px rgba(26,26,26,0.03);
+    }
+    .nav-pill:hover, .theme-toggle:hover { color: var(--ink); transform: translateY(-1px); }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 430px;
+      gap: 22px;
+      align-items: stretch;
+      margin-bottom: 28px;
+    }
+    .hero-copy, .hero-panel, .panel, .module-card, .system-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: linear-gradient(180deg, var(--surface-raised), var(--surface));
+      box-shadow: var(--shadow-panel);
+    }
+    .hero-copy { padding: 26px; overflow: hidden; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+    .eyebrow::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 0 4px var(--accent-soft);
+    }
+    h1 {
+      max-width: 780px;
+      margin-top: 14px;
+      font-size: clamp(34px, 5vw, 58px);
+      line-height: 1.06;
+      font-weight: 900;
+      letter-spacing: 0;
+    }
+    .hero-copy > p {
+      max-width: 760px;
+      margin-top: 16px;
+      color: var(--ink-soft);
+      font-size: 17px;
+    }
+    .principles {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 24px;
+    }
+    .principle {
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      background: var(--canvas);
+      padding: 14px;
+      min-height: 112px;
+    }
+    .principle b { display: block; font-size: 13px; margin-bottom: 7px; }
+    .principle span { display: block; color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .hero-panel {
+      overflow: hidden;
+      box-shadow: var(--shadow-lift);
+    }
+    .hero-panel::before {
+      content: "";
+      display: block;
+      height: 7px;
+      background: linear-gradient(90deg, var(--primary), var(--primary-2), var(--accent));
+    }
+    .snapshot { padding: 18px; }
+    .snapshot-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+    .snapshot-head strong { font-size: 15px; }
+    .snapshot-head span { color: var(--muted); font: 500 12px var(--font-mono); }
+    .metric-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .metric {
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-md);
+      background: var(--canvas);
+      padding: 12px;
+      box-shadow: var(--shadow-hairline);
+    }
+    .metric small { display: block; color: var(--muted); font-size: 11px; font-weight: 800; }
+    .metric strong { display: block; margin-top: 4px; font: 700 20px/1.2 var(--font-mono); letter-spacing: 0; }
+    .module-mini-list { display: grid; gap: 8px; margin-top: 14px; }
+    .module-mini {
+      display: grid;
+      grid-template-columns: 42px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      padding: 10px;
+    }
+    .module-mini i {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      color: var(--primary);
+      background: var(--primary-soft);
+      font-style: normal;
+      font-weight: 900;
+    }
+    .module-mini b { display: block; font-size: 13px; }
+    .module-mini span { color: var(--muted); font-size: 11px; }
+
+    section { margin-top: 34px; }
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 14px;
+    }
+    .section-head h2 { font-size: 24px; line-height: 1.2; font-weight: 900; }
+    .section-head p { color: var(--muted); font-size: 13px; }
+    .module-index {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .module-card {
+      display: grid;
+      grid-template-columns: 38px minmax(0, 1fr);
+      gap: 10px;
+      align-items: start;
+      padding: 13px;
+      min-height: 116px;
+    }
+    .module-card i {
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-style: normal;
+      font-weight: 900;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+    .module-card b { display: block; font-size: 13px; }
+    .module-card span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+    .system-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .system-card { padding: 14px; min-height: 132px; }
+    .system-card b { display: block; font-size: 13px; margin-bottom: 6px; }
+    .system-card p { color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .color-line { display: flex; gap: 5px; margin-top: 12px; }
+    .color-line span { height: 24px; flex: 1; border-radius: 6px; border: 1px solid var(--border-soft); }
+
+    .app-frame {
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      background: var(--surface-raised);
+      box-shadow: var(--shadow-lift);
+    }
+    .app-titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, var(--surface-raised), var(--canvas-2));
+    }
+    .window-dots { display: flex; gap: 6px; align-items: center; }
+    .window-dots i { width: 9px; height: 9px; border-radius: 999px; background: var(--border); display: block; }
+    .window-dots i:nth-child(1) { background: var(--danger); }
+    .window-dots i:nth-child(2) { background: var(--warning); }
+    .window-dots i:nth-child(3) { background: var(--success); }
+    .app-titlebar strong { font-size: 13px; }
+    .app-titlebar span { color: var(--muted); font-size: 12px; font-family: var(--font-mono); }
+    .app-shell {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      min-height: 720px;
+      background: var(--canvas);
+    }
+    .sidebar {
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+    }
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 18px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .sidebar-brand .brand-mark { width: 40px; height: 40px; font-size: 20px; border-radius: 10px; }
+    .sidebar-brand b { display: block; font-size: 14px; }
+    .sidebar-brand span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+    .side-nav { padding: 14px 12px; flex: 1; }
+    .side-label { margin: 12px 8px 7px; color: var(--muted); font-size: 11px; font-weight: 900; letter-spacing: 0.04em; }
+    .side-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 38px;
+      margin: 3px 0;
+      padding: 9px 10px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-md);
+      color: var(--ink-soft);
+      font-size: 13px;
+      font-weight: 800;
+    }
+    .side-item .ico {
+      width: 16px;
+      height: 16px;
+      border: 1.8px solid currentColor;
+      border-radius: 4px;
+      opacity: 0.72;
+      flex: 0 0 auto;
+    }
+    .side-item.active {
+      color: var(--primary);
+      background: var(--primary-soft);
+      border-color: color-mix(in srgb, var(--primary) 22%, transparent);
+      box-shadow: var(--shadow-hairline);
+    }
+    .workspace { min-width: 0; padding: 18px; display: grid; gap: 14px; align-content: start; }
+    .work-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .work-head h3 { font-size: 24px; line-height: 1.22; margin: 0; font-weight: 900; }
+    .work-head p { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    .toolbar { display: flex; align-items: stretch; gap: 9px; flex-wrap: wrap; justify-content: flex-end; }
+    .btn, .segmented button {
+      min-height: 34px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 7px 11px;
+      color: var(--ink-soft);
+      background: var(--surface);
+      font-size: 13px;
+      font-weight: 900;
+      white-space: nowrap;
+      box-shadow: 0 1px 1px rgba(26,26,26,0.03);
+    }
+    .btn.primary { background: var(--primary); border-color: var(--primary); color: white; box-shadow: 0 8px 16px rgba(31,78,121,0.18); }
+    .btn.accent { background: var(--accent); border-color: var(--accent); color: white; box-shadow: 0 8px 16px rgba(196,92,38,0.16); }
+    .btn.ghost { background: transparent; box-shadow: none; }
+    .segmented {
+      display: flex;
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+    }
+    .segmented button { border-color: transparent; background: transparent; box-shadow: none; }
+    .segmented button.active { color: white; background: var(--ink); box-shadow: 0 1px 1px rgba(0,0,0,0.12); }
+    .panel { overflow: hidden; }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 50px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      background: linear-gradient(180deg, var(--surface-raised), var(--surface));
+    }
+    .panel-head b { display: block; font-size: 14px; }
+    .panel-head span { color: var(--muted); font-size: 12px; }
+
+    .module-preview {
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(320px, 0.92fr);
+      gap: 14px;
+      align-items: start;
+    }
+    .module-preview.single { grid-template-columns: 1fr; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .kpi {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+      padding: 15px;
+      min-height: 116px;
+    }
+    .kpi::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: var(--primary); }
+    .kpi.accent::before { background: var(--accent); }
+    .kpi.success::before { background: var(--success); }
+    .kpi.warning::before { background: var(--warning); }
+    .kpi label { color: var(--muted); font-size: 12px; font-weight: 900; }
+    .kpi strong { display: block; margin-top: 8px; font: 700 24px/1.15 var(--font-mono); }
+    .kpi small { display: block; margin-top: 8px; color: var(--muted); font-size: 12px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+    .badge.success { color: var(--success); background: var(--success-soft); }
+    .badge.warning { color: var(--warning); background: var(--warning-soft); }
+    .badge.danger { color: var(--danger); background: var(--danger-soft); }
+    .badge.info { color: var(--info); background: var(--info-soft); }
+    .badge.blue { color: var(--primary); background: var(--primary-soft); }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+    .summary-board {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface-raised);
+      box-shadow: var(--shadow-panel);
+      overflow: hidden;
+    }
+    .summary-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 15px 16px 10px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .summary-head h3 {
+      font-size: 15px;
+      line-height: 1.25;
+      font-weight: 900;
+    }
+    .summary-head p {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .summary-context {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: right;
+      white-space: nowrap;
+    }
+    .summary-sections {
+      display: grid;
+      gap: 12px;
+      padding: 10px 14px 14px;
+    }
+    .summary-sections.split {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 0;
+    }
+    .summary-card {
+      margin-top: 0;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      padding: 10px;
+      box-shadow: none;
+    }
+    .summary-card-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 9px;
+      padding: 0 8px;
+    }
+    .summary-card-title b {
+      font-size: 14px;
+      font-weight: 900;
+    }
+    .summary-chip {
+      border-radius: 999px;
+      background: var(--metric-surface);
+      color: var(--muted);
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 6px;
+    }
+    .summary-grid.overall {
+      grid-template-columns: minmax(280px, 1.45fr) repeat(3, minmax(0, 0.62fr));
+    }
+    .summary-grid.overall .summary-tile.major {
+      grid-row: span 2;
+      min-height: 134px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .summary-grid.overall .summary-tile:last-child {
+      grid-column: span 2;
+    }
+    .summary-grid.compact {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .summary-tile {
+      min-height: 64px;
+      border-radius: var(--radius-md);
+      background: var(--metric-surface);
+      padding: 10px;
+    }
+    .summary-tile.wide {
+      grid-column: span 2;
+    }
+    .summary-tile label {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.2;
+      margin-bottom: 8px;
+    }
+    .summary-value {
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .summary-value.hero {
+      font-family: var(--font-display);
+      font-size: clamp(34px, 4.2vw, 44px);
+      line-height: 1.05;
+      font-weight: 700;
+    }
+    .summary-value .slash {
+      color: var(--muted);
+      font-family: var(--font-body);
+      font-weight: 600;
+      margin: 0 8px;
+    }
+    .summary-note-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .summary-note-row .summary-tile:nth-child(2) {
+      grid-column: span 2;
+    }
+    .table-shell {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+      overflow: hidden;
+    }
+    .table-tools {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .column-popover {
+      position: absolute;
+      top: 46px;
+      right: 12px;
+      z-index: 5;
+      width: 286px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface-raised);
+      box-shadow: var(--shadow-lift);
+      overflow: hidden;
+    }
+    .column-popover header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .column-popover b { font-size: 13px; }
+    .column-list { display: grid; gap: 2px; padding: 8px; max-height: 230px; overflow: auto; }
+    .column-item {
+      display: grid;
+      grid-template-columns: 18px 18px minmax(0, 1fr) 24px;
+      align-items: center;
+      gap: 7px;
+      padding: 7px;
+      border-radius: var(--radius-md);
+      color: var(--ink-soft);
+      font-size: 12px;
+    }
+    .column-item.active { background: var(--primary-soft); color: var(--primary); }
+    .column-item span:nth-child(3) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .table-scroll { overflow: auto; background: var(--surface); }
+    .table-scroll.tall { max-height: 440px; }
+    table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-soft);
+      text-align: left;
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--canvas-2);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    tr:hover td { background: color-mix(in srgb, var(--canvas-2) 46%, transparent); }
+    .fixed-1 { position: sticky; left: 0; z-index: 3; background: inherit; box-shadow: var(--shadow-sticky); }
+    th.fixed-1 { background: var(--canvas-2); z-index: 4; }
+    .fixed-2 { position: sticky; left: 220px; z-index: 3; background: inherit; box-shadow: var(--shadow-sticky); }
+    th.fixed-2 { background: var(--canvas-2); z-index: 4; }
+    .w-220 { min-width: 220px; width: 220px; max-width: 220px; }
+    .w-150 { min-width: 150px; width: 150px; max-width: 150px; }
+    .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .sortable::after { content: " ↕"; opacity: .36; font-size: .86em; }
+    .sort-desc::after { content: " ↓"; color: var(--accent); opacity: 1; }
+    .sort-asc::after { content: " ↑"; color: var(--accent); opacity: 1; }
+    .row-title { display: flex; min-width: 0; align-items: center; gap: 7px; }
+    .caret {
+      display: inline-grid;
+      place-items: center;
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      color: var(--muted);
+      background: color-mix(in srgb, var(--canvas-2) 70%, transparent);
+      font-size: 12px;
+    }
+    .anomaly-anchor {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 22px;
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 999px;
+      border: 1px solid color-mix(in srgb, var(--danger) 26%, var(--border));
+      background: var(--danger-soft);
+      color: var(--danger);
+      font-size: 11px;
+      font-weight: 900;
+    }
+    .subrow td { background: color-mix(in srgb, var(--canvas-2) 56%, transparent); color: var(--ink-soft); }
+    .subline {
+      display: inline-block;
+      width: 24px;
+      height: 1px;
+      background: var(--border);
+      vertical-align: middle;
+      margin-right: 6px;
+    }
+    .bad-cell { color: var(--danger); font-weight: 900; }
+
+    .native-table table { min-width: 780px; }
+    .native-table th { position: static; }
+    .native-table td, .native-table th { border-left: 0; }
+    .sheet-layout {
+      display: grid;
+      grid-template-columns: 330px minmax(0, 1fr);
+      min-height: 560px;
+    }
+    .sheet-list {
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+    }
+    .sheet-head { padding: 14px; border-bottom: 1px solid var(--border); }
+    .progress { height: 8px; overflow: hidden; border-radius: 999px; background: var(--border); margin-top: 9px; }
+    .progress span { display: block; height: 100%; width: 68%; background: var(--primary); }
+    .filter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 12px; border-bottom: 1px solid var(--border); }
+    .field {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--canvas);
+      padding: 9px 10px;
+      min-width: 0;
+    }
+    .field label { display: block; color: var(--muted); font-size: 11px; font-weight: 900; margin-bottom: 4px; }
+    .field strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .sheet-items { display: grid; gap: 7px; padding: 10px; overflow: auto; }
+    .sheet-item {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface-raised);
+      padding: 10px;
+    }
+    .sheet-item.active { border-color: var(--primary); background: var(--primary-soft); }
+    .sheet-item .line { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .sheet-item b { display: block; font-size: 13px; }
+    .sheet-item span { color: var(--muted); font-size: 12px; }
+    .detail-area { padding: 14px; display: grid; gap: 12px; align-content: start; }
+    .detail-grid { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 12px; }
+    .shot {
+      aspect-ratio: 4 / 5;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background:
+        linear-gradient(180deg, rgba(31,78,121,0.14), transparent),
+        repeating-linear-gradient(0deg, var(--surface), var(--surface) 13px, var(--canvas-2) 14px);
+      box-shadow: 0 1px 2px rgba(26,26,26,.08) inset;
+      padding: 12px;
+      display: grid;
+      align-content: end;
+      gap: 6px;
+    }
+    .shot-line { height: 9px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 28%, var(--surface)); }
+    .shot-line:nth-child(2) { width: 78%; background: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
+    .shot-line:nth-child(3) { width: 58%; }
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+    .status-stack { display: grid; gap: 8px; }
+    .alert {
+      width: 100%;
+      border: 1px solid;
+      border-radius: var(--radius-md);
+      padding: 9px 10px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .alert.success { color: var(--success); border-color: color-mix(in srgb, var(--success) 24%, var(--border)); background: var(--success-soft); }
+    .alert.warning { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 24%, var(--border)); background: var(--warning-soft); }
+    .alert.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 24%, var(--border)); background: var(--danger-soft); }
+
+    .schedule-grid {
+      display: grid;
+      grid-template-columns: 58px repeat(7, minmax(112px, 1fr));
+      min-width: 960px;
+      min-height: 610px;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .schedule-cell {
+      position: relative;
+      min-height: 76px;
+      padding: 8px;
+      border-right: 1px solid var(--border-soft);
+      border-bottom: 1px solid var(--border-soft);
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .schedule-cell.head {
+      min-height: 38px;
+      background: var(--canvas-2);
+      font-weight: 900;
+      color: var(--muted);
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+    .time-cell { background: var(--canvas-2); font-family: var(--font-mono); font-size: 11px; }
+    .shift {
+      min-height: 58px;
+      border-radius: var(--radius-md);
+      border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border));
+      border-left: 4px solid var(--primary);
+      background: var(--primary-soft);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 900;
+      line-height: 1.35;
+    }
+    .shift.orange { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); border-left-color: var(--accent); background: var(--accent-soft); }
+    .time-guide {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 52%;
+      border-top: 2px solid var(--accent);
+      color: var(--accent);
+      font-size: 11px;
+      font-weight: 900;
+    }
+    .time-guide span { background: var(--surface-raised); border: 1px solid var(--accent); border-radius: 999px; padding: 2px 6px; position: relative; top: -11px; left: 8px; }
+
+    .card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .roster-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface-raised);
+      box-shadow: var(--shadow-panel);
+      padding: 13px;
+      min-height: 176px;
+    }
+    .roster-card:hover { border-color: color-mix(in srgb, var(--primary) 30%, var(--border)); }
+    .roster-card h4 { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+    .two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+    .soft-box { border-radius: var(--radius-md); background: var(--canvas); padding: 9px; }
+    .soft-box small { display: block; color: var(--muted); font-size: 11px; }
+    .soft-box b { display: block; margin-top: 3px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--ink-soft);
+      padding: 4px 8px;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .avatar {
+      width: 34px;
+      height: 34px;
+      display: inline-grid;
+      place-items: center;
+      border-radius: 999px;
+      background: var(--canvas-2);
+      color: var(--muted);
+      font-weight: 900;
+      border: 1px solid var(--border);
+    }
+    .chart-card {
+      min-height: 240px;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+    }
+    .bars { height: 170px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end; gap: 7px; border-bottom: 1px solid var(--border-soft); padding-bottom: 8px; }
+    .bar { border-radius: 4px 4px 0 0; background: linear-gradient(180deg, var(--primary-2), var(--primary)); min-height: 18px; box-shadow: 0 1px 0 rgba(255,255,255,0.45) inset; }
+    .bar.hot { background: linear-gradient(180deg, var(--accent-2), var(--accent)); }
+    .device-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+    .footer-note { margin-top: 24px; color: var(--muted); font-size: 12px; text-align: center; }
+
+    @media (max-width: 1160px) {
+      .hero, .module-preview, .sheet-layout { grid-template-columns: 1fr; }
+      .module-index { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .system-grid, .kpi-grid, .device-grid, .summary-sections.split, .summary-grid, .summary-grid.overall { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .app-shell { grid-template-columns: 1fr; }
+      .sidebar { border-right: 0; border-bottom: 1px solid var(--border); }
+      .side-nav { display: flex; overflow-x: auto; gap: 6px; padding: 10px; }
+      .side-label { display: none; }
+      .side-item { white-space: nowrap; margin: 0; }
+    }
+    @media (max-width: 780px) {
+      .page { padding: 14px 12px 44px; }
+      .topbar, .section-head, .work-head, .panel-head, .app-titlebar { align-items: stretch; flex-direction: column; }
+      .topbar { position: static; }
+      .top-actions, .toolbar { justify-content: flex-start; }
+      .principles, .module-index, .system-grid, .kpi-grid, .card-grid, .device-grid, .form-grid, .detail-grid, .two-col, .summary-sections.split, .summary-grid, .summary-grid.compact, .summary-note-row { grid-template-columns: 1fr; }
+      .summary-tile.wide, .summary-note-row .summary-tile:nth-child(2), .summary-grid.overall .summary-tile.major, .summary-grid.overall .summary-tile:last-child { grid-column: auto; grid-row: auto; }
+      .summary-context { text-align: left; white-space: normal; }
+      .sheet-list { border-right: 0; border-bottom: 1px solid var(--border); }
+      .column-popover { position: static; width: auto; margin: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">播</div>
+        <div>
+          <strong>直播运营工作台</strong>
+          <span>Design Preview V5 · 汇总账本风格 + 全模块预览</span>
+        </div>
+      </div>
+      <nav class="top-actions" aria-label="预览导航">
+        <a class="nav-pill" href="#modules">模块</a>
+        <a class="nav-pill" href="#table-system">表格</a>
+        <a class="nav-pill" href="#schedule">排班</a>
+        <a class="nav-pill" href="#data-entry">数据单</a>
+        <a class="nav-pill" href="#comparison">对比</a>
+        <button class="theme-toggle" type="button" onclick="toggleTheme()">切换 Dark</button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero" id="top">
+        <div class="hero-copy">
+          <div class="eyebrow">Complete Module Preview</div>
+          <h1>每个模块都给预览，现有好表格不删，作为设计系统的核心资产继续保留。</h1>
+          <p>这一版把预览从“一个主页面样张”扩展成“全模块设计板”：每个路由都有缩略预览；复杂经营数据继续使用现有 `DataTable` 的固定列、列设置、排序、父子展开和异常标记；简单列表保留当前原生表格和卡片形态。</p>
+          <div class="principles">
+            <div class="principle"><b>DataTable 是基准</b><span>数据对比、素材、同行分析、设备授权继续使用成熟表格，不退化成普通静态表。</span></div>
+            <div class="principle"><b>每个模块有自己的样张</b><span>排班、主播、直播数据、千川、素材、同行、设备授权、单场详情都能看见。</span></div>
+            <div class="principle"><b>视觉统一但不一刀切</b><span>工作台共用暖白纸面、墨色标题和低饱和状态色，排班时间轴、截图复核、表格各保留自己的交互特征。</span></div>
+          </div>
+        </div>
+        <aside class="hero-panel" aria-label="覆盖模块">
+          <div class="snapshot">
+            <div class="snapshot-head"><strong>覆盖范围</strong><span>9 routes</span></div>
+            <div class="metric-grid">
+              <div class="metric"><small>模块预览</small><strong>9</strong></div>
+              <div class="metric"><small>表格形态</small><strong>5</strong></div>
+              <div class="metric"><small>保留能力</small><strong>7</strong></div>
+              <div class="metric"><small>状态样例</small><strong>6</strong></div>
+            </div>
+            <div class="module-mini-list">
+              <a class="module-mini" href="#table-system"><i>T</i><div><b>表格系统</b><span>列设置 / 固定列 / 展开 / 异常</span></div><span class="badge blue">保留</span></a>
+              <a class="module-mini" href="#data-entry"><i>D</i><div><b>数据单工作流</b><span>直播数据 + 千川数据并列展示</span></div><span class="badge warning">partial</span></a>
+              <a class="module-mini" href="#ops"><i>O</i><div><b>采集与设备</b><span>同行对比 + 浏览器会话代理</span></div><span class="badge success">扩展</span></a>
+            </div>
+          </div>
+        </aside>
+      </section>
+
+      <section id="modules">
+        <div class="section-head">
+          <div>
+            <h2>模块地图</h2>
+            <p>这些模块都会在下面有独立预览，不再只展示一个主 Dashboard。</p>
+          </div>
+        </div>
+        <div class="module-index">
+          <a class="module-card" href="#schedule"><i>01</i><div><b>/schedule</b><span>排班时间轴、导入、复制、分享。</span></div></a>
+          <a class="module-card" href="#streamers"><i>02</i><div><b>/streamers</b><span>主播字典、列表表格、档案卡。</span></div></a>
+          <a class="module-card" href="#live-data"><i>03</i><div><b>/live-data</b><span>当天数据单、截图 OCR、指标校正。</span></div></a>
+          <a class="module-card" href="#qianchuan-data"><i>04</i><div><b>/qianchuan-data</b><span>千川指标录入、ROI、消耗和订单。</span></div></a>
+          <a class="module-card" href="#materials"><i>05</i><div><b>/qianchuan-materials</b><span>素材表现、资产表、明细表。</span></div></a>
+          <a class="module-card" href="#comparison"><i>06</i><div><b>/live-comparison</b><span>总览、对比、排名、单场证据。</span></div></a>
+          <a class="module-card" href="#session"><i>07</i><div><b>/session/:sheetId</b><span>单场直播、千川、素材复核。</span></div></a>
+          <a class="module-card" href="#competitors"><i>08</i><div><b>/competitors</b><span>同行达人库、标签、场景分析。</span></div></a>
+          <a class="module-card" href="#browser-sessions"><i>09</i><div><b>/browser-sessions</b><span>设备授权、连接、租约状态。</span></div></a>
+          <a class="module-card" href="#system"><i>DS</i><div><b>Design tokens</b><span>暖白纸面、墨色标题、低饱和状态色。</span></div></a>
+        </div>
+      </section>
+
+      <section id="system">
+        <div class="section-head">
+          <div>
+            <h2>统一设计规则</h2>
+            <p>统一的是色彩、字体、密度、状态语言；不是把所有模块都画成同一种卡片。</p>
+          </div>
+        </div>
+        <div class="system-grid">
+          <div class="system-card"><b>颜色</b><p>沿用暖白 `background`、纸面 `surface`、墨色主按钮和低饱和状态色。强调色只用于变化和提醒，不大面积铺色。</p><div class="color-line"><span style="background:#f7f5ef"></span><span style="background:#fffdf9"></span><span style="background:#1f4e79"></span><span style="background:#c45c26"></span></div></div>
+          <div class="system-card"><b>字体</b><p>Noto Sans SC 负责界面中文；JetBrains Mono 负责金额、ROI、日期、排名和表格数字。</p><p class="mono" style="margin-top:10px">¥128,640 / ROI 6.82</p></div>
+          <div class="system-card"><b>密度</b><p>桌面端以高频工作台为准：工具条短、汇总先行、表格列稳定。移动端保留可读和可操作，不硬塞。</p></div>
+          <div class="system-card"><b>状态</b><p>loading、empty、error、success、partial 都要可见；尤其是千川缺失、OCR 失败、设备离线。</p><div class="tag-row" style="margin-top:10px"><span class="badge success">success</span><span class="badge warning">partial</span><span class="badge danger">error</span></div></div>
+        </div>
+      </section>
+
+      <section id="table-system">
+        <div class="section-head">
+          <div>
+            <h2>表格系统：保留现有 DataTable 效果</h2>
+            <p>这不是新画一张普通表，而是把当前 `DataTable` 的成熟能力作为统一设计资产保留下来。</p>
+          </div>
+          <div class="tag-row">
+            <span class="tag">列设置</span>
+            <span class="tag">拖拽调序</span>
+            <span class="tag">图钉固定</span>
+            <span class="tag">父子展开</span>
+            <span class="tag">异常锚点</span>
+            <span class="tag">横向滚动</span>
+          </div>
+        </div>
+        <div class="table-shell">
+          <div class="table-tools">
+            <span>已显示 13 / 20 列 · tableId: live-comparison.host-summary</span>
+            <button class="btn">列设置</button>
+          </div>
+          <div class="column-popover" aria-label="列设置预览">
+            <header><b>列设置</b><span class="badge blue">open</span></header>
+            <div class="column-list">
+              <div class="column-item active"><span>☰</span><span>☑</span><span>主播 / 账号结构</span><span>📌</span></div>
+              <div class="column-item active"><span>☰</span><span>☑</span><span>直播间</span><span>📌</span></div>
+              <div class="column-item"><span>☰</span><span>☑</span><span>整体支付金额</span><span>○</span></div>
+              <div class="column-item"><span>☰</span><span>☑</span><span>净成交 ROI</span><span>○</span></div>
+              <div class="column-item"><span>☰</span><span>☐</span><span>千次展现成交金额</span><span>○</span></div>
+              <div class="column-item"><span>☰</span><span>☐</span><span>1小时退款率</span><span>○</span></div>
+            </div>
+          </div>
+          <div class="table-scroll tall">
+            <table>
+              <thead>
+                <tr>
+                  <th class="fixed-1 w-220 sortable">主播 / 账号结构</th>
+                  <th class="fixed-2 w-150">直播间</th>
+                  <th class="sortable sort-desc num">GMV</th>
+                  <th class="sortable num">净成交</th>
+                  <th class="sortable num">消耗</th>
+                  <th class="sortable num">ROI</th>
+                  <th class="sortable num">退款率</th>
+                  <th>状态</th>
+                  <th>证据入口</th>
+                  <th class="num">曝光</th>
+                  <th class="num">观看</th>
+                  <th class="num">成交人数</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="fixed-1 w-220"><span class="row-title"><span class="caret">›</span><strong>阿晴</strong><span class="badge success">3场</span></span></td>
+                  <td class="fixed-2 w-150">吹风机直播间</td>
+                  <td class="num">¥48,260</td><td class="num">¥44,892</td><td class="num">¥6,240</td><td class="num">7.73</td><td class="num">6.9%</td><td><span class="badge success">稳定</span></td><td>展开单场</td><td class="num">82,340</td><td class="num">18,902</td><td class="num">842</td>
+                </tr>
+                <tr>
+                  <td class="fixed-1 w-220"><span class="row-title"><span class="caret">⌄</span><span class="anomaly-anchor">异2</span><strong>小唐</strong></span></td>
+                  <td class="fixed-2 w-150">护肤直播间</td>
+                  <td class="num">¥36,900</td><td class="num">¥31,980</td><td class="num">¥7,880</td><td class="num">4.68</td><td class="num bad-cell">13.3%</td><td><span class="badge warning">退款偏高</span></td><td>展开单场</td><td class="num">61,204</td><td class="num">13,420</td><td class="num">612</td>
+                </tr>
+                <tr class="subrow">
+                  <td class="fixed-1 w-220"><span class="subline"></span>07-13 09:30</td>
+                  <td class="fixed-2 w-150">护肤直播间</td>
+                  <td class="num">¥12,840</td><td class="num">¥10,426</td><td class="num">¥2,680</td><td class="num">4.79</td><td class="num bad-cell">18.8%</td><td><span class="badge danger">需复核</span></td><td>单场详情</td><td class="num">20,110</td><td class="num">4,806</td><td class="num">226</td>
+                </tr>
+                <tr class="subrow">
+                  <td class="fixed-1 w-220"><span class="subline"></span>07-13 20:00</td>
+                  <td class="fixed-2 w-150">护肤直播间</td>
+                  <td class="num">¥24,060</td><td class="num">¥21,554</td><td class="num">¥5,200</td><td class="num">4.63</td><td class="num">10.4%</td><td><span class="badge warning">关注</span></td><td>单场详情</td><td class="num">41,094</td><td class="num">8,614</td><td class="num">386</td>
+                </tr>
+                <tr>
+                  <td class="fixed-1 w-220"><span class="row-title"><span class="caret">›</span><strong>林一</strong><span class="badge info">2场</span></span></td>
+                  <td class="fixed-2 w-150">综合直播间</td>
+                  <td class="num">¥19,420</td><td class="num">¥18,910</td><td class="num">¥2,130</td><td class="num">9.12</td><td class="num">2.6%</td><td><span class="badge info">低消耗</span></td><td>展开单场</td><td class="num">28,350</td><td class="num">7,201</td><td class="num">412</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="schedule">
+        <div class="section-head">
+          <div><h2>01 · 直播排班 /schedule</h2><p>保留时间轴编辑器，不改成表格；突出拖拽、吸附、复制、分享。</p></div>
+          <div class="toolbar"><button class="btn">导入排班</button><button class="btn">复制上一周</button><button class="btn primary">发送排班</button></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head">
+            <div><b>吹风机直播间 · 一周时间轴</b><span>双击新增，拖拽移动，Shift + 拖拽创建自定义班次。</span></div>
+            <div class="segmented"><button class="active">周视图</button><button>列表</button><button>冲突</button></div>
+          </div>
+          <div class="table-scroll">
+            <div class="schedule-grid">
+              <div class="schedule-cell head">时间</div><div class="schedule-cell head">周一 07-13</div><div class="schedule-cell head">周二 07-14</div><div class="schedule-cell head">周三 07-15</div><div class="schedule-cell head">周四 07-16</div><div class="schedule-cell head">周五 07-17</div><div class="schedule-cell head">周六 07-18</div><div class="schedule-cell head">周日 07-19</div>
+              <div class="schedule-cell time-cell">09:00</div><div class="schedule-cell shift">阿晴<br>09:00-13:00</div><div class="schedule-cell"></div><div class="schedule-cell shift">小唐<br>09:30-12:30</div><div class="schedule-cell"></div><div class="schedule-cell shift">林一<br>09:00-14:00</div><div class="schedule-cell"></div><div class="schedule-cell shift">阿晴<br>10:00-14:00</div>
+              <div class="schedule-cell time-cell">14:00</div><div class="schedule-cell"></div><div class="schedule-cell shift">阿晴<br>14:00-18:00</div><div class="schedule-cell"></div><div class="schedule-cell shift orange">接播<br>15:00-20:00</div><div class="schedule-cell"></div><div class="schedule-cell shift">林一<br>14:00-18:00</div><div class="schedule-cell"></div>
+              <div class="schedule-cell time-cell">20:00</div><div class="schedule-cell shift orange">晚场<br>20:00-24:00</div><div class="schedule-cell"></div><div class="schedule-cell"></div><div class="schedule-cell shift">小唐<br>21:00-02:00</div><div class="schedule-cell"><div class="time-guide"><span>当前 20:26</span></div></div><div class="schedule-cell shift orange">晚场<br>20:00-24:00</div><div class="schedule-cell"></div>
+              <div class="schedule-cell time-cell">02:00</div><div class="schedule-cell"></div><div class="schedule-cell"></div><div class="schedule-cell shift">凌晨场<br>02:00-06:00</div><div class="schedule-cell"></div><div class="schedule-cell"></div><div class="schedule-cell"></div><div class="schedule-cell shift">凌晨场<br>02:00-06:00</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="streamers">
+        <div class="section-head">
+          <div><h2>02 · 主播管理 /streamers</h2><p>保留当前两种视图：桌面表格适合批量维护，卡片适合看档案状态。</p></div>
+          <div class="toolbar"><button class="btn">筛选待处理</button><button class="btn primary">新增主播</button></div>
+        </div>
+        <div class="module-preview">
+          <div class="table-shell native-table">
+            <div class="table-tools"><span>StreamersTable · 原生轻表格保留</span><button class="btn">切换卡片</button></div>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>主播</th><th>合作阶段</th><th>可排班直播间</th><th>录用状态</th><th>需处理</th><th>操作</th></tr></thead>
+                <tbody>
+                  <tr><td><strong>阿晴</strong><br><small>稳定晚场，擅长吹风机</small></td><td><span class="badge success">正式</span></td><td>吹风机直播间</td><td><span class="badge success">可排班</span></td><td><span class="tag">无</span></td><td>详情 / 编辑</td></tr>
+                  <tr><td><strong>小唐</strong><br><small>新主播，需要复盘指导</small></td><td><span class="badge blue">试播</span></td><td>护肤直播间</td><td><span class="badge warning">观察</span></td><td><span class="tag">缺联系方式</span></td><td>详情 / 编辑</td></tr>
+                  <tr><td><strong>林一</strong><br><small>低消耗场表现好</small></td><td><span class="badge success">正式</span></td><td>综合直播间</td><td><span class="badge success">可排班</span></td><td><span class="tag">合同到期</span></td><td>详情 / 编辑</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card-grid" style="grid-template-columns:1fr">
+            <article class="roster-card">
+              <h4>阿晴 <span class="badge success">可排班</span></h4>
+              <div class="two-col"><div class="soft-box"><small>可排班直播间</small><b>吹风机直播间</b></div><div class="soft-box"><small>录用状态</small><b>正式合作</b></div></div>
+              <div class="tag-row" style="margin-top:12px"><span class="tag">晚场稳定</span><span class="tag">高 ROI</span></div>
+            </article>
+            <article class="roster-card">
+              <h4>小唐 <span class="badge warning">需关注</span></h4>
+              <div class="two-col"><div class="soft-box"><small>可排班直播间</small><b>护肤直播间</b></div><div class="soft-box"><small>录用状态</small><b>试播观察</b></div></div>
+              <div class="tag-row" style="margin-top:12px"><span class="tag">缺联系方式</span><span class="tag">退款偏高</span></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="data-entry">
+        <div class="section-head">
+          <div><h2>数据单工作流总览</h2><p>直播数据和千川数据都保留左侧当天单据列表 + 右侧复核详情的好结构。</p></div>
+        </div>
+      </section>
+
+      <section id="live-data">
+        <div class="section-head">
+          <div><h2>03 · 直播数据 /live-data</h2><p>保留 `SheetList` 的进度、状态筛选和时段排序；右侧强调截图、OCR、指标校正、确认。</p></div>
+        </div>
+        <div class="panel">
+          <div class="sheet-layout">
+            <aside class="sheet-list">
+              <div class="sheet-head"><p class="eyebrow">按时段排序</p><h3>当天数据单</h3><div class="progress"><span style="width:72%"></span></div><p style="margin-top:8px;color:var(--muted);font-size:12px">已处理 8 / 11，3 场待确认。</p></div>
+              <div class="filter-grid"><div class="field"><label>主播</label><strong>全部主播</strong></div><div class="field"><label>状态</label><strong>待确认</strong></div></div>
+              <div class="sheet-items">
+                <div class="sheet-item active"><div class="line"><b>09:00-13:00</b><span class="badge warning">待确认</span></div><span>阿晴 · 吹风机直播间 · 大号</span></div>
+                <div class="sheet-item"><div class="line"><b>14:00-18:00</b><span class="badge success">已完成</span></div><span>林一 · 综合直播间 · 小号</span></div>
+                <div class="sheet-item"><div class="line"><b>20:00-24:00</b><span class="badge danger">识别失败</span></div><span>宁宁 · 吹风机直播间 · 接播</span></div>
+              </div>
+            </aside>
+            <div class="detail-area">
+              <div class="panel" style="margin:0">
+                <div class="panel-head"><div><b>阿晴 · 09:00-13:00</b><span>截图 OCR 完成，请核对直播数据单。</span></div><span class="badge warning">needs_review</span></div>
+                <div class="detail-area">
+                  <div class="detail-grid">
+                    <div class="shot"><div class="shot-line"></div><div class="shot-line"></div><div class="shot-line"></div></div>
+                    <div class="form-grid">
+                      <div class="field"><label>整体支付金额</label><strong class="mono">¥48,260</strong></div>
+                      <div class="field"><label>净成交金额</label><strong class="mono">¥44,892</strong></div>
+                      <div class="field"><label>成交件数</label><strong class="mono">842</strong></div>
+                      <div class="field"><label>退款率</label><strong class="mono">6.9%</strong></div>
+                      <div class="field"><label>在线人数峰值</label><strong class="mono">3,240</strong></div>
+                      <div class="field"><label>接播扣减</label><strong>无</strong></div>
+                    </div>
+                  </div>
+                  <div class="toolbar" style="justify-content:flex-start"><button class="btn primary">确认数据单</button><button class="btn">上传新截图</button><button class="btn ghost">查看原图</button></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="qianchuan-data">
+        <div class="section-head">
+          <div><h2>04 · 千川数据 /qianchuan-data</h2><p>同样沿用数据单复核结构，但字段明确标注千川口径，避免和直播口径混用。</p></div>
+        </div>
+        <div class="module-preview">
+          <div class="panel">
+            <div class="panel-head"><div><b>千川数据单</b><span>按直播场次补齐消耗、ROI、订单。</span></div><span class="badge warning">7 场缺失</span></div>
+            <div class="detail-area">
+              <div class="form-grid">
+                <div class="field"><label>千川消耗</label><strong class="mono">¥6,240</strong></div>
+                <div class="field"><label>支付 ROI</label><strong class="mono">7.73</strong></div>
+                <div class="field"><label>成交订单</label><strong class="mono">842</strong></div>
+                <div class="field"><label>客单价</label><strong class="mono">¥53.32</strong></div>
+                <div class="field"><label>点击率</label><strong class="mono">18.6%</strong></div>
+                <div class="field"><label>转化率</label><strong class="mono">4.45%</strong></div>
+              </div>
+              <div class="status-stack"><div class="alert warning">直播数据存在，但千川数据缺失时显示 partial，不阻塞直播复盘。</div><div class="alert success">千川截图已解析，字段名保持千川原始口径。</div></div>
+            </div>
+          </div>
+          <div class="chart-card">
+            <div class="panel-head" style="margin:-14px -14px 14px"><div><b>消耗与成交趋势</b><span>图表用于判断是否需要展开素材。</span></div></div>
+            <div class="bars"><span class="bar" style="height:28%"></span><span class="bar" style="height:36%"></span><span class="bar" style="height:44%"></span><span class="bar" style="height:32%"></span><span class="bar" style="height:58%"></span><span class="bar hot" style="height:78%"></span><span class="bar hot" style="height:86%"></span><span class="bar" style="height:62%"></span><span class="bar" style="height:54%"></span><span class="bar" style="height:72%"></span><span class="bar hot" style="height:94%"></span><span class="bar" style="height:67%"></span></div>
+            <p style="margin-top:10px;color:var(--muted);font-size:12px">深色柱表示常规时段，暖棕柱标记消耗高峰，用于引导查看素材表现。</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="materials">
+        <div class="section-head">
+          <div><h2>05 · 素材数据 /qianchuan-materials</h2><p>这里必须保留现有 `AssetTable` / `AssetDetailTable` 使用的 DataTable：宽表、资产固定列、父子 30 分钟明细。</p></div>
+          <div class="tag-row"><span class="tag">AssetTable</span><span class="tag">AssetDetailTable</span><span class="tag">maxHeight 520px</span></div>
+        </div>
+        <div class="table-shell">
+          <div class="table-tools"><span>素材资产表 · 展开后查看 30 分钟数据</span><button class="btn">列设置</button></div>
+          <div class="table-scroll tall">
+            <table>
+              <thead><tr><th class="fixed-1 w-220 sortable">资产 / 素材ID</th><th>直播间</th><th>抖音号</th><th>状态</th><th class="num sortable sort-desc">消耗</th><th class="num">消耗占比</th><th class="num">成交金额</th><th class="num">支付 ROI</th><th class="num">展现</th><th class="num">点击率</th><th class="num">转化率</th><th>抓取时间</th><th>详情</th></tr></thead>
+              <tbody>
+                <tr><td class="fixed-1 w-220"><span class="row-title"><span class="caret">⌄</span><strong>直播间画面</strong></span><small>账号级页面资产</small></td><td>吹风机直播间</td><td>大号</td><td><span class="badge success">watch</span></td><td class="num">¥6,240</td><td class="num">48.2%</td><td class="num">¥44,892</td><td class="num">7.73</td><td class="num">82,340</td><td class="num">18.6%</td><td class="num">4.45%</td><td>07-13 14:30</td><td>查看</td></tr>
+                <tr class="subrow"><td class="fixed-1 w-220"><span class="subline"></span>07-13 14:00</td><td>吹风机直播间</td><td>大号</td><td>区间</td><td class="num">¥1,460</td><td class="num">11.2%</td><td class="num">¥9,720</td><td class="num">6.66</td><td class="num">18,230</td><td class="num">17.4%</td><td class="num">4.02%</td><td>30分钟</td><td>-</td></tr>
+                <tr><td class="fixed-1 w-220"><span class="row-title"><span class="caret">›</span><strong>爆款吹风机短视频</strong></span><small>material_8421</small></td><td>吹风机直播间</td><td>大号</td><td><span class="badge warning">观察</span></td><td class="num">¥2,910</td><td class="num">22.4%</td><td class="num">¥12,840</td><td class="num">4.41</td><td class="num">41,880</td><td class="num">12.8%</td><td class="num">2.86%</td><td>07-13 14:30</td><td>查看</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="comparison">
+        <div class="section-head">
+          <div><h2>06 · 数据对比 /live-comparison</h2><p>主页面继续以“范围控制 → 整体汇总 → 对比表格 → 排名/异常 → 单场证据”组织。</p></div>
+        </div>
+        <div class="app-frame">
+          <div class="app-titlebar"><div class="window-dots"><i></i><i></i><i></i></div><strong>live-workbench.local / live-comparison</strong><span>DataTable retained</span></div>
+          <div class="app-shell">
+            <aside class="sidebar">
+              <div class="sidebar-brand"><div class="brand-mark">播</div><div><b>直播工作台</b><span>运营与数据</span></div></div>
+              <nav class="side-nav"><div class="side-label">直播模块</div><a class="side-item"><span class="ico"></span>直播排班</a><a class="side-item"><span class="ico"></span>主播管理</a><div class="side-label">数据中心</div><a class="side-item"><span class="ico"></span>直播数据</a><a class="side-item"><span class="ico"></span>千川数据</a><a class="side-item"><span class="ico"></span>素材数据</a><a class="side-item active"><span class="ico"></span>数据对比</a></nav>
+            </aside>
+            <div class="workspace">
+              <div class="work-head"><div><h3>直播数据对比</h3><p>两个来源独立读取、独立展示，不共享场次可见性。</p></div><div class="toolbar"><button class="btn">刷新数据</button><button class="btn primary">导出复盘</button></div></div>
+              <div class="module-preview single">
+                <div class="summary-board">
+                  <div class="summary-head">
+                    <div>
+                      <h3>整体汇总</h3>
+                      <p>当前时间范围 + 直播间筛选下，先看整个直播间，再看大号 / 小号账号拆分。</p>
+                    </div>
+                    <div class="summary-context">水泵直播间 · 2 场 · 整体 / 大号 / 小号</div>
+                  </div>
+                  <div class="summary-sections">
+                    <section class="summary-card">
+                      <div class="summary-card-title"><b>整个直播间</b><span class="summary-chip">1 个账号 · 2 场</span></div>
+                      <div class="summary-grid overall">
+                        <div class="summary-tile major"><label>整体支付金额 / 净成交金额</label><div class="summary-value hero">¥9,366<span class="slash">/</span>¥8,368</div></div>
+                        <div class="summary-tile"><label>消耗 / ROI</label><div class="summary-value">¥1,146.86 / 8.17</div></div>
+                        <div class="summary-tile"><label>退款率 / 净成交ROI</label><div class="summary-value">10.66% / 7.30</div></div>
+                        <div class="summary-tile"><label>成交</label><div class="summary-value">22 人 / 25 件</div></div>
+                        <div class="summary-tile"><label>累计观看 / 下播人数</label><div class="summary-value">11,700 / 58</div></div>
+                        <div class="summary-tile"><label>客单价 / 千展消耗</label><div class="summary-value">¥425.73 / ¥20.74</div></div>
+                      </div>
+                    </section>
+                    <div class="summary-sections split">
+                      <section class="summary-card">
+                        <div class="summary-card-title"><b>大号</b><span class="summary-chip">0 场</span></div>
+                        <div class="summary-grid compact">
+                          <div class="summary-tile wide"><label>整体支付金额 / 净成交金额</label><div class="summary-value hero">¥0<span class="slash">/</span>¥0</div></div>
+                          <div class="summary-tile"><label>消耗 / ROI</label><div class="summary-value">¥0 / -</div></div>
+                          <div class="summary-tile"><label>退款率 / 净成交ROI</label><div class="summary-value">- / -</div></div>
+                          <div class="summary-tile"><label>成交</label><div class="summary-value">0 人 / 0 件</div></div>
+                        </div>
+                        <div class="summary-note-row">
+                          <div class="summary-tile"><label>累计观看 / 下播人数</label><div class="summary-value">0 / -</div></div>
+                          <div class="summary-tile"><label>客单价 / 千展消耗</label><div class="summary-value">- / -</div></div>
+                        </div>
+                      </section>
+                      <section class="summary-card">
+                        <div class="summary-card-title"><b>小号</b><span class="summary-chip">2 场</span></div>
+                        <div class="summary-grid compact">
+                          <div class="summary-tile wide"><label>整体支付金额 / 净成交金额</label><div class="summary-value hero">¥9,366<span class="slash">/</span>¥8,368</div></div>
+                          <div class="summary-tile"><label>消耗 / ROI</label><div class="summary-value">¥1,146.86 / 8.17</div></div>
+                          <div class="summary-tile"><label>退款率 / 净成交ROI</label><div class="summary-value">10.66% / 7.30</div></div>
+                          <div class="summary-tile"><label>成交</label><div class="summary-value">22 人 / 25 件</div></div>
+                        </div>
+                        <div class="summary-note-row">
+                          <div class="summary-tile"><label>累计观看 / 下播人数</label><div class="summary-value">11,700 / 58</div></div>
+                          <div class="summary-tile"><label>客单价 / 千展消耗</label><div class="summary-value">¥425.73 / ¥20.74</div></div>
+                        </div>
+                      </section>
+                    </div>
+                  </div>
+                </div>
+                <div class="table-shell">
+                  <div class="table-tools"><span>CombinedComparisonView · 复用 DataTable</span><button class="btn">列设置</button></div>
+                  <div class="table-scroll"><table><thead><tr><th class="fixed-1 w-220">主播汇总</th><th>账号</th><th class="num sort-desc sortable">GMV</th><th class="num">净成交</th><th class="num">ROI</th><th>状态</th><th>证据</th></tr></thead><tbody><tr><td class="fixed-1 w-220"><span class="row-title"><span class="caret">›</span><strong>阿晴</strong></span></td><td>大号 · 3 场</td><td class="num">¥48,260</td><td class="num">¥44,892</td><td class="num">7.73</td><td><span class="badge success">稳定</span></td><td>展开单场</td></tr><tr><td class="fixed-1 w-220"><span class="row-title"><span class="caret">⌄</span><span class="anomaly-anchor">异2</span><strong>小唐</strong></span></td><td>大号/小号 · 4 场</td><td class="num">¥36,900</td><td class="num">¥31,980</td><td class="num">4.68</td><td><span class="badge warning">退款偏高</span></td><td>展开单场</td></tr></tbody></table></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="session">
+        <div class="section-head">
+          <div><h2>07 · 单场详情 /live-comparison/session/:sheetId</h2><p>单场页要把直播数据、千川、素材和原始截图放在一个可复核的证据界面里。</p></div>
+        </div>
+        <div class="module-preview">
+          <div class="panel">
+            <div class="panel-head"><div><b>宁宁 · 20:00-24:00</b><span>从汇总表进入，追溯异常来源。</span></div><span class="badge danger">需复核</span></div>
+            <div class="detail-area">
+              <div class="summary-card">
+                <div class="summary-card-title"><b>单场汇总</b><span class="summary-chip">接播 · 小号 · 1 场</span></div>
+                <div class="summary-grid compact">
+                  <div class="summary-tile wide"><label>整体支付金额 / 净成交金额</label><div class="summary-value hero">¥14,860<span class="slash">/</span>¥10,006</div></div>
+                  <div class="summary-tile"><label>消耗 / ROI</label><div class="summary-value">¥2,940 / 3.40</div></div>
+                  <div class="summary-tile"><label>退款率 / 净成交ROI</label><div class="summary-value">32.7% / 3.10</div></div>
+                  <div class="summary-tile"><label>成交</label><div class="summary-value">36 人 / 42 件</div></div>
+                </div>
+                <div class="summary-note-row">
+                  <div class="summary-tile"><label>累计观看 / 下播人数</label><div class="summary-value">4,806 / 18</div></div>
+                  <div class="summary-tile"><label>客单价 / 千展消耗</label><div class="summary-value">¥412.78 / ¥31.52</div></div>
+                </div>
+              </div>
+              <div class="status-stack"><div class="alert danger">异常原因：ROI 低于阈值，且退款率高于近 7 天均值。</div><div class="alert warning">千川素材已抓取，但有 2 个素材缺少 30 分钟明细。</div></div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><div><b>原始证据</b><span>截图、OCR、素材明细入口。</span></div></div>
+            <div class="detail-area"><div class="detail-grid"><div class="shot"><div class="shot-line"></div><div class="shot-line"></div><div class="shot-line"></div></div><div class="form-grid"><div class="field"><label>截图</label><strong>中控大屏</strong></div><div class="field"><label>OCR</label><strong>成功</strong></div><div class="field"><label>素材数</label><strong class="mono">12</strong></div><div class="field"><label>缺字段</label><strong class="mono">2</strong></div></div></div><div class="toolbar" style="justify-content:flex-start"><button class="btn primary">确认复核</button><button class="btn">查看素材表</button></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="ops">
+        <div class="section-head">
+          <div><h2>采集与外部数据模块</h2><p>同行对比和设备授权也要进入统一预览，因为它们会共享 DataTable 和状态语言。</p></div>
+        </div>
+      </section>
+
+            <section id="competitors">
+        <div class="section-head">
+          <div><h2>08 · 同行对比 /competitors</h2><p>达人库信息和场景分析合成一个 DataTable：父行看达人档案，展开看单场证据。</p></div>
+          <div class="toolbar"><button class="btn">采集当前筛选</button><button class="btn primary">导入达人</button></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div><b>手动商品标签</b><span>标签只作为筛选条，不再单独占一张达人库表。</span></div><div class="tag-row"><span class="tag">全部标签 18</span><span class="tag">吹风机 8</span><span class="tag">护肤 6</span><span class="tag">未打标签 4</span></div></div>
+          <div class="detail-area">
+            <div class="table-shell">
+              <div class="table-tools"><span>同行达人 + 场景分析 · 合并 DataTable</span><div class="toolbar"><button class="btn">展开全部</button><button class="btn">列设置</button></div></div>
+              <div class="table-scroll tall">
+                <table>
+                  <thead>
+                    <tr>
+                      <th class="fixed-1 w-220">达人 / 单场证据</th>
+                      <th>抖音号</th>
+                      <th>商品标签</th>
+                      <th>状态</th>
+                      <th class="num sortable sort-desc">场景 / 成交</th>
+                      <th class="num">曝光</th>
+                      <th class="num">观看</th>
+                      <th class="num">转化率</th>
+                      <th>粉丝数</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="fixed-1 w-220"><span class="row-title"><span class="caret">⌄</span><span class="avatar">晴</span><strong>晴天严选</strong></span></td>
+                      <td>qt_live</td>
+                      <td><span class="tag">吹风机</span></td>
+                      <td><span class="badge success">全部完整</span></td>
+                      <td class="num">24 场 / 842 人</td>
+                      <td class="num">82,340</td>
+                      <td class="num">18,902</td>
+                      <td class="num">4.45%</td>
+                      <td>32.6w</td>
+                      <td>打开 / 重采</td>
+                    </tr>
+                    <tr class="subrow">
+                      <td class="fixed-1 w-220"><span class="subline"></span>07-13 20:00</td>
+                      <td>qt_live</td>
+                      <td><span class="tag">吹风机</span></td>
+                      <td><span class="badge success">完整</span></td>
+                      <td class="num">1 场 / 226 人</td>
+                      <td class="num">20,110</td>
+                      <td class="num">4,806</td>
+                      <td class="num">4.70%</td>
+                      <td>-</td>
+                      <td>单场证据</td>
+                    </tr>
+                    <tr class="subrow">
+                      <td class="fixed-1 w-220"><span class="subline"></span>07-12 19:30</td>
+                      <td>qt_live</td>
+                      <td><span class="tag">吹风机</span></td>
+                      <td><span class="badge success">完整</span></td>
+                      <td class="num">1 场 / 188 人</td>
+                      <td class="num">18,420</td>
+                      <td class="num">4,102</td>
+                      <td class="num">4.58%</td>
+                      <td>-</td>
+                      <td>单场证据</td>
+                    </tr>
+                    <tr>
+                      <td class="fixed-1 w-220"><span class="row-title"><span class="caret">›</span><span class="anomaly-anchor">!</span><span class="avatar">唐</span><strong>唐唐好物</strong></span></td>
+                      <td>tt_shop</td>
+                      <td><span class="tag">护肤</span></td>
+                      <td><span class="badge danger">缺字段 2</span></td>
+                      <td class="num bad-cell">12 场 / 缺</td>
+                      <td class="num">41,204</td>
+                      <td class="num">8,420</td>
+                      <td class="num bad-cell">缺</td>
+                      <td>18.2w</td>
+                      <td>打开 / 重采</td>
+                    </tr>
+                    <tr>
+                      <td class="fixed-1 w-220"><span class="row-title"><span class="caret">›</span><span class="avatar">宁</span><strong>宁选直播间</strong></span></td>
+                      <td>nx_live</td>
+                      <td><span class="tag">未打标签</span></td>
+                      <td><span class="badge warning">名称待修</span></td>
+                      <td class="num">7 场 / 142 人</td>
+                      <td class="num">28,110</td>
+                      <td class="num">5,902</td>
+                      <td class="num">2.41%</td>
+                      <td>9.8w</td>
+                      <td>打开 / 打标签</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="browser-sessions">
+        <div class="section-head">
+          <div><h2>09 · 设备授权 /browser-sessions</h2><p>这里继续用 DataTable 管理设备和连接，状态标签要明确在线、授权和租约。</p></div>
+          <button class="btn primary">刷新状态</button>
+        </div>
+        <div class="summary-board">
+          <div class="summary-head">
+            <div><h3>设备汇总</h3><p>先看授权覆盖和在线状态，再进入设备列表与数据连接。</p></div>
+            <div class="summary-context">浏览器会话代理 · 设备 / 连接 / 租约</div>
+          </div>
+          <div class="summary-sections">
+            <section class="summary-card">
+              <div class="summary-card-title"><b>当前代理状态</b><span class="summary-chip">5 台设备 · 8 条连接</span></div>
+              <div class="summary-grid compact">
+                <div class="summary-tile"><label>设备</label><div class="summary-value hero">5</div></div>
+                <div class="summary-tile"><label>已授权 / 待授权</label><div class="summary-value">4 / 1</div></div>
+                <div class="summary-tile"><label>在线 / 离线</label><div class="summary-value">3 / 2</div></div>
+                <div class="summary-tile"><label>活跃租约</label><div class="summary-value">6</div></div>
+                <div class="summary-tile"><label>过期连接</label><div class="summary-value">2</div></div>
+                <div class="summary-tile"><label>最近刷新</label><div class="summary-value">14:25</div></div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="module-preview" style="margin-top:14px">
+          <div class="table-shell">
+            <div class="table-tools"><span>设备列表 · DataTable</span><button class="btn">列设置</button></div>
+            <div class="table-scroll"><table><thead><tr><th class="fixed-1 w-220">设备名称</th><th>状态</th><th>在线状态</th><th>授权时间</th><th>最近活跃</th><th>操作</th></tr></thead><tbody><tr><td class="fixed-1 w-220">运营-小周 Chrome</td><td><span class="badge success">已授权</span></td><td><span class="badge success">在线</span></td><td>07-13 09:12</td><td>07-13 14:25</td><td>撤销</td></tr><tr><td class="fixed-1 w-220">主播-备用机</td><td><span class="badge warning">待授权</span></td><td><span class="badge info">离线</span></td><td>-</td><td>07-12 22:10</td><td>授权</td></tr></tbody></table></div>
+          </div>
+          <div class="table-shell">
+            <div class="table-tools"><span>数据连接 · DataTable</span><button class="btn">列设置</button></div>
+            <div class="table-scroll"><table><thead><tr><th class="fixed-1 w-220">数据来源</th><th>直播间</th><th>账号</th><th>归属容器</th><th>当前页面</th><th>租约状态</th></tr></thead><tbody><tr><td class="fixed-1 w-220">千川</td><td>吹风机直播间</td><td>大号</td><td>运营-小周 Chrome</td><td>qianchuan.jinritemai.com</td><td><span class="badge success">活跃至 15:00</span></td></tr><tr><td class="fixed-1 w-220">罗盘</td><td>护肤直播间</td><td>小号</td><td>主播-备用机</td><td>buyin.jinritemai.com</td><td><span class="badge warning">已过期</span></td></tr></tbody></table></div>
+          </div>
+        </div>
+      </section>
+
+      <p class="footer-note">Preview V5 · 主题改为暖白汇总账本风格；整体汇总代替原指标卡；同行对比两张表合并为一个 DataTable。</p>
+    </main>
+  </div>
+
+  <script>
+    function toggleTheme() {
+      const root = document.documentElement;
+      const current = root.getAttribute("data-theme");
+      const next = current === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      localStorage.setItem("live-workbench-preview-v5-theme", next);
+    }
+
+    const savedTheme = localStorage.getItem("live-workbench-preview-v5-theme");
+    if (savedTheme) {
+      document.documentElement.setAttribute("data-theme", savedTheme);
+    }
+  </script>
+</body>
+</html>

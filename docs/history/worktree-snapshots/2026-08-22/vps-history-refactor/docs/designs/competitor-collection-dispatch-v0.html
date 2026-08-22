@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>同行采集调度台 · v0</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --canvas: #fbfaf6;
+      --canvas-2: #f2f0ea;
+      --surface: #fffefa;
+      --metric-surface: #f4f2ed;
+      --ink: #161511;
+      --ink-soft: #4f4b43;
+      --muted: #80796e;
+      --border: #e2dccc;
+      --primary: #2b2923;
+      --accent: #9a6a3b;
+      --success: #3f7156;
+      --warning: #a17725;
+      --danger: #9f4c43;
+      --info: #5f6f72;
+      --focus: #9a6a3b;
+      --shadow-float: 0 16px 32px rgb(22 21 17 / 14%);
+      --ui: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --mono: "JetBrains Mono", "SF Mono", Consolas, monospace;
+      --serif: Georgia, "Times New Roman", "Noto Serif SC", serif;
+    }
+
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --canvas: #12110f;
+      --canvas-2: #1b1916;
+      --surface: #1f1d19;
+      --metric-surface: #24221d;
+      --ink: #f6f1e8;
+      --ink-soft: #d6cec0;
+      --muted: #a69b8c;
+      --border: #39342b;
+      --primary: #f6f1e8;
+      --accent: #c79a68;
+      --success: #6bc49a;
+      --warning: #ddb650;
+      --danger: #e27b7b;
+      --info: #7bb7c7;
+      --focus: #c79a68;
+      --shadow-float: 0 16px 32px rgb(0 0 0 / 30%);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      min-width: 320px;
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font: 14px/1.55 var(--ui);
+      text-wrap: pretty;
+    }
+    button, select { font: inherit; }
+    button { cursor: pointer; }
+    button:focus-visible, select:focus-visible, [tabindex="0"]:focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+    .shell { max-width: 1540px; margin: 0 auto; padding: 28px 32px 56px; }
+    .eyebrow { color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+    .page-head { display: flex; align-items: end; justify-content: space-between; gap: 24px; border-bottom: 1px solid var(--border); padding-bottom: 18px; }
+    h1, h2, h3, p { margin: 0; }
+    h1 { margin-top: 2px; font-size: 24px; line-height: 32px; letter-spacing: -.01em; }
+    h2 { font-size: 18px; line-height: 26px; }
+    h3 { font-size: 14px; line-height: 22px; }
+    .subtitle { margin-top: 5px; color: var(--muted); font-size: 13px; }
+    .head-actions, .actions, .rail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .button {
+      min-height: 40px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--ink);
+      padding: 8px 12px;
+      font-weight: 700;
+      transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+    }
+    .button:hover { background: var(--canvas-2); }
+    .button:active { transform: translateY(1px); }
+    .button.primary { border-color: var(--primary); background: var(--primary); color: var(--canvas); }
+    :root[data-theme="dark"] .button.primary { color: #12110f; }
+    .button.ghost { border-color: transparent; background: transparent; color: var(--ink-soft); }
+    .button[disabled] { cursor: not-allowed; opacity: .52; }
+    .sync { display: flex; align-items: center; gap: 8px; color: var(--muted); font: 12px/18px var(--mono); }
+    .sync-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--info); box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 16%, transparent); }
+    .ops-rail { display: grid; grid-template-columns: minmax(230px, 1.35fr) repeat(3, minmax(126px, .72fr)); margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); overflow: hidden; }
+    .rail-lead, .rail-stat { min-height: 108px; padding: 16px; }
+    .rail-stat { border-left: 1px solid var(--border); }
+    .rail-label { color: var(--muted); font-size: 12px; font-weight: 700; }
+    .rail-value { margin-top: 9px; color: var(--ink); font: 700 23px/1 var(--mono); font-variant-numeric: tabular-nums; }
+    .rail-copy { margin-top: 9px; max-width: 48ch; color: var(--ink-soft); font-size: 13px; }
+    .state { display: inline-flex; align-items: center; gap: 6px; width: fit-content; border-radius: 999px; padding: 3px 8px; font-size: 12px; font-weight: 800; line-height: 18px; }
+    .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+    .state.ready { background: color-mix(in srgb, var(--success) 12%, transparent); color: var(--success); }
+    .state.pending { background: color-mix(in srgb, var(--warning) 12%, transparent); color: var(--warning); }
+    .state.error { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+    .state.info { background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info); }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(312px, 374px); gap: 16px; margin-top: 16px; align-items: start; }
+    .work-surface, .inspector, .resource-strip { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+    .work-surface { min-width: 0; }
+    .surface-head { display: flex; align-items: start; justify-content: space-between; gap: 16px; padding: 16px; border-bottom: 1px solid var(--border); }
+    .surface-head > div:first-child { min-width: 0; }
+    .surface-copy { margin-top: 4px; color: var(--muted); font-size: 12px; }
+    .segmented { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas-2); }
+    .segmented button { min-height: 30px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-soft); padding: 4px 9px; font-size: 12px; font-weight: 800; }
+    .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgb(22 21 17 / 8%); }
+    .table-wrap { overflow-x: auto; }
+    table { min-width: 820px; width: 100%; border-collapse: collapse; }
+    th { height: 42px; border-bottom: 1px solid var(--border); background: var(--canvas-2); color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: .035em; text-align: left; white-space: nowrap; }
+    th, td { padding: 10px 12px; vertical-align: middle; }
+    td { border-bottom: 1px solid color-mix(in srgb, var(--border) 78%, transparent); color: var(--ink-soft); }
+    tbody tr { transition: background-color 150ms ease; }
+    tbody tr:hover, tbody tr[aria-selected="true"] { background: var(--canvas-2); }
+    tbody tr[aria-selected="true"] td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+    .row-button { border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+    .entity { display: grid; gap: 3px; min-width: 178px; }
+    .entity b { color: var(--ink); }
+    .meta, .muted { color: var(--muted); font-size: 12px; }
+    .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+    .cell-action { min-width: 94px; }
+    .mini-action { border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--ink); padding: 6px 9px; font-size: 12px; font-weight: 800; }
+    .mini-action:hover { background: var(--canvas-2); }
+    .inspector { position: sticky; top: 16px; overflow: hidden; }
+    .inspector-head { padding: 16px; border-bottom: 1px solid var(--border); }
+    .inspector-id { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+    .inspector-id strong { font-size: 16px; }
+    .facts { display: grid; gap: 0; margin: 0; }
+    .facts div { display: grid; grid-template-columns: 95px 1fr; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+    .facts dt { color: var(--muted); font-size: 12px; }
+    .facts dd { margin: 0; color: var(--ink-soft); font-size: 13px; }
+    .truth { margin: 16px; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--metric-surface); }
+    .truth p { margin-top: 6px; color: var(--ink-soft); font-size: 12px; line-height: 19px; }
+    .timeline { padding: 0 16px 12px; }
+    .timeline h3 { margin: 16px 0 8px; }
+    .event { position: relative; display: grid; grid-template-columns: 16px 1fr; gap: 8px; padding: 0 0 11px; }
+    .event:not(:last-child)::before { content: ""; position: absolute; top: 12px; left: 5px; width: 1px; height: calc(100% - 4px); background: var(--border); }
+    .event-dot { width: 11px; height: 11px; margin-top: 4px; border: 2px solid var(--surface); border-radius: 50%; background: var(--info); box-shadow: 0 0 0 1px var(--info); }
+    .event-dot.success { background: var(--success); box-shadow: 0 0 0 1px var(--success); }
+    .event-dot.warning { background: var(--warning); box-shadow: 0 0 0 1px var(--warning); }
+    .event-title { color: var(--ink); font-size: 12px; font-weight: 800; }
+    .event-copy { margin-top: 2px; color: var(--muted); font-size: 12px; }
+    .inspector-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px 16px 16px; border-top: 1px solid var(--border); }
+    .resource-strip { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 16px; overflow: hidden; }
+    .resource { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; }
+    .resource + .resource { border-left: 1px solid var(--border); }
+    .resource p { margin-top: 3px; color: var(--muted); font-size: 12px; }
+    .tweaks-toggle { position: fixed; right: 18px; bottom: 18px; z-index: 2; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-float); color: var(--ink); padding: 9px 12px; font-size: 12px; font-weight: 800; }
+    .tweaks { position: fixed; right: 18px; bottom: 65px; z-index: 3; width: 268px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-float); padding: 14px; }
+    .tweaks[hidden] { display: none; }
+    .tweaks h2 { font-size: 14px; }
+    .tweaks p { margin: 4px 0 12px; color: var(--muted); font-size: 12px; }
+    .tweaks label { display: grid; gap: 6px; margin-top: 10px; color: var(--ink-soft); font-size: 12px; font-weight: 800; }
+    .tweaks select { min-height: 36px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); color: var(--ink); padding: 6px 8px; }
+    body[data-variant="ledger"] .layout { grid-template-columns: minmax(0, 1fr); }
+    body[data-variant="ledger"] .inspector { position: static; display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, .7fr); }
+    body[data-variant="ledger"] .inspector-head { grid-column: 1 / -1; }
+    body[data-variant="ledger"] .facts, body[data-variant="ledger"] .truth { align-self: start; }
+    body[data-variant="ledger"] .timeline { grid-column: 2; grid-row: 2 / span 2; border-left: 1px solid var(--border); }
+    body[data-variant="ledger"] .inspector-foot { grid-column: 1; }
+    body[data-variant="focus"] .layout { grid-template-columns: minmax(280px, .72fr) minmax(0, 1.28fr); }
+    body[data-variant="focus"] .work-surface { order: 2; }
+    body[data-variant="focus"] .inspector { order: 1; position: sticky; top: 16px; }
+    body[data-variant="focus"] .table-wrap { max-height: 502px; }
+    body[data-variant="focus"] .resource-strip { grid-template-columns: 1fr; }
+    body[data-variant="focus"] .resource + .resource { border-top: 1px solid var(--border); border-left: 0; }
+    @media (max-width: 1040px) {
+      .shell { padding: 20px 20px 48px; }
+      .ops-rail { grid-template-columns: repeat(2, 1fr); }
+      .rail-lead { grid-column: 1 / -1; border-bottom: 1px solid var(--border); }
+      .rail-stat:nth-child(2) { border-left: 0; }
+      .layout, body[data-variant="focus"] .layout { grid-template-columns: 1fr; }
+      .inspector, body[data-variant="focus"] .inspector { position: static; order: 2; }
+      .work-surface, body[data-variant="focus"] .work-surface { order: 1; }
+    }
+    @media (max-width: 700px) {
+      .shell { padding: 16px 12px 52px; }
+      .page-head { align-items: start; flex-direction: column; }
+      .ops-rail { grid-template-columns: 1fr; }
+      .rail-lead, .rail-stat { border-left: 0; border-bottom: 1px solid var(--border); }
+      .rail-stat:last-child { border-bottom: 0; }
+      .surface-head { flex-direction: column; }
+      .resource-strip { grid-template-columns: 1fr; }
+      .resource + .resource { border-top: 1px solid var(--border); border-left: 0; }
+      body[data-variant="ledger"] .inspector { display: block; }
+      body[data-variant="ledger"] .timeline { border-top: 1px solid var(--border); border-left: 0; }
+      body[data-variant="ledger"] .inspector-foot { display: grid; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; } }
+  </style>
+</head>
+<body data-variant="split">
+  <main class="shell" aria-labelledby="page-title">
+    <header class="page-head">
+      <div>
+        <p class="eyebrow">采集管理 / 同行配置</p>
+        <h1 id="page-title">同行采集调度台</h1>
+        <p class="subtitle">结构 v0：所有目标、会话与结果均为占位结构；行业、品类与细分品类采用可扩展三级结构。</p>
+      </div>
+      <div class="head-actions">
+        <span class="sync" aria-live="polite"><span class="sync-dot"></span>实时同步中 · [最近同步时间]</span>
+        <button class="button" type="button" data-feedback="资源抽屉">管理资源</button>
+        <button class="button primary" type="button" data-feedback="新增同行">新增同行</button>
+      </div>
+    </header>
+
+    <section class="ops-rail" aria-label="当前运行概览">
+      <div class="rail-lead">
+        <div class="rail-actions"><span class="state ready">本次计划可继续执行</span><span class="muted mono">每日 12:00</span></div>
+        <p class="rail-copy">把全局状态压缩为一条运行带；只有存在阻塞时，才在这里暴露原因和恢复入口。</p>
+      </div>
+      <div class="rail-stat"><p class="rail-label">可执行会话</p><p class="rail-value">[N]</p><p class="meta">当前会话真相</p></div>
+      <div class="rail-stat"><p class="rail-label">进行中任务</p><p class="rail-value">[N]</p><p class="meta">正在领取或采集</p></div>
+      <div class="rail-stat"><p class="rail-label">待处理目标</p><p class="rail-value">[N]</p><p class="meta">需要明确下一步</p></div>
+    </section>
+
+    <section class="layout" aria-label="同行采集工作面">
+      <section class="work-surface" aria-labelledby="target-ledger-title">
+        <header class="surface-head">
+          <div>
+            <h2 id="target-ledger-title">同行目标账本</h2>
+            <p class="surface-copy">按需要处理优先排序；行业 / 品类 / 细分品类、会话当前状态和最新任务证据保持在同一行。</p>
+          </div>
+          <div class="segmented" aria-label="同行目标筛选">
+            <button type="button" aria-pressed="true">全部</button>
+            <button type="button" aria-pressed="false">待处理</button>
+          </div>
+        </header>
+        <div class="table-wrap" tabindex="0" aria-label="同行目标账本表格，可横向滚动">
+          <table>
+            <thead><tr><th>同行目标</th><th>行业 / 品类</th><th>当前会话</th><th>最新任务证据</th><th>下一步</th><th>操作</th></tr></thead>
+            <tbody id="target-table">
+              <tr aria-selected="true" data-target="目标 A" data-category="[行业] / [一级品类] / [细分品类]" data-session="会话可执行 · [采集电脑]" data-session-tone="ready" data-run="最近任务已完成 · [入库结果]" data-next="等待下一次计划或手动补抓" data-truth="会话验证通过；历史任务仅作为采集证据，不会反向覆盖当前会话状态。">
+                <td><button class="row-button entity" type="button"><b>[同行抖音号 / 名称]</b><span class="meta">目标 A · 达人号</span></button></td><td>[行业]<br><span class="meta">[一级品类] / [细分品类]</span></td><td><span class="state ready">可执行</span></td><td><span class="state ready">已完成</span><div class="meta mono">[任务时间] · [结果]</div></td><td>等待下一次计划</td><td><button class="mini-action" type="button" data-feedback="手动补抓">手动补抓</button></td>
+              </tr>
+              <tr aria-selected="false" data-target="目标 B" data-category="[行业] / [一级品类] / [细分品类]" data-session="会话需验证 · [采集电脑]" data-session-tone="pending" data-run="最近任务未执行 · 会话验证待完成" data-next="处理会话并重新验证" data-truth="这是当前会话状态，不等同于某一次采集失败；恢复完成后该目标可立即重新排队。">
+                <td><button class="row-button entity" type="button"><b>[同行抖音号 / 名称]</b><span class="meta">目标 B · 企业号</span></button></td><td>[行业]<br><span class="meta">[一级品类] / [细分品类]</span></td><td><span class="state pending">待验证</span></td><td><span class="state info">未执行</span><div class="meta mono">[最近检查时间]</div></td><td>处理会话</td><td><button class="mini-action" type="button" data-feedback="处理会话">处理会话</button></td>
+              </tr>
+              <tr aria-selected="false" data-target="目标 C" data-category="[行业] / [一级品类] / [细分品类]" data-session="会话可执行 · [采集电脑]" data-session-tone="ready" data-run="手动补抓正在排队" data-next="保持页面，等待终端领取" data-truth="会话当前可执行；任务仅处于排队中。右侧时间线会持续显示任务状态更新和最近同步时间。">
+                <td><button class="row-button entity" type="button"><b>[同行抖音号 / 名称]</b><span class="meta">目标 C · 达人号</span></button></td><td>[行业]<br><span class="meta">[一级品类] / [细分品类]</span></td><td><span class="state ready">可执行</span></td><td><span class="state info">排队中</span><div class="meta mono">实时同步中</div></td><td>等待终端领取</td><td><button class="mini-action" type="button" disabled>任务已创建</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <aside class="inspector" aria-labelledby="inspector-title">
+        <header class="inspector-head">
+          <p class="eyebrow">当前目标检查器</p>
+          <div class="inspector-id"><strong id="inspector-title">目标 A</strong><span id="inspector-session" class="state ready">可执行</span></div>
+        </header>
+        <dl class="facts">
+          <div><dt>行业层级</dt><dd id="inspector-category">[行业] / [一级品类] / [细分品类]</dd></div>
+          <div><dt>绑定会话</dt><dd id="inspector-session-copy">会话可执行 · [采集电脑]</dd></div>
+          <div><dt>最新任务</dt><dd id="inspector-run">最近任务已完成 · [入库结果]</dd></div>
+          <div><dt>下一步</dt><dd id="inspector-next">等待下一次计划或手动补抓</dd></div>
+        </dl>
+        <section class="truth" aria-label="当前会话状态说明">
+          <span class="state ready" id="truth-state">会话当前真相</span>
+          <p id="truth-copy">会话验证通过；历史任务仅作为采集证据，不会反向覆盖当前会话状态。</p>
+        </section>
+        <section class="timeline" aria-label="最新任务时间线">
+          <h3>最新任务证据</h3>
+          <div class="event"><span class="event-dot success"></span><div><p class="event-title">[任务结果或当前进度]</p><p class="event-copy mono">[时间] · [任务来源]</p></div></div>
+          <div class="event"><span class="event-dot"></span><div><p class="event-title">[会话验证结果]</p><p class="event-copy mono">[验证时间] · [诊断信息入口]</p></div></div>
+          <div class="event"><span class="event-dot warning"></span><div><p class="event-title">[创建或计划任务]</p><p class="event-copy mono">[计划时间] · 每日 12:00</p></div></div>
+        </section>
+        <footer class="inspector-foot"><button class="button" type="button" data-feedback="查看完整历史">查看完整历史</button><button class="button primary" type="button" data-feedback="执行当前主操作">执行当前主操作</button></footer>
+      </aside>
+    </section>
+
+    <section class="resource-strip" aria-label="资源与历史入口">
+      <div class="resource"><div><h3>访问账号</h3><p>行业层级、品类归属与账号配置在这里维护。</p></div><button class="button ghost" type="button" data-feedback="访问账号">查看</button></div>
+      <div class="resource"><div><h3>采集会话</h3><p>独立浏览器容器、验证与恢复在这里处理。</p></div><button class="button ghost" type="button" data-feedback="采集会话">查看</button></div>
+      <div class="resource"><div><h3>完整任务历史</h3><p>保留定时与手动任务，作为可追溯证据。</p></div><button class="button ghost" type="button" data-feedback="完整任务历史">查看</button></div>
+    </section>
+  </main>
+
+  <button class="tweaks-toggle" id="tweaks-toggle" type="button" aria-expanded="false" aria-controls="tweaks">调整版式</button>
+  <aside class="tweaks" id="tweaks" hidden aria-label="Tweaks">
+    <h2>Tweaks</h2>
+    <p>用于确认信息密度与工作方式；不会进入生产界面。</p>
+    <label>版式变体<select id="variant-select"><option value="split">A1 · 调度台（推荐）</option><option value="ledger">A2 · 全宽账本</option><option value="focus">A3 · 检查器优先</option></select></label>
+    <label>主题<select id="theme-select"><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  </aside>
+
+  <script>
+    const root = document.documentElement;
+    const body = document.body;
+    const tweaks = document.getElementById("tweaks");
+    const tweaksToggle = document.getElementById("tweaks-toggle");
+    const variantSelect = document.getElementById("variant-select");
+    const themeSelect = document.getElementById("theme-select");
+    const table = document.getElementById("target-table");
+
+    function setFeedback(label) {
+      const sync = document.querySelector(".sync");
+      const original = sync.textContent;
+      sync.textContent = "已选择：" + label + " · v0 仅验证交互位置";
+      window.setTimeout(() => { sync.textContent = original; }, 2200);
+    }
+
+    tweaksToggle.addEventListener("click", () => {
+      const isOpen = !tweaks.hidden;
+      tweaks.hidden = isOpen;
+      tweaksToggle.setAttribute("aria-expanded", String(!isOpen));
+    });
+    variantSelect.addEventListener("change", (event) => { body.dataset.variant = event.target.value; });
+    themeSelect.addEventListener("change", (event) => { root.dataset.theme = event.target.value; });
+    document.querySelectorAll("[data-feedback]").forEach((button) => button.addEventListener("click", () => setFeedback(button.dataset.feedback)));
+
+    table.addEventListener("click", (event) => {
+      const row = event.target.closest("tr[data-target]");
+      if (!row || event.target.matches("[data-feedback]")) return;
+      table.querySelectorAll("tr").forEach((item) => item.setAttribute("aria-selected", "false"));
+      row.setAttribute("aria-selected", "true");
+      document.getElementById("inspector-title").textContent = row.dataset.target;
+      document.getElementById("inspector-category").textContent = row.dataset.category;
+      document.getElementById("inspector-session-copy").textContent = row.dataset.session;
+      document.getElementById("inspector-run").textContent = row.dataset.run;
+      document.getElementById("inspector-next").textContent = row.dataset.next;
+      document.getElementById("truth-copy").textContent = row.dataset.truth;
+      const tone = row.dataset.sessionTone;
+      const state = document.getElementById("inspector-session");
+      state.className = "state " + tone;
+      state.textContent = tone === "ready" ? "可执行" : "待验证";
+      const truthState = document.getElementById("truth-state");
+      truthState.className = "state " + tone;
+    });
+  </script>
+</body>
+</html>

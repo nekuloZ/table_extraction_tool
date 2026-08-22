@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Wave 3 数据对比账本预览</title>
+    <style>
+      :root {
+        --canvas: #12110f;
+        --surface: #1d1b17;
+        --surface-2: #24211b;
+        --line: #383228;
+        --line-strong: #594a36;
+        --ink: #f4eee2;
+        --ink-soft: #d5cab8;
+        --muted: #978c7a;
+        --amber: #ca9c62;
+        --amber-soft: #4b3922;
+        --green: #74c698;
+        --green-soft: #173d2b;
+        --yellow: #e0b75f;
+        --red: #e3837b;
+        --blue: #8dc4d0;
+        --mono: "JetBrains Mono", "SF Mono", Consolas, monospace;
+        --ui: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+        --display: Georgia, "Noto Serif SC", "Songti SC", serif;
+      }
+
+      * { box-sizing: border-box; }
+      body {
+        min-width: 1120px;
+        margin: 0;
+        color: var(--ink);
+        background:
+          radial-gradient(circle at 87% 8%, rgb(202 156 98 / 0.08), transparent 26rem),
+          linear-gradient(rgb(255 255 255 / 0.018) 1px, transparent 1px) 0 0 / 100% 29px,
+          var(--canvas);
+        font-family: var(--ui);
+      }
+      button, select { font: inherit; }
+      button { color: inherit; cursor: pointer; }
+      .shell { display: grid; grid-template-columns: 222px minmax(0, 1fr); min-height: 100vh; }
+      .side {
+        border-right: 1px solid var(--line);
+        padding: 22px 14px;
+        background: rgb(12 11 9 / 0.36);
+      }
+      .brand { padding: 0 10px 25px; border-bottom: 1px solid var(--line); }
+      .brand small, .eyebrow { color: var(--amber); font-size: 12px; font-weight: 700; letter-spacing: .08em; }
+      .brand strong { display: block; margin-top: 7px; font-size: 18px; letter-spacing: .03em; }
+      .nav { display: grid; gap: 3px; margin-top: 20px; }
+      .nav-label { margin: 17px 10px 5px; color: var(--muted); font-size: 11px; letter-spacing: .1em; }
+      .nav a {
+        display: flex; align-items: center; justify-content: space-between;
+        border-left: 2px solid transparent; padding: 10px 10px; color: var(--ink-soft);
+        text-decoration: none; font-size: 14px;
+      }
+      .nav a.active { border-left-color: var(--amber); background: rgb(202 156 98 / .1); color: var(--ink); }
+      .nav .count { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+
+      main { min-width: 0; padding: 30px 34px 48px; }
+      .workspace { max-width: 1640px; margin: 0 auto; }
+      .topline { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding-bottom: 20px; }
+      h1 { margin: 7px 0 0; font-size: 26px; line-height: 1.12; letter-spacing: .01em; }
+      .subline { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+      .updated { color: var(--muted); font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+
+      .scope {
+        display: grid; grid-template-columns: max-content 1fr max-content; gap: 8px;
+        align-items: center; border-top: 1px solid var(--line-strong); border-bottom: 1px solid var(--line);
+        padding: 10px 0;
+      }
+      .source-tabs { display: flex; gap: 2px; border: 1px solid var(--line); padding: 3px; background: #171512; }
+      .source-tabs button { border: 0; background: transparent; padding: 8px 12px; color: var(--muted); font-size: 13px; font-weight: 700; }
+      .source-tabs button.selected { background: var(--ink); color: #1a1712; }
+      .filters { display: flex; min-width: 0; gap: 8px; }
+      .filter { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: rgb(29 27 23 / .72); padding: 8px 10px; color: var(--ink-soft); font-size: 13px; }
+      .filter span { color: var(--muted); font-size: 11px; }
+      .filter.wide { min-width: 220px; }
+      .refresh { border: 1px solid var(--line-strong); background: transparent; padding: 9px 13px; color: var(--ink); font-weight: 700; font-size: 13px; }
+      .refresh:hover, .source-tabs button:hover { border-color: var(--amber); }
+
+      .ledger-head { display: flex; align-items: baseline; justify-content: space-between; margin-top: 23px; padding: 0 2px 10px; }
+      .ledger-head h2 { margin: 0; font-size: 16px; }
+      .ledger-head p { margin: 0; color: var(--muted); font-size: 12px; }
+      .legend { display: flex; gap: 12px; color: var(--muted); font-size: 11px; }
+      .dot { display: inline-block; width: 7px; height: 7px; margin-right: 5px; background: var(--muted); vertical-align: middle; }
+      .dot.ok { background: var(--green); }.dot.wait { background: var(--yellow); }.dot.missing { background: var(--red); }
+
+      .ledger-wrap { overflow: hidden; border: 1px solid var(--line-strong); background: rgb(22 20 16 / .74); }
+      table { width: 100%; min-width: 1200px; border-collapse: collapse; table-layout: fixed; }
+      col.account { width: 144px; } col.date { width: 78px; } col.chain { width: 150px; } col.hosts { width: 120px; } col.metric { width: 128px; } col.status { width: 138px; }
+      thead th {
+        padding: 10px 11px; border-bottom: 1px solid var(--line-strong); background: #191713;
+        color: var(--muted); text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .04em;
+      }
+      thead th.metric { text-align: right; }
+      tbody + tbody .account-line td { border-top: 1px solid var(--line-strong); }
+      td { padding: 11px; border-bottom: 1px solid var(--line); color: var(--ink-soft); font-size: 13px; vertical-align: middle; }
+      tbody:last-child tr:last-child td { border-bottom: 0; }
+      .account-line td { padding: 9px 11px; background: rgb(255 255 255 / .018); color: var(--ink); font-size: 13px; font-weight: 700; }
+      .account-line .account-meta { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 9px; }
+      .chain-row:hover td { background: rgb(255 255 255 / .025); }
+      .chain-row.open td { border-bottom-color: transparent; background: rgb(202 156 98 / .035); }
+      .date-cell { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+      .chain-name { display: flex; align-items: center; gap: 8px; color: var(--ink); font-family: var(--mono); font-size: 13px; font-weight: 700; }
+      .expand {
+        width: 22px; height: 22px; border: 1px solid var(--line-strong); background: transparent;
+        color: var(--amber); line-height: 1; font-size: 15px;
+      }
+      .expand[aria-expanded="true"] { background: var(--amber-soft); }
+      .hosts-cell { color: var(--ink-soft); }
+      .hosts-cell small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+      .metric-cell { text-align: right; font-family: var(--mono); font-size: 14px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+      .metric-cell.soft { color: var(--ink-soft); }
+      .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+      .status::before { content: ""; width: 7px; height: 7px; display: inline-block; }
+      .status.done { color: var(--green); }.status.done::before { background: var(--green); }
+      .status.wait { color: var(--yellow); }.status.wait::before { background: var(--yellow); }
+      .status.missing { color: var(--red); }.status.missing::before { background: var(--red); }
+
+      .detail-row[hidden] { display: none; }
+      .detail-row td { padding: 0; background: #171512; }
+      .detail { border-top: 1px solid var(--line); padding: 16px 18px 18px 204px; }
+      .detail-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+      .detail-title strong { font-size: 13px; }.detail-title span { color: var(--muted); font-size: 11px; }
+      .host-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; border: 1px solid var(--line); }
+      .host { min-height: 94px; padding: 12px; border-right: 1px solid var(--line); }
+      .host:last-child { border: 0; }.host-time { color: var(--amber); font-family: var(--mono); font-size: 11px; }.host-name { margin-top: 7px; font-size: 14px; font-weight: 700; }.host-metrics { margin-top: 5px; color: var(--muted); font-size: 11px; }
+      .source-sheet { display: grid; grid-template-columns: 194px 1fr; gap: 0; margin-top: 10px; border: 1px solid var(--line); }
+      .sheet-id { padding: 13px; border-right: 1px solid var(--line); }
+      .sheet-id b { font-size: 13px; }.sheet-id p { margin: 5px 0 0; color: var(--muted); font-size: 11px; }
+      .evidence { padding: 12px 14px; }
+      .evidence-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .evidence-top b { font-size: 12px; }.sheet-link { border: 0; background: transparent; color: var(--amber); font-size: 12px; font-weight: 700; }
+      .audit { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin-top: 9px; color: var(--ink-soft); font-family: var(--mono); font-size: 12px; }
+      .audit em { color: var(--muted); font-family: var(--ui); font-style: normal; }.audit strong { color: var(--ink); }.arrow { color: var(--amber); }
+      .complete-link { margin-top: 10px; border: 1px solid var(--line-strong); background: transparent; padding: 6px 9px; color: var(--ink-soft); font-size: 11px; }
+      .complete-link:hover { color: var(--ink); border-color: var(--amber); }
+
+      .note { display: flex; gap: 9px; align-items: flex-start; margin-top: 12px; padding: 11px 13px; border: 1px solid rgb(224 183 95 / .4); color: var(--ink-soft); font-size: 12px; }
+      .note b { color: var(--yellow); white-space: nowrap; }.note span { color: var(--muted); }
+      .footer { margin-top: 12px; color: var(--muted); font-size: 11px; }
+      .data-source-note { color: var(--blue); }
+
+      @media (max-width: 1260px) {
+        main { padding: 24px; }.detail { padding-left: 18px; }.scope { grid-template-columns: 1fr; }.filters { order: 3; }.updated { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="side" aria-label="工作台导航">
+        <div class="brand"><small>直播运营工作台</small><strong>数据中心</strong></div>
+        <nav class="nav">
+          <span class="nav-label">运营管理</span>
+          <a href="#">排班</a><a href="#">主播</a>
+          <span class="nav-label">数据中心</span>
+          <a class="active" href="#">场次对比 <span class="count">W3</span></a>
+          <a href="#">直播数据单</a><a href="#">千川数据单</a><a href="#">素材数据</a>
+        </nav>
+      </aside>
+      <main>
+        <div class="workspace">
+          <header class="topline">
+            <div><div class="eyebrow">数据中心 · 对比账本</div><h1 id="page-title">直播数据对比</h1><p class="subline">按账号核对一场从开播到下播的连续直播；展开后查看主播时段和来源证据。</p></div>
+            <div class="updated">最近更新 2026/08/15 18:42</div>
+          </header>
+          <section class="scope" aria-label="数据范围">
+            <div class="source-tabs" role="tablist" aria-label="数据来源">
+              <button class="selected" role="tab" aria-selected="true" data-source="live">直播数据</button>
+              <button role="tab" aria-selected="false" data-source="qian">千川数据</button>
+            </div>
+            <div class="filters">
+              <div class="filter wide"><span>日期</span><b>2026/08/15</b><span>⌄</span></div>
+              <div class="filter"><span>直播间</span><b>水泵直播间</b><span>⌄</span></div>
+              <div class="filter"><span>范围</span><b>单日 · 2 个账号</b></div>
+            </div>
+            <button class="refresh" type="button">↻ 刷新</button>
+          </section>
+
+          <section aria-labelledby="ledger-title">
+            <div class="ledger-head"><div><h2 id="ledger-title">账号与连续直播</h2><p>3 条连续直播 · 7 个主播时段 · 仅显示当前来源</p></div><div class="legend"><span><i class="dot ok"></i>已确认</span><span><i class="dot wait"></i>待补录</span><span><i class="dot missing"></i>缺少来源</span></div></div>
+            <div class="ledger-wrap">
+              <table aria-label="账号与连续直播账本">
+                <colgroup><col class="account" /><col class="date" /><col class="chain" /><col class="hosts" /><col class="metric" /><col class="metric" /><col class="metric" /><col class="metric" /><col class="metric" /><col class="metric" /><col class="status" /></colgroup>
+                <thead><tr><th>账号</th><th>日期</th><th>连续直播</th><th>主播时段</th><th class="metric" data-live="直播成交金额" data-qian="千川消耗">直播成交金额</th><th class="metric" data-live="净成交金额" data-qian="整体成交金额">净成交金额</th><th class="metric" data-live="成交人数" data-qian="支付 ROI">成交人数</th><th class="metric" data-live="累计观看" data-qian="成交订单">累计观看</th><th class="metric" data-live="曝光次数" data-qian="曝光次数">曝光次数</th><th class="metric" data-live="接播前在线" data-qian="直播观看">接播前在线</th><th>状态</th></tr></thead>
+                <tbody>
+                  <tr class="account-line"><td colspan="11">水泵直播间 · 大号 <span class="account-meta">2 条连续直播</span></td></tr>
+                  <tr class="chain-row open"><td></td><td class="date-cell">08/15</td><td><div class="chain-name"><button class="expand" type="button" aria-expanded="true" aria-controls="detail-a">⌃</button>08:00–16:00</div></td><td class="hosts-cell">3 段主播<small>连续接播</small></td><td class="metric-cell" data-live="¥18,462" data-qian="¥2,986">¥18,462</td><td class="metric-cell" data-live="¥17,920" data-qian="¥15,443">¥17,920</td><td class="metric-cell" data-live="146 人" data-qian="5.17">146 人</td><td class="metric-cell" data-live="5,746" data-qian="128 单">5,746</td><td class="metric-cell" data-live="27,200" data-qian="32,700">27,200</td><td class="metric-cell soft" data-live="84" data-qian="6,598">84</td><td><span class="status done">已确认</span></td></tr>
+                  <tr class="detail-row" id="detail-a"><td colspan="11"><div class="detail"><div class="detail-title"><strong>主播时段</strong><span>接播按实际前序扣减，不合并成另一场直播</span></div><div class="host-grid"><div class="host"><div class="host-time">08:00–10:00</div><div class="host-name">施雨楠</div><div class="host-metrics">直播成交 ¥5,917 · 观看 1,946</div></div><div class="host"><div class="host-time">10:00–13:00</div><div class="host-name">邓佳</div><div class="host-metrics">直播成交 ¥6,829 · 观看 1,938</div></div><div class="host"><div class="host-time">13:00–16:00</div><div class="host-name">龚广钰</div><div class="host-metrics">直播成交 ¥5,716 · 观看 1,862</div></div></div><div class="source-sheet"><div class="sheet-id"><b>来源数据单 #1187</b><p>13:00–16:00 · 当前版本 v243</p></div><div class="evidence"><div class="evidence-top"><b>接播核算</b><button class="sheet-link" type="button">查看完整数据单 ↗</button></div><div class="audit"><em>本场累计值</em><strong>¥18,462</strong><span class="arrow">→</span><em>前序值</em><strong>¥12,746</strong><span class="arrow">→</span><em>系统计算值</em><strong>¥5,716</strong></div><button class="complete-link" type="button">展开完整指标 14 项</button></div></div></div></td></tr>
+                  <tr class="chain-row"><td></td><td class="date-cell">08/15</td><td><div class="chain-name"><button class="expand" type="button" aria-expanded="false" aria-controls="detail-b">⌄</button>20:00–23:30</div></td><td class="hosts-cell">1 段主播<small>下播后重开</small></td><td class="metric-cell" data-live="¥4,230" data-qian="¥816">¥4,230</td><td class="metric-cell" data-live="¥4,018" data-qian="¥3,930">¥4,018</td><td class="metric-cell" data-live="38 人" data-qian="4.81">38 人</td><td class="metric-cell" data-live="1,109" data-qian="37 单">1,109</td><td class="metric-cell" data-live="8,560" data-qian="9,620">8,560</td><td class="metric-cell soft" data-live="31" data-qian="2,341">31</td><td><span class="status wait">待补录 1</span></td></tr>
+                  <tr class="detail-row" id="detail-b" hidden><td colspan="11"><div class="detail"><div class="detail-title"><strong>主播时段</strong><span>直播结束后重新开播，独立作为一条可比较记录</span></div><div class="host-grid"><div class="host"><div class="host-time">20:00–23:30</div><div class="host-name">施雨楠</div><div class="host-metrics">待补录退款金额后，净成交自动重算</div></div></div><div class="note"><b>待补录 1 项</b><span>退款金额尚未确认；链行保留当前已确认的来源值，不使用黄色整行覆盖。</span></div></div></td></tr>
+                </tbody>
+                <tbody>
+                  <tr class="account-line"><td colspan="11">水泵直播间 · 小号 <span class="account-meta">1 条连续直播</span></td></tr>
+                  <tr class="chain-row"><td></td><td class="date-cell">08/15</td><td><div class="chain-name"><button class="expand" type="button" aria-expanded="false" aria-controls="detail-c">⌄</button>09:00–14:00</div></td><td class="hosts-cell">3 段主播<small>连续接播</small></td><td class="metric-cell" data-live="¥10,870" data-qian="¥0">¥10,870</td><td class="metric-cell" data-live="¥10,344" data-qian="¥0">¥10,344</td><td class="metric-cell" data-live="82 人" data-qian="-">82 人</td><td class="metric-cell" data-live="3,286" data-qian="-">3,286</td><td class="metric-cell" data-live="16,420" data-qian="-">16,420</td><td class="metric-cell soft" data-live="45" data-qian="-">45</td><td><span class="status missing">缺少千川来源</span></td></tr>
+                  <tr class="detail-row" id="detail-c" hidden><td colspan="11"><div class="detail"><div class="detail-title"><strong>来源数据单</strong><span class="data-source-note">当前为直播来源，未读取千川值补齐。</span></div><div class="note"><b>缺少千川来源</b><span>切换到千川数据后，此场保留为缺失证据，不会使用直播数据作为替代值。</span></div></div></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="footer">预览数据仅用于布局演示。指标、状态、来源与审计步骤均以 Wave 3 后端返回为准。</p>
+          </section>
+        </div>
+      </main>
+    </div>
+    <script>
+      document.querySelectorAll(".expand").forEach((button) => {
+        button.addEventListener("click", () => {
+          const detail = document.getElementById(button.getAttribute("aria-controls"));
+          const expanded = button.getAttribute("aria-expanded") === "true";
+          button.setAttribute("aria-expanded", String(!expanded));
+          button.textContent = expanded ? "⌄" : "⌃";
+          detail.hidden = expanded;
+          button.closest("tr").classList.toggle("open", !expanded);
+        });
+      });
+      document.querySelectorAll("[data-source]").forEach((button) => {
+        button.addEventListener("click", () => {
+          const source = button.dataset.source;
+          document.querySelectorAll("[data-source]").forEach((item) => {
+            const active = item === button;
+            item.classList.toggle("selected", active);
+            item.setAttribute("aria-selected", String(active));
+          });
+          document.getElementById("page-title").textContent = source === "live" ? "直播数据对比" : "千川数据对比";
+          document.querySelectorAll("[data-live][data-qian]").forEach((item) => { item.textContent = item.dataset[source]; });
+          document.querySelectorAll("th[data-live][data-qian]").forEach((item) => { item.textContent = item.dataset[source]; });
+        });
+      });
+    </script>
+  </body>
+</html>

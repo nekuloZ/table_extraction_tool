@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>直播运营工作台 — Industrial Operations Preview</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-canvas: #F7F5EF;
+      --bg-primary: #FFFDF9;
+      --bg-secondary: #F1EEE6;
+      --bg-tertiary: #FFFFFF;
+      --text-primary: #1A1A1A;
+      --text-secondary: #4A4A4A;
+      --text-tertiary: #77736C;
+      --text-muted: #9A968E;
+      --border: #DED9CC;
+      --border-subtle: #ECE7DC;
+      --primary: #1F4E79;
+      --primary-hover: #173D62;
+      --primary-subtle: rgba(31, 78, 121, 0.10);
+      --accent: #C45C26;
+      --accent-subtle: rgba(196, 92, 38, 0.10);
+      --success: #2D6A4F;
+      --warning: #B38600;
+      --error: #A83636;
+      --info: #27667A;
+      --radius-sm: 4px;
+      --radius-md: 8px;
+      --radius-lg: 10px;
+      --radius-full: 9999px;
+      --space-2xs: 2px;
+      --space-xs: 4px;
+      --space-sm: 8px;
+      --space-md: 16px;
+      --space-lg: 24px;
+      --space-xl: 32px;
+      --space-2xl: 48px;
+      --space-3xl: 64px;
+      --font-body: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      --font-mono: 'JetBrains Mono', 'SF Mono', Consolas, monospace;
+      --shadow-sm: 0 1px 2px rgba(26, 26, 26, 0.04);
+      --shadow-md: 0 1px 2px rgba(26, 26, 26, 0.05), 0 8px 20px rgba(26, 26, 26, 0.04);
+      --shadow-lg: 0 10px 28px rgba(26, 26, 26, 0.07), 0 1px 0 rgba(255,255,255,0.7) inset;
+      --shadow-panel: 0 1px 2px rgba(26,26,26,0.04), 0 1px 0 rgba(255,255,255,0.75) inset;
+      --shadow-panel-hover: 0 12px 24px -12px rgba(26,26,26,0.18), 0 1px 0 rgba(255,255,255,0.8) inset;
+    }
+
+    [data-theme="dark"] {
+      --bg-canvas: #101418;
+      --bg-primary: #151A20;
+      --bg-secondary: #1D232B;
+      --bg-tertiary: #202832;
+      --text-primary: #F3F5F7;
+      --text-secondary: #CDD3DA;
+      --text-tertiary: #9DA7B2;
+      --text-muted: #6E7884;
+      --border: #303943;
+      --border-subtle: #252D36;
+      --primary: #6BA7D6;
+      --primary-hover: #8BBCDF;
+      --primary-subtle: rgba(107, 167, 214, 0.14);
+      --accent: #DB8A55;
+      --accent-subtle: rgba(219, 138, 85, 0.14);
+      --success: #6BC49A;
+      --warning: #DDB650;
+      --error: #E27B7B;
+      --info: #7BB7C7;
+      --shadow-sm: 0 1px 2px rgba(0,0,0,0.24);
+      --shadow-md: 0 4px 12px rgba(0,0,0,0.26), 0 1px 0 rgba(255,255,255,0.03) inset;
+      --shadow-lg: 0 18px 36px rgba(0,0,0,0.34), 0 1px 0 rgba(255,255,255,0.04) inset;
+      --shadow-panel: 0 1px 2px rgba(0,0,0,0.28), 0 1px 0 rgba(255,255,255,0.03) inset;
+      --shadow-panel-hover: 0 16px 28px -14px rgba(0,0,0,0.52), 0 1px 0 rgba(255,255,255,0.04) inset;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font-body);
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      line-height: 1.58;
+      transition: background 180ms ease-out, color 180ms ease-out;
+    }
+    .canvas-texture {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.55;
+      background-image:
+        linear-gradient(rgba(26,26,26,0.025) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(26,26,26,0.025) 1px, transparent 1px);
+      background-size: 28px 28px;
+      mask-image: linear-gradient(180deg, rgba(0,0,0,.75), transparent 70%);
+    }
+    [data-theme="dark"] .canvas-texture { opacity: 0.20; }
+    .container { max-width: 1240px; margin: 0 auto; padding: var(--space-xl) var(--space-lg); position: relative; z-index: 1; }
+    .theme-toggle {
+      position: fixed; top: var(--space-lg); right: var(--space-lg); z-index: 20;
+      background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border);
+      border-radius: var(--radius-full); padding: var(--space-sm) var(--space-md); font: 600 14px var(--font-body);
+      cursor: pointer; box-shadow: var(--shadow-lg); transition: all 140ms ease-out;
+    }
+    .theme-toggle:hover { transform: translateY(-1px); color: var(--text-primary); }
+    h1 { font-size: 44px; line-height: 1.15; font-weight: 800; letter-spacing: 0; margin-bottom: var(--space-md); }
+    h2 { font-size: 26px; line-height: 1.2; font-weight: 800; margin-top: var(--space-3xl); margin-bottom: var(--space-lg); }
+    h3 { color: var(--text-tertiary); font-size: 12px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; margin-bottom: var(--space-md); }
+    .subtitle { max-width: 720px; color: var(--text-secondary); font-size: 18px; margin-bottom: var(--space-2xl); }
+    .decision-strip {
+      display: grid; grid-template-columns: 1.15fr .85fr; gap: var(--space-lg); align-items: stretch; margin-bottom: var(--space-2xl);
+    }
+    .decision-card, .font-showcase, .mockup, .component-box, .swatch, .spec-table { background: var(--bg-tertiary); border: 1px solid var(--border); box-shadow: var(--shadow-panel); }
+    .decision-card { border-radius: var(--radius-lg); padding: var(--space-lg); }
+    .decision-card strong { display: block; font-size: 16px; margin-bottom: var(--space-xs); }
+    .decision-card p { color: var(--text-secondary); }
+    .risk-list { display: grid; gap: var(--space-sm); }
+    .risk-item { border-left: 3px solid var(--accent); padding: var(--space-sm) var(--space-md); background: var(--accent-subtle); border-radius: 0 var(--radius-md) var(--radius-md) 0; }
+    .risk-item b { display: block; margin-bottom: 2px; }
+    .risk-item span { color: var(--text-secondary); font-size: 13px; }
+    .palette { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: var(--space-md); margin-bottom: var(--space-xl); }
+    .swatch { border-radius: var(--radius-md); overflow: hidden; }
+    .swatch-color { height: 72px; }
+    .swatch-info { padding: var(--space-sm) var(--space-md); font-size: 13px; }
+    .swatch-name { font-weight: 800; }
+    .swatch-hex { font-family: var(--font-mono); color: var(--text-tertiary); font-size: 12px; }
+    .font-showcase { border-radius: var(--radius-lg); padding: var(--space-xl); margin-bottom: var(--space-lg); }
+    .font-sample-display { font-size: 38px; font-weight: 900; line-height: 1.15; margin-bottom: var(--space-md); }
+    .font-sample-body { max-width: 640px; color: var(--text-secondary); font-size: 16px; margin-bottom: var(--space-md); }
+    .font-sample-mono { display: inline-block; font-family: var(--font-mono); font-size: 13px; color: var(--text-tertiary); background: var(--bg-secondary); border: 1px solid var(--border-subtle); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-sm); }
+    .mockup { border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-lg); margin-bottom: var(--space-2xl); }
+    .mockup-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); padding: var(--space-md) var(--space-lg); border-bottom: 1px solid var(--border); background: var(--bg-secondary); }
+    .mockup-logo { display: flex; align-items: center; gap: var(--space-sm); font-weight: 900; }
+    .logo-mark { width: 34px; height: 34px; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--primary); color: white; font-weight: 900; }
+    .mockup-nav { display: flex; gap: var(--space-xs); padding: var(--space-xs); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-tertiary); }
+    .mockup-nav-item { padding: var(--space-xs) var(--space-md); border-radius: var(--radius-sm); color: var(--text-tertiary); font-size: 13px; font-weight: 700; }
+    .mockup-nav-item.active { color: white; background: var(--text-primary); }
+    .mockup-body { padding: var(--space-lg); background: var(--bg-primary); }
+    .dashboard-grid { display: grid; grid-template-columns: 216px 1fr; gap: var(--space-lg); }
+    .sidebar { background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-md); box-shadow: var(--shadow-md); height: fit-content; }
+    .sidebar-label { color: var(--text-tertiary); font-size: 11px; font-weight: 900; margin: var(--space-sm) var(--space-sm) var(--space-xs); }
+    .sidebar-item { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-sm); color: var(--text-secondary); font-size: 14px; font-weight: 700; border: 1px solid transparent; }
+    .sidebar-item.active { background: var(--primary-subtle); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 18%, transparent); }
+    .icon { width: 14px; height: 14px; border-radius: 3px; background: currentColor; opacity: .65; }
+    .content-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-md); margin-bottom: var(--space-md); }
+    .content-head h4 { font-size: 22px; line-height: 1.2; margin-bottom: 4px; }
+    .content-head p { color: var(--text-tertiary); font-size: 13px; }
+    .filter-bar { display: flex; gap: var(--space-xs); padding: var(--space-xs); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-tertiary); width: fit-content; }
+    .chip { border: 0; background: transparent; color: var(--text-secondary); padding: 7px 10px; border-radius: var(--radius-sm); font-weight: 800; font-size: 13px; }
+    .chip.active { color: white; background: var(--text-primary); }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-md); margin-bottom: var(--space-md); }
+    .kpi-card { background: var(--bg-tertiary); border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-md); box-shadow: var(--shadow-panel); min-height: 96px; }
+    .kpi-card label { display: block; color: var(--text-tertiary); font-size: 12px; font-weight: 800; }
+    .kpi-card strong { display: block; margin-top: 6px; font: 700 22px/1.2 var(--font-mono); }
+    .kpi-card small { display: block; margin-top: 6px; color: var(--text-tertiary); font-size: 12px; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-tertiary); box-shadow: var(--shadow-panel); }
+    table { width: 100%; min-width: 1040px; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); white-space: nowrap; }
+    th { background: var(--bg-secondary); color: var(--text-tertiary); font-size: 12px; font-weight: 900; }
+    td.num, th.num { text-align: right; font-family: var(--font-mono); }
+    .badge { display: inline-flex; align-items: center; border-radius: var(--radius-full); padding: 3px 8px; font-size: 12px; font-weight: 900; }
+    .badge.success { background: rgba(45,106,79,.12); color: var(--success); }
+    .badge.warning { background: rgba(179,134,0,.14); color: var(--warning); }
+    .badge.info { background: rgba(39,102,122,.12); color: var(--info); }
+    .mock-columns { display: grid; grid-template-columns: 1.2fr .8fr; gap: var(--space-lg); }
+    .schedule-grid { display: grid; grid-template-columns: 70px repeat(5, minmax(92px, 1fr)); border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; background: var(--bg-tertiary); }
+    .schedule-grid div { min-height: 42px; border-right: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); padding: 8px; font-size: 12px; color: var(--text-secondary); }
+    .schedule-grid .head { min-height: auto; background: var(--bg-secondary); color: var(--text-tertiary); font-weight: 900; }
+    .shift { border-left: 4px solid var(--primary); border-radius: var(--radius-sm); background: var(--primary-subtle); color: var(--text-primary); font-weight: 800; }
+    .stack { display: grid; gap: var(--space-md); }
+    .component-box { border-radius: var(--radius-md); padding: var(--space-lg); }
+    .btn { display: inline-flex; align-items: center; gap: var(--space-sm); padding: 8px 12px; border-radius: var(--radius-md); border: 1px solid transparent; font: 800 14px var(--font-body); cursor: pointer; box-shadow: var(--shadow-sm); }
+    .btn-primary { background: var(--primary); color: white; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-secondary { background: var(--bg-secondary); color: var(--text-secondary); border-color: var(--border); }
+    .btn-ghost { background: transparent; color: var(--text-secondary); box-shadow: none; }
+    .input { width: 100%; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-primary); color: var(--text-primary); font: 14px var(--font-body); box-shadow: var(--shadow-sm) inset; }
+    .alert { padding: var(--space-md); border-radius: var(--radius-md); border: 1px solid; font-size: 14px; }
+    .alert-success { color: var(--success); border-color: rgba(45,106,79,.22); background: rgba(45,106,79,.10); }
+    .alert-warning { color: var(--warning); border-color: rgba(179,134,0,.22); background: rgba(179,134,0,.12); }
+    .alert-error { color: var(--error); border-color: rgba(168,54,54,.22); background: rgba(168,54,54,.10); }
+    .components-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: var(--space-lg); }
+    .spec-table { width: 100%; border-collapse: collapse; border-radius: var(--radius-md); overflow: hidden; font-size: 14px; }
+    .spec-table th, .spec-table td { padding: var(--space-sm) var(--space-md); border-bottom: 1px solid var(--border-subtle); }
+    .spec-table th { background: var(--bg-secondary); color: var(--text-tertiary); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
+    .tag { display: inline-block; padding: 3px 8px; border-radius: var(--radius-full); background: var(--bg-secondary); border: 1px solid var(--border); color: var(--text-secondary); font-size: 12px; font-weight: 800; }
+    @media (max-width: 860px) {
+      .container { padding: var(--space-lg) var(--space-md); }
+      .theme-toggle { position: static; margin: var(--space-md); }
+      h1 { font-size: 34px; }
+      .decision-strip, .dashboard-grid, .mock-columns { grid-template-columns: 1fr; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .mockup-header, .content-head { flex-direction: column; align-items: stretch; }
+      .sidebar { display: flex; overflow-x: auto; gap: var(--space-xs); }
+      .sidebar-label { display: none; }
+      .sidebar-item { white-space: nowrap; }
+      .schedule-grid { overflow-x: auto; grid-template-columns: 68px repeat(5, 112px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="canvas-texture"></div>
+  <button class="theme-toggle" onclick="toggleTheme()">切换 Dark Mode</button>
+
+  <div class="container">
+    <section>
+      <h1>直播运营工作台</h1>
+      <p class="subtitle">Industrial Operations 设计系统预览。它不是营销页，也不是炫技型大屏，而是给运营、管理者和主播复盘经营数据的高频工作台。</p>
+    </section>
+
+    <section class="decision-strip">
+      <div class="decision-card">
+        <strong>推荐方向：冷静运营工作台</strong>
+        <p>用严格网格、低饱和中性色、少量主色来建立可信感。页面第一屏要出现真实工具和数据，而不是大 hero、插画或营销文案。</p>
+      </div>
+      <div class="decision-card">
+        <strong>设计风险</strong>
+        <div class="risk-list">
+          <div class="risk-item"><b>更克制的品牌感</b><span>牺牲第一眼的冲击力，换取长时间核数和排班时的稳定感。</span></div>
+          <div class="risk-item"><b>更密的信息布局</b><span>桌面效率更高，但移动端需要依赖横向滚动和折叠策略。</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h3>Color Palette</h3>
+      <div class="palette">
+        <div class="swatch"><div class="swatch-color" style="background:#1F4E79"></div><div class="swatch-info"><div class="swatch-name">Primary</div><div class="swatch-hex">#1F4E79</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#C45C26"></div><div class="swatch-info"><div class="swatch-name">Accent</div><div class="swatch-hex">#C45C26</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#1A1A1A"></div><div class="swatch-info"><div class="swatch-name">Ink</div><div class="swatch-hex">#1A1A1A</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#FFFDF9;border-bottom:1px solid #DED9CC"></div><div class="swatch-info"><div class="swatch-name">Surface</div><div class="swatch-hex">#FFFDF9</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#F7F5EF;border-bottom:1px solid #DED9CC"></div><div class="swatch-info"><div class="swatch-name">Canvas</div><div class="swatch-hex">#F7F5EF</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#2D6A4F"></div><div class="swatch-info"><div class="swatch-name">Success</div><div class="swatch-hex">#2D6A4F</div></div></div>
+        <div class="swatch"><div class="swatch-color" style="background:#A83636"></div><div class="swatch-info"><div class="swatch-name">Danger</div><div class="swatch-hex">#A83636</div></div></div>
+      </div>
+    </section>
+
+    <section>
+      <h3>Typography</h3>
+      <div class="font-showcase">
+        <div class="font-sample-display">直播数据对比</div>
+        <div class="font-sample-body">Noto Sans SC 作为唯一界面字体，减少标题和正文之间的风格漂移；JetBrains Mono 专门用于金额、ROI、日期和表格数字，保证列对齐。</div>
+        <div class="font-sample-mono">¥128,640 / ROI 6.82 / 退款率 8.00% / 2026-07-13</div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Mockup 1: 数据对比 Dashboard</h2>
+      <div class="mockup">
+        <div class="mockup-header">
+          <div class="mockup-logo"><span class="logo-mark">播</span>直播工作台</div>
+          <div class="mockup-nav"><div class="mockup-nav-item">直播排班</div><div class="mockup-nav-item">直播数据</div><div class="mockup-nav-item active">数据对比</div></div>
+        </div>
+        <div class="mockup-body">
+          <div class="dashboard-grid">
+            <div class="sidebar">
+              <div class="sidebar-label">直播模块</div>
+              <div class="sidebar-item"><span class="icon"></span>直播排班</div>
+              <div class="sidebar-item"><span class="icon"></span>主播管理</div>
+              <div class="sidebar-label">数据中心</div>
+              <div class="sidebar-item"><span class="icon"></span>直播数据</div>
+              <div class="sidebar-item"><span class="icon"></span>千川数据</div>
+              <div class="sidebar-item active"><span class="icon"></span>数据对比</div>
+            </div>
+            <div>
+              <div class="content-head">
+                <div><h4>直播数据对比</h4><p>先看汇总，再进入排名、异常和单场证据。</p></div>
+                <div class="filter-bar"><button class="chip active">实时</button><button class="chip">近1天</button><button class="chip">近7天</button><button class="chip">更多</button></div>
+              </div>
+              <div class="kpi-grid">
+                <div class="kpi-card"><label>整体支付金额</label><strong>¥128,640</strong><small>直播数据单口径</small></div>
+                <div class="kpi-card"><label>净成交 ROI</label><strong>6.82</strong><small>扣除退款后</small></div>
+                <div class="kpi-card"><label>完成数据单</label><strong>42</strong><small>今日 7 场待核对</small></div>
+                <div class="kpi-card"><label>异常场次</label><strong>3</strong><small>退款率 / ROI 异常</small></div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>主播汇总 / 单场详情</th><th>直播间</th><th>账号结构</th><th class="num">GMV</th><th class="num">净成交</th><th class="num">消耗</th><th class="num">ROI</th><th>状态</th><th>证据</th></tr></thead>
+                  <tbody>
+                    <tr><td><strong>阿晴</strong></td><td>吹风机直播间</td><td>大号 · 3 场</td><td class="num">¥48,260</td><td class="num">¥44,892</td><td class="num">¥6,240</td><td class="num">7.73</td><td><span class="badge success">稳定</span></td><td>展开单场</td></tr>
+                    <tr><td><strong>小唐</strong></td><td>护肤直播间</td><td>大号/小号 · 4 场</td><td class="num">¥36,900</td><td class="num">¥31,980</td><td class="num">¥7,880</td><td class="num">4.68</td><td><span class="badge warning">退款偏高</span></td><td>展开单场</td></tr>
+                    <tr><td><strong>林一</strong></td><td>综合直播间</td><td>小号 · 2 场</td><td class="num">¥19,420</td><td class="num">¥18,910</td><td class="num">¥2,130</td><td class="num">9.12</td><td><span class="badge info">低消耗</span></td><td>展开单场</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Mockup 2: 排班与数据单复核</h2>
+      <div class="mockup">
+        <div class="mockup-body">
+          <div class="mock-columns">
+            <div>
+              <div class="content-head"><div><h4>一周排班</h4><p>按直播间查看完整 24 小时，拖拽调整并标记接播。</p></div><button class="btn btn-secondary">复制上一周</button></div>
+              <div class="schedule-grid">
+                <div class="head">时间</div><div class="head">周一</div><div class="head">周二</div><div class="head">周三</div><div class="head">周四</div><div class="head">周五</div>
+                <div>09:00</div><div class="shift">阿晴<br>09:00-13:00</div><div></div><div class="shift">小唐<br>09:30-12:30</div><div></div><div class="shift">林一<br>09:00-14:00</div>
+                <div>14:00</div><div></div><div class="shift">阿晴<br>14:00-18:00</div><div></div><div class="shift">接播<br>15:00-20:00</div><div></div>
+                <div>20:00</div><div class="shift">晚场<br>20:00-24:00</div><div></div><div></div><div class="shift">晚场<br>21:00-02:00</div><div></div>
+              </div>
+            </div>
+            <div class="stack">
+              <div class="component-box"><h3 style="margin-top:0">数据单状态</h3><div class="alert alert-warning">直播数据存在，但千川数据缺失。先确认直播数据单，不阻塞复盘。</div><div class="alert alert-success">截图 OCR 完成，请核对真实指标。</div><div class="alert alert-error">OCR 失败，检查截图是否为中控大屏。</div></div>
+              <div class="component-box"><h3 style="margin-top:0">复核动作</h3><div style="display:flex;flex-wrap:wrap;gap:8px"><button class="btn btn-primary">确认数据单</button><button class="btn btn-secondary">上传截图</button><button class="btn btn-ghost">查看原图</button></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Components</h2>
+      <div class="components-grid">
+        <div class="component-box"><h3 style="margin-top:0">Buttons</h3><div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start"><button class="btn btn-primary">Primary Action</button><button class="btn btn-secondary">Secondary</button><button class="btn btn-ghost">Ghost</button></div></div>
+        <div class="component-box"><h3 style="margin-top:0">Inputs</h3><input class="input" type="text" value="吹风机直播间"><input class="input" style="margin-top:8px" type="text" value="2026-07-13"></div>
+        <div class="component-box"><h3 style="margin-top:0">Alerts</h3><div class="stack"><div class="alert alert-success">保存成功，已刷新下游单场。</div><div class="alert alert-warning">前序接播数据变化，请重新复核。</div><div class="alert alert-error">接口失败，稍后重试或检查配置。</div></div></div>
+        <div class="component-box"><h3 style="margin-top:0">Tags</h3><div style="display:flex;flex-wrap:wrap;gap:8px"><span class="tag">接播扣减</span><span class="tag">直播数据</span><span class="tag">千川缺失</span><span class="badge info">partial</span></div></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Design Tokens</h2>
+      <table class="spec-table">
+        <thead><tr><th>Token</th><th>Use Case</th></tr></thead>
+        <tbody>
+          <tr><td>radius-md 8px</td><td>面板、指标卡、表格容器；避免过圆的营销感。</td></tr>
+          <tr><td>shadow-panel</td><td>默认工作台卡片，轻微抬起但不抢数据。</td></tr>
+          <tr><td>primary #1F4E79</td><td>导航 active、主按钮、步骤编号、接播系统状态。</td></tr>
+          <tr><td>accent #C45C26</td><td>排序、提醒、关键变化，不用于大面积背景。</td></tr>
+          <tr><td>font-mono</td><td>金额、ROI、日期、表格数字，保证扫描和对齐。</td></tr>
+          <tr><td>compact density</td><td>桌面端高频操作优先；移动端不遮挡，可横向滚动。</td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    function toggleTheme() {
+      const html = document.documentElement;
+      const current = html.getAttribute('data-theme');
+      const next = current === 'dark' ? 'light' : 'dark';
+      html.setAttribute('data-theme', next);
+      localStorage.setItem('live-workbench-preview-theme', next);
+    }
+    const saved = localStorage.getItem('live-workbench-preview-theme');
+    if (saved) document.documentElement.setAttribute('data-theme', saved);
+  </script>
+</body>
+</html>

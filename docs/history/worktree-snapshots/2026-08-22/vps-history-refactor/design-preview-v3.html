@@ -1,0 +1,1927 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>直播运营工作台 — Design Preview V3</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --canvas: #f7f5ef;
+      --canvas-2: #f1eee6;
+      --surface: #fffdf9;
+      --surface-raised: #ffffff;
+      --surface-blue: #eef5fa;
+      --surface-orange: #fff2ea;
+      --ink: #1a1a1a;
+      --ink-soft: #4a4a4a;
+      --muted: #77736c;
+      --muted-2: #9a968e;
+      --border: #ded9cc;
+      --border-soft: #ece7dc;
+      --primary: #1f4e79;
+      --primary-2: #2f6f9f;
+      --primary-soft: rgba(31, 78, 121, 0.11);
+      --accent: #c45c26;
+      --accent-2: #e38649;
+      --accent-soft: rgba(196, 92, 38, 0.12);
+      --success: #2d6a4f;
+      --success-soft: rgba(45, 106, 79, 0.12);
+      --warning: #b38600;
+      --warning-soft: rgba(179, 134, 0, 0.14);
+      --danger: #a83636;
+      --danger-soft: rgba(168, 54, 54, 0.12);
+      --info: #27667a;
+      --info-soft: rgba(39, 102, 122, 0.12);
+      --font-body: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "SF Mono", Consolas, monospace;
+      --radius-sm: 4px;
+      --radius-md: 8px;
+      --radius-lg: 10px;
+      --radius-xl: 14px;
+      --shadow-hairline: 0 1px 0 rgba(255,255,255,0.72) inset;
+      --shadow-panel: 0 1px 2px rgba(26, 26, 26, 0.05), 0 10px 26px rgba(26, 26, 26, 0.05), var(--shadow-hairline);
+      --shadow-lift: 0 16px 42px rgba(26, 26, 26, 0.12), 0 2px 0 rgba(255,255,255,0.65) inset;
+      --shadow-pressed: 0 1px 2px rgba(26, 26, 26, 0.08) inset;
+    }
+
+    [data-theme="dark"] {
+      --canvas: #101418;
+      --canvas-2: #151a20;
+      --surface: #1a2028;
+      --surface-raised: #202832;
+      --surface-blue: rgba(80, 140, 190, 0.12);
+      --surface-orange: rgba(219, 138, 85, 0.12);
+      --ink: #f3f5f7;
+      --ink-soft: #cdd3da;
+      --muted: #9da7b2;
+      --muted-2: #6e7884;
+      --border: #303943;
+      --border-soft: #252d36;
+      --primary: #6ba7d6;
+      --primary-2: #8bbcdf;
+      --primary-soft: rgba(107, 167, 214, 0.15);
+      --accent: #db8a55;
+      --accent-2: #f0a46b;
+      --accent-soft: rgba(219, 138, 85, 0.15);
+      --success: #6bc49a;
+      --success-soft: rgba(107, 196, 154, 0.14);
+      --warning: #ddb650;
+      --warning-soft: rgba(221, 182, 80, 0.15);
+      --danger: #e27b7b;
+      --danger-soft: rgba(226, 123, 123, 0.14);
+      --info: #7bb7c7;
+      --info-soft: rgba(123, 183, 199, 0.14);
+      --shadow-hairline: 0 1px 0 rgba(255,255,255,0.04) inset;
+      --shadow-panel: 0 8px 22px rgba(0,0,0,0.26), var(--shadow-hairline);
+      --shadow-lift: 0 20px 48px rgba(0,0,0,0.36), var(--shadow-hairline);
+      --shadow-pressed: 0 1px 2px rgba(0,0,0,0.34) inset;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      min-width: 320px;
+      font-family: var(--font-body);
+      color: var(--ink);
+      background:
+        linear-gradient(135deg, rgba(31,78,121,0.06), transparent 28%),
+        linear-gradient(225deg, rgba(196,92,38,0.07), transparent 26%),
+        var(--canvas);
+      line-height: 1.58;
+      letter-spacing: 0;
+      transition: color 180ms ease, background 180ms ease;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.62;
+      background-image:
+        linear-gradient(rgba(26,26,26,0.026) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(26,26,26,0.024) 1px, transparent 1px);
+      background-size: 28px 28px;
+      mask-image: linear-gradient(180deg, rgba(0,0,0,0.88), rgba(0,0,0,0.36) 48%, transparent);
+    }
+
+    [data-theme="dark"] body::before {
+      opacity: 0.22;
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    .page {
+      position: relative;
+      z-index: 1;
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 28px 22px 64px;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 12px;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 26px;
+      padding: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: color-mix(in srgb, var(--surface) 88%, transparent);
+      box-shadow: var(--shadow-panel);
+      backdrop-filter: blur(12px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 42px;
+      height: 42px;
+      display: grid;
+      place-items: center;
+      flex: 0 0 auto;
+      border-radius: 11px;
+      color: white;
+      font-size: 22px;
+      font-weight: 900;
+      background:
+        linear-gradient(135deg, rgba(255,255,255,0.16), transparent 42%),
+        linear-gradient(135deg, var(--primary), var(--accent));
+      box-shadow: 0 10px 18px rgba(31, 78, 121, 0.18), var(--shadow-hairline);
+    }
+
+    .brand strong {
+      display: block;
+      font-size: 15px;
+      line-height: 1.2;
+    }
+
+    .brand span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 2px;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .nav-pill,
+    .theme-toggle {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--surface-raised);
+      color: var(--ink-soft);
+      padding: 8px 10px;
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: 0 1px 1px rgba(26,26,26,0.03);
+      text-decoration: none;
+    }
+
+    .nav-pill:hover,
+    .theme-toggle:hover {
+      color: var(--ink);
+      transform: translateY(-1px);
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 420px;
+      gap: 22px;
+      align-items: stretch;
+      margin-bottom: 28px;
+    }
+
+    .hero-copy {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: linear-gradient(180deg, var(--surface-raised), var(--surface));
+      box-shadow: var(--shadow-panel);
+      padding: 26px;
+      overflow: hidden;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 0 4px var(--accent-soft);
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin: 0;
+    }
+
+    h1 {
+      max-width: 780px;
+      margin-top: 14px;
+      font-size: clamp(34px, 5vw, 58px);
+      line-height: 1.06;
+      font-weight: 900;
+      letter-spacing: 0;
+    }
+
+    .hero-copy > p {
+      max-width: 760px;
+      margin-top: 16px;
+      color: var(--ink-soft);
+      font-size: 17px;
+    }
+
+    .direction-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 26px;
+    }
+
+    .direction-card {
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      background: var(--canvas);
+      padding: 14px;
+      min-height: 112px;
+    }
+
+    .direction-card b {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 7px;
+    }
+
+    .direction-card span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .hero-panel {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background:
+        linear-gradient(180deg, var(--surface-raised), var(--surface)),
+        var(--surface);
+      box-shadow: var(--shadow-lift);
+      overflow: hidden;
+    }
+
+    .hero-panel::before {
+      content: "";
+      display: block;
+      height: 7px;
+      background: linear-gradient(90deg, var(--primary), var(--primary-2), var(--accent));
+    }
+
+    .ops-snapshot {
+      padding: 18px;
+    }
+
+    .snapshot-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .snapshot-head strong {
+      font-size: 15px;
+    }
+
+    .snapshot-head span {
+      color: var(--muted);
+      font: 500 12px var(--font-mono);
+    }
+
+    .snapshot-metrics {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .snapshot-metric {
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-md);
+      background: var(--canvas);
+      padding: 12px;
+      box-shadow: var(--shadow-hairline);
+    }
+
+    .snapshot-metric small {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .snapshot-metric strong {
+      display: block;
+      margin-top: 4px;
+      font: 700 20px/1.2 var(--font-mono);
+      letter-spacing: 0;
+    }
+
+    .mini-chart {
+      margin-top: 14px;
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      padding: 14px 12px 10px;
+    }
+
+    .bars {
+      height: 116px;
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      align-items: end;
+      gap: 6px;
+      border-bottom: 1px solid var(--border-soft);
+      padding-bottom: 8px;
+    }
+
+    .bar {
+      border-radius: 4px 4px 0 0;
+      background: linear-gradient(180deg, var(--primary-2), var(--primary));
+      min-height: 16px;
+      box-shadow: 0 1px 0 rgba(255,255,255,0.45) inset;
+    }
+
+    .bar.hot {
+      background: linear-gradient(180deg, var(--accent-2), var(--accent));
+    }
+
+    .chart-note {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 9px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    section {
+      margin-top: 34px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 14px;
+    }
+
+    .section-head h2 {
+      font-size: 24px;
+      line-height: 1.2;
+      font-weight: 900;
+    }
+
+    .section-head p {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .palette {
+      display: grid;
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .swatch {
+      min-height: 148px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+    }
+
+    .swatch-color {
+      height: 84px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    .swatch-info {
+      padding: 10px;
+    }
+
+    .swatch-info b {
+      display: block;
+      font-size: 12px;
+    }
+
+    .swatch-info span {
+      display: block;
+      color: var(--muted);
+      font: 500 11px var(--font-mono);
+      margin-top: 3px;
+    }
+
+    .type-panel {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 330px;
+      gap: 14px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+      padding: 18px;
+    }
+
+    .type-big {
+      font-size: clamp(30px, 5vw, 48px);
+      font-weight: 900;
+      line-height: 1.08;
+    }
+
+    .type-copy {
+      max-width: 760px;
+      margin-top: 12px;
+      color: var(--ink-soft);
+      font-size: 16px;
+    }
+
+    .type-samples {
+      display: grid;
+      gap: 10px;
+    }
+
+    .type-chip {
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-md);
+      background: var(--canvas);
+      padding: 11px;
+    }
+
+    .type-chip b {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      margin-bottom: 4px;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      letter-spacing: 0;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app-frame {
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      overflow: hidden;
+      background: var(--surface-raised);
+      box-shadow: var(--shadow-lift);
+    }
+
+    .app-titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(180deg, var(--surface-raised), var(--canvas-2));
+    }
+
+    .window-dots {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .window-dots i {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--border);
+      display: block;
+    }
+
+    .window-dots i:nth-child(1) { background: var(--danger); }
+    .window-dots i:nth-child(2) { background: var(--warning); }
+    .window-dots i:nth-child(3) { background: var(--success); }
+
+    .app-titlebar strong {
+      font-size: 13px;
+    }
+
+    .app-titlebar span {
+      color: var(--muted);
+      font-size: 12px;
+      font-family: var(--font-mono);
+    }
+
+    .app-shell {
+      display: grid;
+      grid-template-columns: 248px minmax(0, 1fr);
+      min-height: 720px;
+      background: var(--canvas);
+    }
+
+    .sidebar {
+      border-right: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 18px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    .sidebar-brand .brand-mark {
+      width: 40px;
+      height: 40px;
+      font-size: 20px;
+      border-radius: 10px;
+    }
+
+    .sidebar-brand b {
+      display: block;
+      font-size: 14px;
+    }
+
+    .sidebar-brand span {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .side-nav {
+      padding: 14px 12px;
+      flex: 1;
+    }
+
+    .side-label {
+      margin: 12px 8px 7px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+
+    .side-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 38px;
+      margin: 3px 0;
+      padding: 9px 10px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-md);
+      color: var(--ink-soft);
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .side-item .ico {
+      width: 16px;
+      height: 16px;
+      border: 1.8px solid currentColor;
+      border-radius: 4px;
+      opacity: 0.72;
+      flex: 0 0 auto;
+    }
+
+    .side-item.active {
+      color: var(--primary);
+      background: var(--primary-soft);
+      border-color: color-mix(in srgb, var(--primary) 22%, transparent);
+      box-shadow: var(--shadow-hairline);
+    }
+
+    .side-footer {
+      margin: 12px;
+      padding: 12px;
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      background: var(--canvas);
+    }
+
+    .side-footer b {
+      display: block;
+      font-size: 12px;
+    }
+
+    .side-footer span {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .workspace {
+      min-width: 0;
+      padding: 18px;
+      display: grid;
+      gap: 14px;
+      align-content: start;
+    }
+
+    .work-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    .work-head h3 {
+      font-size: 24px;
+      line-height: 1.22;
+      margin: 0;
+      font-weight: 900;
+    }
+
+    .work-head p {
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 4px;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: stretch;
+      gap: 9px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .segmented {
+      display: flex;
+      gap: 4px;
+      padding: 4px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+    }
+
+    .segmented button,
+    .btn {
+      min-height: 34px;
+      border: 1px solid transparent;
+      border-radius: var(--radius-md);
+      padding: 7px 11px;
+      color: var(--ink-soft);
+      background: transparent;
+      font-size: 13px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    .segmented button.active {
+      color: white;
+      background: var(--ink);
+      box-shadow: 0 1px 1px rgba(0,0,0,0.12);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      background: var(--surface);
+      border-color: var(--border);
+      box-shadow: var(--shadow-panel);
+    }
+
+    .btn.primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: white;
+      box-shadow: 0 8px 16px rgba(31,78,121,0.18);
+    }
+
+    .btn.accent {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: white;
+      box-shadow: 0 8px 16px rgba(196,92,38,0.16);
+    }
+
+    .btn.ghost {
+      background: transparent;
+      box-shadow: none;
+    }
+
+    .scope-panel {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(260px, 0.85fr);
+      gap: 12px;
+      align-items: stretch;
+    }
+
+    .data-source {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+      padding: 10px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .source-card {
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      background: var(--canvas);
+      padding: 13px;
+      min-height: 94px;
+    }
+
+    .source-card.active {
+      background: var(--surface-blue);
+      border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+      box-shadow: var(--shadow-hairline);
+    }
+
+    .source-card b {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+    }
+
+    .source-card p {
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .range-card {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+      padding: 10px;
+    }
+
+    .field {
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      background: var(--canvas);
+      padding: 10px;
+      min-width: 0;
+    }
+
+    .field label {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 900;
+      margin-bottom: 5px;
+    }
+
+    .field strong {
+      display: block;
+      font: 700 13px var(--font-mono);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .kpi {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+      padding: 15px;
+      min-height: 124px;
+    }
+
+    .kpi::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto;
+      height: 4px;
+      background: var(--primary);
+    }
+
+    .kpi:nth-child(2)::before { background: var(--accent); }
+    .kpi:nth-child(3)::before { background: var(--success); }
+    .kpi:nth-child(4)::before { background: var(--warning); }
+
+    .kpi label {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 900;
+    }
+
+    .kpi strong {
+      display: block;
+      margin-top: 8px;
+      font: 700 25px/1.15 var(--font-mono);
+    }
+
+    .kpi small {
+      display: block;
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .delta {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 12px;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: var(--success-soft);
+      color: var(--success);
+      font: 700 11px var(--font-mono);
+    }
+
+    .delta.warn {
+      background: var(--warning-soft);
+      color: var(--warning);
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.42fr) minmax(300px, 0.58fr);
+      gap: 14px;
+      align-items: start;
+    }
+
+    .panel {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+      overflow: hidden;
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 50px;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      background: linear-gradient(180deg, var(--surface-raised), var(--surface));
+    }
+
+    .panel-head b {
+      display: block;
+      font-size: 14px;
+    }
+
+    .panel-head span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .table-scroll {
+      overflow-x: auto;
+      background: var(--surface);
+    }
+
+    table {
+      width: 100%;
+      min-width: 980px;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    th,
+    td {
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border-soft);
+      text-align: left;
+      white-space: nowrap;
+    }
+
+    th {
+      background: var(--canvas-2);
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+
+    td:first-child,
+    th:first-child {
+      position: sticky;
+      left: 0;
+      z-index: 1;
+      background: inherit;
+      box-shadow: 1px 0 0 var(--border-soft);
+    }
+
+    th:first-child {
+      background: var(--canvas-2);
+    }
+
+    td strong {
+      display: block;
+      font-weight: 900;
+      color: var(--ink);
+    }
+
+    td small {
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .num {
+      text-align: right;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 999px;
+      padding: 3px 8px;
+      font-size: 11px;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    .badge.success { color: var(--success); background: var(--success-soft); }
+    .badge.warning { color: var(--warning); background: var(--warning-soft); }
+    .badge.danger { color: var(--danger); background: var(--danger-soft); }
+    .badge.info { color: var(--info); background: var(--info-soft); }
+    .badge.blue { color: var(--primary); background: var(--primary-soft); }
+
+    .right-stack {
+      display: grid;
+      gap: 14px;
+    }
+
+    .rank-list {
+      padding: 10px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .rank-row {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+      padding: 10px;
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-lg);
+      background: var(--canvas);
+    }
+
+    .rank-index {
+      width: 28px;
+      height: 28px;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
+      color: white;
+      background: var(--primary);
+      font: 700 12px var(--font-mono);
+    }
+
+    .rank-row:nth-child(2) .rank-index {
+      background: var(--accent);
+    }
+
+    .rank-row b {
+      display: block;
+      font-size: 13px;
+    }
+
+    .rank-row span {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .spark {
+      display: flex;
+      align-items: end;
+      gap: 3px;
+      width: 54px;
+      height: 28px;
+    }
+
+    .spark i {
+      flex: 1;
+      border-radius: 2px 2px 0 0;
+      background: var(--primary);
+      opacity: 0.5;
+    }
+
+    .anomaly-list {
+      padding: 12px;
+      display: grid;
+      gap: 10px;
+    }
+
+    .anomaly {
+      border-left: 4px solid var(--warning);
+      border-radius: 0 var(--radius-md) var(--radius-md) 0;
+      background: var(--warning-soft);
+      padding: 10px 11px;
+    }
+
+    .anomaly.danger {
+      border-left-color: var(--danger);
+      background: var(--danger-soft);
+    }
+
+    .anomaly b {
+      display: block;
+      font-size: 13px;
+    }
+
+    .anomaly span {
+      display: block;
+      margin-top: 3px;
+      color: var(--ink-soft);
+      font-size: 12px;
+    }
+
+    .workflow-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+      gap: 14px;
+    }
+
+    .schedule {
+      overflow: hidden;
+    }
+
+    .schedule-grid {
+      display: grid;
+      grid-template-columns: 72px repeat(5, minmax(112px, 1fr));
+      min-width: 680px;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .schedule-cell {
+      min-height: 55px;
+      padding: 8px;
+      border-right: 1px solid var(--border-soft);
+      border-bottom: 1px solid var(--border-soft);
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .schedule-cell.head {
+      min-height: 38px;
+      background: var(--canvas-2);
+      font-weight: 900;
+      color: var(--muted);
+    }
+
+    .shift {
+      min-height: 44px;
+      border-radius: var(--radius-md);
+      border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--border));
+      border-left: 4px solid var(--primary);
+      background: var(--primary-soft);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 900;
+      line-height: 1.35;
+    }
+
+    .shift.orange {
+      border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+      border-left-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .review-card {
+      display: grid;
+      gap: 12px;
+      padding: 14px;
+    }
+
+    .review-layout {
+      display: grid;
+      grid-template-columns: 155px minmax(0, 1fr);
+      gap: 12px;
+      align-items: start;
+    }
+
+    .shot {
+      aspect-ratio: 4 / 5;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      background:
+        linear-gradient(180deg, rgba(31,78,121,0.14), transparent),
+        repeating-linear-gradient(0deg, var(--surface), var(--surface) 13px, var(--canvas-2) 14px);
+      box-shadow: var(--shadow-pressed);
+      padding: 12px;
+      display: grid;
+      align-content: end;
+      gap: 6px;
+    }
+
+    .shot-line {
+      height: 9px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--primary) 28%, var(--surface));
+    }
+
+    .shot-line:nth-child(2) { width: 78%; background: color-mix(in srgb, var(--accent) 26%, var(--surface)); }
+    .shot-line:nth-child(3) { width: 58%; }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 9px;
+    }
+
+    .input-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--canvas);
+      padding: 9px 10px;
+      box-shadow: var(--shadow-pressed);
+      min-width: 0;
+    }
+
+    .input-box label {
+      display: block;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 900;
+      margin-bottom: 4px;
+    }
+
+    .input-box strong {
+      font: 700 13px var(--font-mono);
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .state-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .component-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      box-shadow: var(--shadow-panel);
+      padding: 14px;
+      min-height: 186px;
+    }
+
+    .component-card h3 {
+      margin: 0 0 12px;
+      font-size: 13px;
+      font-weight: 900;
+    }
+
+    .button-stack,
+    .status-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .alert {
+      width: 100%;
+      border: 1px solid;
+      border-radius: var(--radius-md);
+      padding: 9px 10px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .alert.success { color: var(--success); border-color: color-mix(in srgb, var(--success) 24%, var(--border)); background: var(--success-soft); }
+    .alert.warning { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 24%, var(--border)); background: var(--warning-soft); }
+    .alert.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 24%, var(--border)); background: var(--danger-soft); }
+
+    .token-table {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      background: var(--surface);
+      overflow: hidden;
+      box-shadow: var(--shadow-panel);
+    }
+
+    .token-table table {
+      min-width: 760px;
+    }
+
+    .footer-note {
+      margin-top: 24px;
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    @media (max-width: 1120px) {
+      .hero,
+      .scope-panel,
+      .main-grid,
+      .workflow-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .palette {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+
+      .hero-panel {
+        max-width: none;
+      }
+    }
+
+    @media (max-width: 880px) {
+      .topbar {
+        position: static;
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .top-actions {
+        justify-content: flex-start;
+      }
+
+      .hero-copy {
+        padding: 20px;
+      }
+
+      .direction-grid,
+      .type-panel,
+      .app-shell,
+      .kpi-grid,
+      .state-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .sidebar {
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .side-nav {
+        display: flex;
+        overflow-x: auto;
+        gap: 6px;
+        padding: 10px;
+      }
+
+      .side-label,
+      .side-footer {
+        display: none;
+      }
+
+      .side-item {
+        white-space: nowrap;
+        margin: 0;
+      }
+
+      .work-head,
+      .section-head,
+      .app-titlebar {
+        align-items: stretch;
+        flex-direction: column;
+      }
+
+      .toolbar {
+        justify-content: flex-start;
+      }
+
+      .range-card,
+      .data-source,
+      .form-grid,
+      .review-layout {
+        grid-template-columns: 1fr;
+      }
+
+      .palette {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 560px) {
+      .page {
+        padding: 14px 12px 44px;
+      }
+
+      .top-actions,
+      .segmented {
+        width: 100%;
+      }
+
+      .segmented {
+        overflow-x: auto;
+      }
+
+      .nav-pill,
+      .theme-toggle,
+      .segmented button,
+      .btn {
+        font-size: 12px;
+      }
+
+      .hero-copy > p {
+        font-size: 15px;
+      }
+
+      .snapshot-metrics {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">播</div>
+        <div>
+          <strong>直播运营工作台</strong>
+          <span>Design Preview V3 · warm operations system</span>
+        </div>
+      </div>
+      <nav class="top-actions" aria-label="预览导航">
+        <a class="nav-pill" href="#system">系统</a>
+        <a class="nav-pill" href="#dashboard">工作台</a>
+        <a class="nav-pill" href="#workflow">流程</a>
+        <a class="nav-pill" href="#components">组件</a>
+        <button class="theme-toggle" type="button" onclick="toggleTheme()">切换 Dark</button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero" id="top">
+        <div class="hero-copy">
+          <div class="eyebrow">Layered Operations</div>
+          <h1>把现有好设计拉回来：暖色纸面、蓝橙识别、密集数据和可追溯证据。</h1>
+          <p>这版不追求“极简干净”，而是把真实直播运营工作流做成第一视觉：左侧模块导航、数据源切换、账户汇总、主播排名、异常提醒、排班和截图复核都在同一个设计语言里。</p>
+          <div class="direction-grid">
+            <div class="direction-card">
+              <b>复用现有识别</b>
+              <span>沿用暖底、深蓝主色、橙色强调和“播”品牌标记；不把系统改成陌生的新皮肤。</span>
+            </div>
+            <div class="direction-card">
+              <b>增强层次</b>
+              <span>面板、指标卡、表格、右侧证据区有明确层级，视觉更完整，但不做营销式卡片套卡片。</span>
+            </div>
+            <div class="direction-card">
+              <b>更像真实产品</b>
+              <span>用现有核心页面的结构来展示方案，而不是只放色板、字体和几个孤立组件。</span>
+            </div>
+          </div>
+        </div>
+
+        <aside class="hero-panel" aria-label="运营快照">
+          <div class="ops-snapshot">
+            <div class="snapshot-head">
+              <strong>今日经营快照</strong>
+              <span>2026-07-13 14:26</span>
+            </div>
+            <div class="snapshot-metrics">
+              <div class="snapshot-metric">
+                <small>支付金额</small>
+                <strong>¥128,640</strong>
+              </div>
+              <div class="snapshot-metric">
+                <small>净成交 ROI</small>
+                <strong>6.82</strong>
+              </div>
+              <div class="snapshot-metric">
+                <small>已确认数据单</small>
+                <strong>42</strong>
+              </div>
+              <div class="snapshot-metric">
+                <small>异常待复核</small>
+                <strong>3</strong>
+              </div>
+            </div>
+            <div class="mini-chart">
+              <div class="bars" aria-label="小时成交趋势">
+                <span class="bar" style="height:28%"></span>
+                <span class="bar" style="height:36%"></span>
+                <span class="bar" style="height:44%"></span>
+                <span class="bar" style="height:32%"></span>
+                <span class="bar" style="height:58%"></span>
+                <span class="bar hot" style="height:78%"></span>
+                <span class="bar hot" style="height:86%"></span>
+                <span class="bar" style="height:62%"></span>
+                <span class="bar" style="height:54%"></span>
+                <span class="bar" style="height:72%"></span>
+                <span class="bar hot" style="height:94%"></span>
+                <span class="bar" style="height:67%"></span>
+              </div>
+              <div class="chart-note">
+                <span>09:00</span>
+                <span>峰值 20:00</span>
+                <span>24:00</span>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </section>
+
+      <section id="system">
+        <div class="section-head">
+          <div>
+            <h2>Design System</h2>
+            <p>色彩更靠近当前项目，蓝色负责结构和状态，橙色只标记变化、排序、提醒。</p>
+          </div>
+        </div>
+
+        <div class="palette">
+          <div class="swatch"><div class="swatch-color" style="background:#1f4e79"></div><div class="swatch-info"><b>Primary</b><span>#1F4E79</span></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:#c45c26"></div><div class="swatch-info"><b>Accent</b><span>#C45C26</span></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:#1a1a1a"></div><div class="swatch-info"><b>Ink</b><span>#1A1A1A</span></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:#77736c"></div><div class="swatch-info"><b>Muted</b><span>#77736C</span></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:#f7f5ef;border-bottom:1px solid #ded9cc"></div><div class="swatch-info"><b>Canvas</b><span>#F7F5EF</span></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:#fffdf9;border-bottom:1px solid #ded9cc"></div><div class="swatch-info"><b>Surface</b><span>#FFFDF9</span></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:#2d6a4f"></div><div class="swatch-info"><b>Success</b><span>#2D6A4F</span></div></div>
+          <div class="swatch"><div class="swatch-color" style="background:#a83636"></div><div class="swatch-info"><b>Danger</b><span>#A83636</span></div></div>
+        </div>
+
+        <div class="type-panel" style="margin-top:14px">
+          <div>
+            <div class="type-big">直播数据对比</div>
+            <p class="type-copy">Noto Sans SC 继续作为主体字体，适合中文后台的长时间阅读；JetBrains Mono 只用于金额、ROI、日期和表格数字，让关键列能稳定对齐。</p>
+          </div>
+          <div class="type-samples">
+            <div class="type-chip"><b>Body / UI</b><span>直播工作台 · 运营与数据</span></div>
+            <div class="type-chip"><b>Metric / Mono</b><span class="mono">¥128,640 · ROI 6.82</span></div>
+            <div class="type-chip"><b>Status</b><span><span class="badge warning">退款偏高</span> <span class="badge blue">接播</span></span></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="dashboard">
+        <div class="section-head">
+          <div>
+            <h2>核心页面 Mockup</h2>
+            <p>复用当前工作台骨架：左侧模块导航、顶部范围控制、KPI、表格、右侧异常和排名。</p>
+          </div>
+        </div>
+
+        <div class="app-frame">
+          <div class="app-titlebar">
+            <div class="window-dots"><i></i><i></i><i></i></div>
+            <strong>live-workbench.local / live-comparison</strong>
+            <span>demo data</span>
+          </div>
+          <div class="app-shell">
+            <aside class="sidebar">
+              <div class="sidebar-brand">
+                <div class="brand-mark">播</div>
+                <div>
+                  <b>直播工作台</b>
+                  <span>运营与数据</span>
+                </div>
+              </div>
+              <nav class="side-nav" aria-label="直播模块导航">
+                <div class="side-label">直播模块</div>
+                <div class="side-item"><span class="ico"></span>直播排班</div>
+                <div class="side-item"><span class="ico"></span>主播管理</div>
+                <div class="side-label">数据中心</div>
+                <div class="side-item"><span class="ico"></span>直播数据</div>
+                <div class="side-item"><span class="ico"></span>千川数据</div>
+                <div class="side-item"><span class="ico"></span>素材数据</div>
+                <div class="side-item active"><span class="ico"></span>数据对比</div>
+              </nav>
+              <div class="side-footer">
+                <b>今日同步正常</b>
+                <span>直播数据 42 / 千川数据 29</span>
+              </div>
+            </aside>
+
+            <div class="workspace">
+              <div class="work-head">
+                <div>
+                  <h3>直播数据对比</h3>
+                  <p>按时间、直播间、账号和主播查看汇总、排名、异常与单场证据。</p>
+                </div>
+                <div class="toolbar">
+                  <button class="btn">刷新数据</button>
+                  <button class="btn primary">导出复盘</button>
+                </div>
+              </div>
+
+              <div class="scope-panel">
+                <div class="data-source">
+                  <div class="source-card active">
+                    <b>直播数据 <span class="badge blue">主口径</span></b>
+                    <p>只读取直播数据单，整体支付金额和净成交以这里为准。</p>
+                  </div>
+                  <div class="source-card">
+                    <b>千川数据 <span class="badge warning">实验</span></b>
+                    <p>只展示已匹配千川数据单的场次，不共享直播单可见性。</p>
+                  </div>
+                </div>
+                <div class="range-card">
+                  <div class="field"><label>开始日期</label><strong>2026-07-07</strong></div>
+                  <div class="field"><label>结束日期</label><strong>2026-07-13</strong></div>
+                  <div class="field"><label>直播间</label><strong>全部直播间</strong></div>
+                </div>
+              </div>
+
+              <div class="kpi-grid">
+                <div class="kpi">
+                  <label>整体支付金额</label>
+                  <strong>¥128,640</strong>
+                  <small>直播数据单口径</small>
+                  <span class="delta">+12.4%</span>
+                </div>
+                <div class="kpi">
+                  <label>净成交金额</label>
+                  <strong>¥116,782</strong>
+                  <small>扣除退款后</small>
+                  <span class="delta">+8.7%</span>
+                </div>
+                <div class="kpi">
+                  <label>净成交 ROI</label>
+                  <strong>6.82</strong>
+                  <small>消耗 ¥17,118</small>
+                  <span class="delta">+0.42</span>
+                </div>
+                <div class="kpi">
+                  <label>异常场次</label>
+                  <strong>3</strong>
+                  <small>退款率 / ROI / OCR</small>
+                  <span class="delta warn">待复核</span>
+                </div>
+              </div>
+
+              <div class="main-grid">
+                <section class="panel" style="margin-top:0">
+                  <div class="panel-head">
+                    <div>
+                      <b>主播汇总 / 单场入口</b>
+                      <span>固定关键列，金额和 ROI 用 mono 对齐。</span>
+                    </div>
+                    <div class="segmented" aria-label="表格视图">
+                      <button class="active">主播</button>
+                      <button>直播间</button>
+                      <button>账号</button>
+                    </div>
+                  </div>
+                  <div class="table-scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>主播 / 账号结构</th>
+                          <th>直播间</th>
+                          <th>场次</th>
+                          <th class="num">GMV</th>
+                          <th class="num">净成交</th>
+                          <th class="num">消耗</th>
+                          <th class="num">ROI</th>
+                          <th>状态</th>
+                          <th>证据</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td><strong>阿晴</strong><small>大号 · 3 场</small></td>
+                          <td>吹风机直播间</td>
+                          <td>3</td>
+                          <td class="num">¥48,260</td>
+                          <td class="num">¥44,892</td>
+                          <td class="num">¥6,240</td>
+                          <td class="num">7.73</td>
+                          <td><span class="badge success">稳定</span></td>
+                          <td>展开单场</td>
+                        </tr>
+                        <tr>
+                          <td><strong>小唐</strong><small>大号 / 小号 · 4 场</small></td>
+                          <td>护肤直播间</td>
+                          <td>4</td>
+                          <td class="num">¥36,900</td>
+                          <td class="num">¥31,980</td>
+                          <td class="num">¥7,880</td>
+                          <td class="num">4.68</td>
+                          <td><span class="badge warning">退款偏高</span></td>
+                          <td>展开单场</td>
+                        </tr>
+                        <tr>
+                          <td><strong>林一</strong><small>小号 · 2 场</small></td>
+                          <td>综合直播间</td>
+                          <td>2</td>
+                          <td class="num">¥19,420</td>
+                          <td class="num">¥18,910</td>
+                          <td class="num">¥2,130</td>
+                          <td class="num">9.12</td>
+                          <td><span class="badge info">低消耗</span></td>
+                          <td>展开单场</td>
+                        </tr>
+                        <tr>
+                          <td><strong>宁宁</strong><small>接播 · 2 场</small></td>
+                          <td>吹风机直播间</td>
+                          <td>2</td>
+                          <td class="num">¥14,860</td>
+                          <td class="num">¥10,006</td>
+                          <td class="num">¥2,940</td>
+                          <td class="num">3.40</td>
+                          <td><span class="badge danger">需复核</span></td>
+                          <td>查看截图</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+
+                <aside class="right-stack">
+                  <section class="panel" style="margin-top:0">
+                    <div class="panel-head">
+                      <div><b>主播排名</b><span>净成交金额</span></div>
+                    </div>
+                    <div class="rank-list">
+                      <div class="rank-row">
+                        <span class="rank-index">01</span>
+                        <div><b>阿晴</b><span>¥44,892 · ROI 7.73</span></div>
+                        <div class="spark"><i style="height:42%"></i><i style="height:58%"></i><i style="height:66%"></i><i style="height:90%"></i></div>
+                      </div>
+                      <div class="rank-row">
+                        <span class="rank-index">02</span>
+                        <div><b>小唐</b><span>¥31,980 · ROI 4.68</span></div>
+                        <div class="spark"><i style="height:62%"></i><i style="height:44%"></i><i style="height:80%"></i><i style="height:52%"></i></div>
+                      </div>
+                      <div class="rank-row">
+                        <span class="rank-index">03</span>
+                        <div><b>林一</b><span>¥18,910 · ROI 9.12</span></div>
+                        <div class="spark"><i style="height:28%"></i><i style="height:46%"></i><i style="height:72%"></i><i style="height:64%"></i></div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="panel" style="margin-top:0">
+                    <div class="panel-head">
+                      <div><b>异常与证据</b><span>先提示风险，再进入单场</span></div>
+                    </div>
+                    <div class="anomaly-list">
+                      <div class="anomaly danger">
+                        <b>宁宁 20:00 场 ROI 低于阈值</b>
+                        <span>消耗 ¥2,940，净成交 ¥10,006，需检查接播扣减。</span>
+                      </div>
+                      <div class="anomaly">
+                        <b>小唐退款率 13.3%</b>
+                        <span>高于近 7 天均值 4.8 个点，建议展开单场。</span>
+                      </div>
+                      <div class="anomaly">
+                        <b>千川数据缺失 7 场</b>
+                        <span>直播数据可先复盘，千川模块标记 partial。</span>
+                      </div>
+                    </div>
+                  </section>
+                </aside>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="workflow">
+        <div class="section-head">
+          <div>
+            <h2>排班与数据单复核</h2>
+            <p>这部分复用现有业务的“排班 + 截图 OCR + 数据确认”路径，让设计不仅停留在对比页。</p>
+          </div>
+        </div>
+
+        <div class="workflow-grid">
+          <section class="panel schedule" style="margin-top:0">
+            <div class="panel-head">
+              <div><b>一周排班</b><span>按直播间查看完整时段</span></div>
+              <button class="btn">复制上一周</button>
+            </div>
+            <div class="table-scroll">
+              <div class="schedule-grid">
+                <div class="schedule-cell head">时间</div>
+                <div class="schedule-cell head">周一</div>
+                <div class="schedule-cell head">周二</div>
+                <div class="schedule-cell head">周三</div>
+                <div class="schedule-cell head">周四</div>
+                <div class="schedule-cell head">周五</div>
+                <div class="schedule-cell">09:00</div>
+                <div class="schedule-cell shift">阿晴<br>09:00-13:00</div>
+                <div class="schedule-cell"></div>
+                <div class="schedule-cell shift">小唐<br>09:30-12:30</div>
+                <div class="schedule-cell"></div>
+                <div class="schedule-cell shift">林一<br>09:00-14:00</div>
+                <div class="schedule-cell">14:00</div>
+                <div class="schedule-cell"></div>
+                <div class="schedule-cell shift">阿晴<br>14:00-18:00</div>
+                <div class="schedule-cell"></div>
+                <div class="schedule-cell shift orange">接播<br>15:00-20:00</div>
+                <div class="schedule-cell"></div>
+                <div class="schedule-cell">20:00</div>
+                <div class="schedule-cell shift orange">晚场<br>20:00-24:00</div>
+                <div class="schedule-cell"></div>
+                <div class="schedule-cell"></div>
+                <div class="schedule-cell shift">小唐<br>21:00-02:00</div>
+                <div class="schedule-cell"></div>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel" style="margin-top:0">
+            <div class="panel-head">
+              <div><b>直播数据单复核</b><span>截图、OCR、字段和确认动作并排</span></div>
+              <span class="badge warning">partial</span>
+            </div>
+            <div class="review-card">
+              <div class="review-layout">
+                <div class="shot" aria-label="截图占位">
+                  <div class="shot-line"></div>
+                  <div class="shot-line"></div>
+                  <div class="shot-line"></div>
+                </div>
+                <div class="form-grid">
+                  <div class="input-box"><label>直播间</label><strong>吹风机直播间</strong></div>
+                  <div class="input-box"><label>主播</label><strong>宁宁</strong></div>
+                  <div class="input-box"><label>支付金额</label><strong>¥14,860</strong></div>
+                  <div class="input-box"><label>净成交</label><strong>¥10,006</strong></div>
+                  <div class="input-box"><label>退款率</label><strong>32.7%</strong></div>
+                  <div class="input-box"><label>OCR 状态</label><strong>需人工确认</strong></div>
+                </div>
+              </div>
+              <div class="toolbar" style="justify-content:flex-start">
+                <button class="btn primary">确认数据单</button>
+                <button class="btn">上传新截图</button>
+                <button class="btn ghost">查看原图</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section id="components">
+        <div class="section-head">
+          <div>
+            <h2>Components & States</h2>
+            <p>把 loading / empty / error / partial 做成工作台语言，避免失败静默发生。</p>
+          </div>
+        </div>
+
+        <div class="state-grid">
+          <div class="component-card">
+            <h3>Buttons</h3>
+            <div class="button-stack">
+              <button class="btn primary">确认数据单</button>
+              <button class="btn">刷新数据</button>
+              <button class="btn accent">标记异常</button>
+              <button class="btn ghost">取消</button>
+            </div>
+          </div>
+          <div class="component-card">
+            <h3>Fields</h3>
+            <div class="form-grid" style="grid-template-columns:1fr">
+              <div class="input-box"><label>直播间</label><strong>吹风机直播间</strong></div>
+              <div class="input-box"><label>日期</label><strong>2026-07-13</strong></div>
+              <div class="input-box"><label>账号</label><strong>全部账号</strong></div>
+            </div>
+          </div>
+          <div class="component-card">
+            <h3>Status</h3>
+            <div class="status-stack">
+              <span class="badge success">已确认</span>
+              <span class="badge warning">partial</span>
+              <span class="badge danger">OCR 失败</span>
+              <span class="badge info">接播扣减</span>
+            </div>
+          </div>
+          <div class="component-card">
+            <h3>Alerts</h3>
+            <div class="status-stack">
+              <div class="alert success">保存成功，已刷新下游单场。</div>
+              <div class="alert warning">千川数据缺失，不阻塞直播复盘。</div>
+              <div class="alert danger">接口失败，请稍后重试。</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-head">
+          <div>
+            <h2>Design Tokens</h2>
+            <p>这些 token 可以直接映射到当前 `ed-*` 设计变量和 Tailwind 配置。</p>
+          </div>
+        </div>
+        <div class="token-table">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Token</th>
+                  <th>Value</th>
+                  <th>Use Case</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>ed-background</td><td class="mono">#F7F5EF</td><td>页面底色，保留当前暖色纸面。</td></tr>
+                <tr><td>ed-surface</td><td class="mono">#FFFDF9</td><td>主面板、侧栏、表格和工具条。</td></tr>
+                <tr><td>ed-primary</td><td class="mono">#1F4E79</td><td>导航 active、主按钮、结构性状态。</td></tr>
+                <tr><td>ed-accent</td><td class="mono">#C45C26</td><td>排序、提醒、异常强调，避免大面积铺色。</td></tr>
+                <tr><td>radius-md</td><td class="mono">8px</td><td>按钮、字段、状态标签；避免过圆。</td></tr>
+                <tr><td>radius-xl</td><td class="mono">14px</td><td>顶层面板和预览容器。</td></tr>
+                <tr><td>shadow-panel</td><td class="mono">soft + inset highlight</td><td>面板有层次，但不抢数据表格。</td></tr>
+                <tr><td>font-mono</td><td class="mono">JetBrains Mono</td><td>金额、ROI、日期、排名数字。</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <p class="footer-note">Preview V3 · 只生成预览文件，尚未修改真实应用代码。</p>
+    </main>
+  </div>
+
+  <script>
+    function toggleTheme() {
+      const root = document.documentElement;
+      const current = root.getAttribute("data-theme");
+      const next = current === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      localStorage.setItem("live-workbench-preview-v3-theme", next);
+    }
+
+    const savedTheme = localStorage.getItem("live-workbench-preview-v3-theme");
+    if (savedTheme) {
+      document.documentElement.setAttribute("data-theme", savedTheme);
+    }
+  </script>
+</body>
+</html>

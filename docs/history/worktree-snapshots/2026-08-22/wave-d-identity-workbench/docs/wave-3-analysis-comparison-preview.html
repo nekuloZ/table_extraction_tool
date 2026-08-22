@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>分析 · 数据对比｜Wave 3 预览</title>
+  <style>
+    :root {
+      --ink: #e9e4d9;
+      --muted: #9a9387;
+      --faint: #655f57;
+      --canvas: #11100e;
+      --surface: #181713;
+      --surface-2: #1e1c17;
+      --surface-3: #25221c;
+      --line: #343027;
+      --line-strong: #494338;
+      --cream: #f2eee5;
+      --teal: #54bea4;
+      --teal-bg: #153d35;
+      --amber: #d9ad4b;
+      --amber-bg: #392f15;
+      --danger: #d47d73;
+      --mono: "Cascadia Mono", "IBM Plex Mono", Consolas, monospace;
+      --sans: "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+      --serif: "Noto Serif SC", "Songti SC", "STSong", serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-width: 1040px;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 14px;
+    }
+    button, select { font: inherit; }
+    button { cursor: pointer; }
+    .shell { display: grid; grid-template-columns: 212px minmax(0, 1fr); min-height: 100vh; }
+    .nav {
+      border-right: 1px solid var(--line);
+      background: #15130f;
+      padding: 22px 12px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+    .brand { display: flex; align-items: center; gap: 9px; padding: 0 10px 24px; }
+    .mark { width: 21px; height: 21px; border: 1px solid var(--cream); border-radius: 4px; display: grid; place-items: center; color: var(--canvas); background: var(--cream); font: 700 11px var(--mono); }
+    .brand strong { font: 700 15px var(--serif); letter-spacing: .04em; }
+    .nav-group { margin: 14px 0 23px; }
+    .nav-label { color: var(--faint); font-size: 11px; letter-spacing: .13em; padding: 0 10px 7px; text-transform: uppercase; }
+    .nav a { display: flex; justify-content: space-between; align-items: center; color: var(--muted); text-decoration: none; padding: 9px 10px; border-left: 2px solid transparent; }
+    .nav a.active { color: var(--cream); background: var(--surface-2); border-left-color: var(--cream); }
+    .nav .count { color: var(--faint); font: 11px var(--mono); }
+    main { min-width: 0; padding: 30px 32px 38px; }
+    .page { max-width: 1960px; margin: 0 auto; }
+    .topline { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding-bottom: 21px; border-bottom: 1px solid var(--line); }
+    .eyebrow { margin: 0 0 5px; color: var(--muted); font-size: 12px; letter-spacing: .08em; }
+    h1 { margin: 0; color: var(--cream); font: 700 28px/1.08 var(--serif); letter-spacing: -.03em; }
+    .range-note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+    .refresh { border: 1px solid var(--line-strong); color: var(--ink); background: transparent; padding: 9px 13px; border-radius: 5px; font-weight: 600; }
+    .refresh:hover { background: var(--surface-2); }
+    .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 16px 0; }
+    .source-tabs { display: inline-flex; border: 1px solid var(--line-strong); background: var(--surface); padding: 3px; border-radius: 6px; }
+    .source-tab { border: 0; border-radius: 3px; background: transparent; color: var(--muted); padding: 8px 15px; font-weight: 700; }
+    .source-tab.active { color: #171510; background: var(--cream); }
+    .control { height: 38px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); background: var(--surface); padding: 0 11px; }
+    .control.wide { min-width: 205px; }
+    .control option { background: var(--surface); }
+    .scope { margin-left: auto; color: var(--muted); font-size: 12px; }
+    .scope b { color: var(--cream); font-family: var(--mono); font-weight: 600; }
+    .ledger-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; padding: 14px 0 10px; }
+    .ledger-head h2 { margin: 0; color: var(--cream); font: 700 18px var(--serif); }
+    .ledger-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+    .field-guide { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; white-space: nowrap; }
+    .field-guide i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--teal); }
+    .ledger-wrap { overflow: auto; border: 1px solid var(--line-strong); background: var(--surface); box-shadow: 0 14px 38px rgba(0,0,0,.18); }
+    table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12px; }
+    th, td { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); white-space: nowrap; }
+    tr > *:last-child { border-right: 0; }
+    tbody tr:last-child > * { border-bottom: 0; }
+    thead th { text-align: left; background: #1a1813; color: var(--muted); font-weight: 600; }
+    .group th { height: 32px; padding: 0 11px; border-bottom-color: var(--line-strong); font-size: 11px; letter-spacing: .05em; }
+    .group .g-business { box-shadow: inset 0 2px 0 #8e7351; }
+    .group .g-traffic { box-shadow: inset 0 2px 0 #547a83; }
+    .group .g-eff { box-shadow: inset 0 2px 0 #5a926e; }
+    .group .g-hour { box-shadow: inset 0 2px 0 #7d688c; }
+    .columns th { padding: 8px 11px; min-width: 106px; font-size: 11px; line-height: 1.2; }
+    .columns .identity { min-width: 108px; }
+    .columns .host-col { min-width: 170px; }
+    .columns .status-col { min-width: 112px; }
+    .fixed { position: sticky; z-index: 2; background: #1b1914; }
+    thead .fixed { z-index: 4; background: #1a1813; }
+    .f-account { left: 0; }
+    .f-date { left: 108px; }
+    .f-chain { left: 205px; }
+    .f-host { left: 335px; box-shadow: 9px 0 14px -13px rgba(0,0,0,.96); }
+    td { color: #d8d2c6; padding: 10px 11px; height: 44px; }
+    tbody tr.chain-row:hover td { background: #201d17; }
+    td.fixed { background: #1b1914; }
+    tbody tr.chain-row:hover td.fixed { background: #201d17; }
+    .account { font-weight: 700; color: var(--cream); }
+    .sub { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; font-weight: 400; }
+    .chain { color: var(--cream); font-family: var(--mono); font-size: 11px; }
+    .chev { color: var(--muted); display: inline-block; margin-right: 6px; }
+    .num { color: var(--cream); font: 600 12px var(--mono); font-variant-numeric: tabular-nums; }
+    .num.teal { color: #86d7c2; }
+    .status { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 4px 7px; font-size: 10px; font-weight: 700; }
+    .status.ok { color: #89d9c2; background: var(--teal-bg); }
+    .status.wait { color: #e1ba63; background: var(--amber-bg); }
+    .status i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+    .detail-row td { padding: 0; background: #151410; white-space: normal; }
+    .detail { padding: 12px 16px 14px 30px; border-left: 2px solid var(--teal); }
+    .detail-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--muted); font-size: 11px; }
+    .detail-top b { color: var(--cream); font-size: 12px; }
+    .detail-grid { display: grid; grid-template-columns: 140px 1fr 1fr 1fr auto; gap: 0; margin-top: 9px; border: 1px solid var(--line); }
+    .detail-cell { min-width: 0; padding: 9px 11px; border-right: 1px solid var(--line); }
+    .detail-cell:last-child { border-right: 0; }
+    .detail-cell .label { display: block; color: var(--muted); font-size: 10px; }
+    .detail-cell .value { display: block; margin-top: 4px; color: var(--cream); font: 600 12px var(--mono); }
+    .open-sheet { align-self: center; border: 1px solid var(--line-strong); background: transparent; color: var(--cream); padding: 7px 10px; border-radius: 4px; font-size: 11px; font-weight: 700; }
+    .open-sheet:hover { background: var(--surface-3); }
+    .audit { margin-top: 10px; display: flex; align-items: stretch; border: 1px solid var(--line); background: #191814; }
+    .audit-title { display: flex; align-items: center; padding: 0 12px; color: #8ad4c1; border-right: 1px solid var(--line); font-size: 11px; font-weight: 700; }
+    .audit-step { min-width: 172px; padding: 8px 12px; border-right: 1px solid var(--line); }
+    .audit-step:last-child { border-right: 0; }
+    .audit-step span { display: block; color: var(--muted); font-size: 10px; }
+    .audit-step strong { display: block; margin-top: 4px; color: var(--cream); font: 600 12px var(--mono); }
+    .audit-arrow { color: var(--faint); margin-left: 7px; }
+    .footer { display: flex; justify-content: space-between; color: var(--faint); font-size: 11px; padding: 10px 0 0; }
+    table.qian-only { display: none; }
+    body[data-source="qianchuan"] .live-only { display: none; }
+    body[data-source="qianchuan"] table.qian-only { display: table; }
+    body[data-source="qianchuan"] .qian-block { display: flex; }
+    body[data-source="qianchuan"] .live-block { display: none; }
+    @media (max-width: 1180px) { main { padding: 22px; } .scope { width: 100%; margin-left: 0; } }
+  </style>
+</head>
+<body data-source="live">
+  <div class="shell">
+    <aside class="nav" aria-label="主导航">
+      <div class="brand"><span class="mark">J</span><strong>直播工作台</strong></div>
+      <div class="nav-group"><div class="nav-label">直播运营</div><a href="#">直播排班</a><a href="#">主播管理</a></div>
+      <div class="nav-group"><div class="nav-label">数据中心</div><a href="#">直播数据</a><a href="#">千川数据</a></div>
+      <div class="nav-group"><div class="nav-label">分析</div><a class="active" href="#">数据对比 <span class="count">W3</span></a><a href="#">评论分析</a><a href="#">同行对比</a></div>
+    </aside>
+    <main>
+      <div class="page">
+        <header class="topline">
+          <div>
+            <p class="eyebrow">分析模块 · 证据账本</p>
+            <h1>数据对比</h1>
+            <p class="range-note">每一行是一条可比较的连续直播链；接播归并，下播后重开独立。</p>
+          </div>
+          <button class="refresh" type="button">↻ 刷新数据</button>
+        </header>
+
+        <div class="filters" aria-label="筛选条件">
+          <div class="source-tabs" role="tablist" aria-label="数据来源">
+            <button class="source-tab active" role="tab" aria-selected="true" data-source="live">直播数据</button>
+            <button class="source-tab" role="tab" aria-selected="false" data-source="qianchuan">千川数据</button>
+          </div>
+          <select class="control wide" aria-label="日期范围"><option>2026/08/15 — 2026/08/17</option></select>
+          <select class="control" aria-label="直播间"><option>水泵直播间</option></select>
+          <span class="scope"><b id="chain-count">8</b> 条连续链 · <b id="field-count">20</b> 个可比字段</span>
+        </div>
+
+        <div class="ledger-head">
+          <div><h2>账号与场次对比</h2><p>表头按指标口径分组；横向滚动查看全部字段，身份列固定。</p></div>
+          <div class="field-guide"><i></i><span id="field-note">直播来源 · 后端计算字段只读</span></div>
+        </div>
+
+        <div class="ledger-wrap" tabindex="0" aria-label="账号、日期、连续直播链与完整指标对比账本">
+          <table class="live-only">
+            <thead>
+              <tr class="group">
+                <th class="fixed f-account" colspan="4">识别与链路</th>
+                <th class="g-business" colspan="5">经营结果</th><th class="g-traffic" colspan="5">流量与转化</th><th class="g-eff" colspan="4">效率与成本</th><th class="g-hour" colspan="6">每小时效率</th><th rowspan="2">数据状态</th>
+              </tr>
+              <tr class="columns">
+                <th class="fixed f-account identity">账号</th><th class="fixed f-date identity">日期</th><th class="fixed f-chain identity">连续直播链</th><th class="fixed f-host host-col">主播场次</th>
+                <th>直播间成交额</th><th>净成交</th><th>成交件数</th><th>成交人数</th><th>退款金额</th>
+                <th>累计观看</th><th>曝光次数</th><th>下播在线</th><th>观看成交率</th><th>曝光进入率</th>
+                <th>千次观看成交额</th><th>GMV 客单价</th><th>净成交客单价</th><th>退款率</th>
+                <th>每小时曝光</th><th>每小时观看</th><th>每小时订单</th><th>每小时订单人数</th><th>每小时 GMV</th><th>每小时净成交</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="chain-row">
+                <td class="fixed f-account account">小号<span class="sub">水泵直播间</span></td><td class="fixed f-date">08/15</td><td class="fixed f-chain chain"><span class="chev">⌄</span>06:00–16:00<span class="sub">接播 5 段</span></td><td class="fixed f-host">施雨楠 → 邓佳 → 刘洋<span class="sub">5 个主播时段</span></td>
+                <td class="num">¥8,157</td><td class="num teal">¥7,819</td><td class="num">26</td><td class="num">21</td><td class="num">¥338</td><td class="num">11,000</td><td class="num">57,800</td><td class="num">42</td><td class="num">0.19%</td><td class="num">19.03%</td><td class="num">¥741.55</td><td class="num">¥388.43</td><td class="num">¥372.33</td><td class="num">4.14%</td><td class="num">5,780</td><td class="num">1,100</td><td class="num">2.6</td><td class="num">2.1</td><td class="num">¥816</td><td class="num">¥782</td><td><span class="status ok"><i></i>已确认 5/5</span></td>
+              </tr>
+              <tr class="detail-row"><td colspan="25"><div class="detail"><div class="detail-top"><span><b>08:00–10:00 · 邓佳</b>　来源数据单 #1778　·　接播第 2 段</span><button class="open-sheet">打开完整数据单 ↗</button></div><div class="detail-grid"><div class="detail-cell"><span class="label">本场来源状态</span><span class="value">已确认</span></div><div class="detail-cell"><span class="label">直播间成交额</span><span class="value">¥2,240</span></div><div class="detail-cell"><span class="label">累计观看人数</span><span class="value">5,746</span></div><div class="detail-cell"><span class="label">曝光次数</span><span class="value">27,200</span></div><div class="detail-cell"><span class="label">下播前在线人数</span><span class="value">0</span></div></div><div class="audit"><div class="audit-title">接播扣减证据</div><div class="audit-step"><span>本场累计值</span><strong>¥8,157 <span class="audit-arrow">→</span></strong></div><div class="audit-step"><span>前序值</span><strong>¥5,917 <span class="audit-arrow">→</span></strong></div><div class="audit-step"><span>系统计算值</span><strong>¥2,240</strong></div></div></div></td></tr>
+              <tr class="chain-row"><td class="fixed f-account account">小号<span class="sub">水泵直播间</span></td><td class="fixed f-date">08/15</td><td class="fixed f-chain chain"><span class="chev">›</span>18:00–23:00<span class="sub">独立开播</span></td><td class="fixed f-host">titi<span class="sub">1 个主播时段</span></td><td class="num">¥3,818</td><td class="num teal">¥3,534</td><td class="num">56</td><td class="num">55</td><td class="num">¥284</td><td class="num">1,319</td><td class="num">33,900</td><td class="num">5</td><td class="num">4.17%</td><td class="num">3.89%</td><td class="num">¥2,894.62</td><td class="num">¥69.42</td><td class="num">¥64.25</td><td class="num">7.44%</td><td class="num">6,780</td><td class="num">264</td><td class="num">11.2</td><td class="num">11</td><td class="num">¥764</td><td class="num">¥707</td><td><span class="status ok"><i></i>已确认</span></td></tr>
+              <tr class="chain-row"><td class="fixed f-account account">大号<span class="sub">水泵直播间</span></td><td class="fixed f-date">08/16</td><td class="fixed f-chain chain"><span class="chev">›</span>09:00–17:00<span class="sub">接播 3 段</span></td><td class="fixed f-host">施雨楠 → 刘洋<span class="sub">3 个主播时段</span></td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td><span class="status wait"><i></i>待补录 3</span></td></tr>
+            </tbody>
+          </table>
+
+          <table class="qian-only">
+            <thead>
+              <tr class="group"><th class="fixed f-account" colspan="4">识别与链路</th><th class="g-business" colspan="7">经营结果</th><th class="g-traffic" colspan="9">流量与转化</th><th class="g-eff" colspan="8">效率与成本</th><th rowspan="2">数据状态</th></tr>
+              <tr class="columns"><th class="fixed f-account identity">账号</th><th class="fixed f-date identity">日期</th><th class="fixed f-chain identity">连续直播链</th><th class="fixed f-host host-col">主播场次</th><th>整体成交额</th><th>净成交</th><th>整体消耗</th><th>整体订单</th><th>净成交订单</th><th>1h 退款</th><th>直播间退款</th><th>观看人数</th><th>曝光次数</th><th>商品曝光</th><th>商品点击</th><th>新增粉丝</th><th>曝光观看率</th><th>观看成交率</th><th>商品点击率</th><th>粉丝转化率</th><th>支付 ROI</th><th>净成交 ROI</th><th>千次观看成交额</th><th>千次曝光成本</th><th>整体客单价</th><th>净成交客单价</th><th>1h 退款率</th><th>直播间退款率</th></tr>
+            </thead>
+            <tbody>
+              <tr class="chain-row"><td class="fixed f-account account">小号<span class="sub">水泵直播间</span></td><td class="fixed f-date">08/15</td><td class="fixed f-chain chain"><span class="chev">⌄</span>06:00–16:00<span class="sub">接播 5 段</span></td><td class="fixed f-host">施雨楠 → 邓佳 → 刘洋<span class="sub">5 个主播时段</span></td><td class="num">¥10,482</td><td class="num teal">¥9,806</td><td class="num">¥1,805</td><td class="num">38</td><td class="num">35</td><td class="num">¥218</td><td class="num">¥376</td><td class="num">12,946</td><td class="num">186,220</td><td class="num">73,800</td><td class="num">2,016</td><td class="num">124</td><td class="num">6.95%</td><td class="num">0.29%</td><td class="num">2.73%</td><td class="num">0.96%</td><td class="num">5.81</td><td class="num">5.43</td><td class="num">¥809.69</td><td class="num">¥9.69</td><td class="num">¥275.84</td><td class="num">¥280.17</td><td class="num">2.08%</td><td class="num">3.59%</td><td><span class="status ok"><i></i>已确认 5/5</span></td></tr>
+              <tr class="detail-row"><td colspan="29"><div class="detail"><div class="detail-top"><span><b>08:00–10:00 · 邓佳</b>　千川数据单 #814　·　与直播来源独立核对</span><button class="open-sheet">打开完整千川数据单 ↗</button></div><div class="detail-grid"><div class="detail-cell"><span class="label">数据来源</span><span class="value">千川数据单</span></div><div class="detail-cell"><span class="label">整体成交额</span><span class="value">¥3,136</span></div><div class="detail-cell"><span class="label">整体消耗</span><span class="value">¥547.20</span></div><div class="detail-cell"><span class="label">支付 ROI</span><span class="value">5.73</span></div><div class="detail-cell"><span class="label">曝光次数</span><span class="value">55,900</span></div></div><div class="audit"><div class="audit-title">来源与版本证据</div><div class="audit-step"><span>当前版本</span><strong>v814</strong></div><div class="audit-step"><span>来源</span><strong>千川数据单</strong></div><div class="audit-step"><span>系统派生</span><strong>支付 ROI 5.73</strong></div></div></div></td></tr>
+              <tr class="chain-row"><td class="fixed f-account account">小号<span class="sub">水泵直播间</span></td><td class="fixed f-date">08/15</td><td class="fixed f-chain chain"><span class="chev">›</span>18:00–23:00<span class="sub">独立开播</span></td><td class="fixed f-host">titi<span class="sub">1 个主播时段</span></td><td class="num">¥4,721</td><td class="num teal">¥4,449</td><td class="num">¥822</td><td class="num">17</td><td class="num">16</td><td class="num">¥79</td><td class="num">¥112</td><td class="num">6,400</td><td class="num">87,300</td><td class="num">33,200</td><td class="num">908</td><td class="num">56</td><td class="num">7.33%</td><td class="num">0.27%</td><td class="num">2.73%</td><td class="num">0.88%</td><td class="num">5.74</td><td class="num">5.41</td><td class="num">¥737.66</td><td class="num">¥9.42</td><td class="num">¥277.71</td><td class="num">¥278.06</td><td class="num">1.67%</td><td class="num">2.37%</td><td><span class="status ok"><i></i>已确认</span></td></tr>
+              <tr class="chain-row"><td class="fixed f-account account">大号<span class="sub">水泵直播间</span></td><td class="fixed f-date">08/16</td><td class="fixed f-chain chain"><span class="chev">›</span>09:00–17:00<span class="sub">接播 3 段</span></td><td class="fixed f-host">施雨楠 → 刘洋<span class="sub">3 个主播时段</span></td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td><span class="status wait"><i></i>待补录 3</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <footer class="footer"><span>预览样例 · 指标和审计值仅用于验证布局，不代表生产数据。</span><span>左右滚动查看完整可比字段 →</span></footer>
+      </div>
+    </main>
+  </div>
+  <script>
+    const tabs = document.querySelectorAll('.source-tab');
+    const fieldCount = document.getElementById('field-count');
+    const note = document.getElementById('field-note');
+    tabs.forEach((tab) => tab.addEventListener('click', () => {
+      const source = tab.dataset.source;
+      document.body.dataset.source = source;
+      tabs.forEach((item) => { const active = item === tab; item.classList.toggle('active', active); item.setAttribute('aria-selected', String(active)); });
+      fieldCount.textContent = source === 'live' ? '20' : '24';
+      note.textContent = source === 'live' ? '直播来源 · 后端计算字段只读' : '千川来源 · 独立字段与独立口径';
+    }));
+  </script>
+</body>
+</html>
