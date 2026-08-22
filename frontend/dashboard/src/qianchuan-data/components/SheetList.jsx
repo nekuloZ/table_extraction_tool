@@ -1,5 +1,6 @@
 import { timeRange } from "@/lib/date";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
+import { SheetListProgressHeader } from "@/components/SheetListProgressHeader";
 import { SheetStatusPresentation } from "@/components/SheetStatusPresentation";
 
 function SheetListSkeleton() {
@@ -31,49 +32,24 @@ export function SheetList({
   const displaySheets = sheets;
   const total = displaySheets.length;
   const processed = displaySheets.filter((sheet) => sheet.status === "completed").length;
-  const percent = total ? Math.round((processed / total) * 100) : 0;
 
   return (
     <aside
       aria-busy={initialLoading || refreshing}
       className={`${mobileActive ? "flex" : "hidden"} h-full w-full flex-col border-r border-ed-border bg-ed-surface lg:flex lg:min-w-[260px] lg:w-[280px]`}
     >
-      <div className="border-b border-ed-border p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-ed-muted">按时段排序</p>
-            <h2 className="text-lg font-bold text-ed-ink">当天千川单</h2>
-          </div>
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-ed-primary/10 text-sm font-semibold tabular-nums text-ed-primary">
-            {total}
-          </span>
-        </div>
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ed-muted">当天进度</span>
-            <strong className="tabular-nums text-ed-ink">
-              {processed} / {total}
-            </strong>
-          </div>
-          <div
-            className="h-2 overflow-hidden rounded-full bg-ed-border"
-            aria-label={`当天进度 ${processed} / ${total}`}
-          >
-            <div
-              className="h-full bg-ed-primary transition-[width]"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
-          <p className="text-xs text-ed-muted">
-            {total === 0
-              ? "当天暂无千川数据单"
-              : processed === total
-                ? "当天千川单已全部完成"
-                : `待处理 ${total - processed} 张千川单`}
-          </p>
-        </div>
-      </div>
+      <SheetListProgressHeader
+        title="当天千川单"
+        total={total}
+        processed={processed}
+        summary={
+          total === 0
+            ? "当天暂无千川数据单"
+            : processed === total
+              ? "当天千川单已全部完成"
+              : `待处理 ${total - processed} 张千川单`
+        }
+      />
 
       <div className="flex-1 overflow-auto p-2">
         {initialLoading ? (

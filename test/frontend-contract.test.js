@@ -151,6 +151,7 @@ test("直播与千川通过同一数据单域标签切换，并使用紧凑分�
   const qianchuanView = source("views", "QianchuanDataView.jsx");
   const liveList = source("live-data", "components", "SheetList.jsx");
   const qianchuanList = source("qianchuan-data", "components", "SheetList.jsx");
+  const progressHeader = source("components", "SheetListProgressHeader.jsx");
   const sidebar = source("components", "Sidebar.jsx");
   const metrics = source("sheets", "MetricVersionMetrics.jsx");
 
@@ -165,6 +166,11 @@ test("直播与千川通过同一数据单域标签切换，并使用紧凑分�
   assert.match(qianchuanView, /domain: "qianchuan"/);
   assert.match(liveList, /lg:w-\[280px\]/);
   assert.match(qianchuanList, /lg:w-\[280px\]/);
+  assert.match(liveList, /SheetListProgressHeader/);
+  assert.match(qianchuanList, /SheetListProgressHeader/);
+  assert.match(progressHeader, /当天进度/);
+  assert.match(liveList, /canDeleteActualSegment/);
+  assert.match(liveList, /activeIssue/);
   assert.doesNotMatch(sidebar, /to: "\/qianchuan-data", label: "千川数据"/);
   assert.doesNotMatch(liveList, /sheet\.productName/);
   assert.doesNotMatch(liveList, /sheet\.operatorName/);

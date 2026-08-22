@@ -1,17 +1,9 @@
 import { timeRange } from "@/lib/date";
 import { STATUS_META } from "@/lib/metrics";
-import { canDeleteActualSegment } from "@/live-data/lib/sheets";
-import { sheetStatusPresentation } from "@/components/SheetStatusPresentation";
+import { buildDayProgress, canDeleteActualSegment } from "@/live-data/lib/sheets";
+import { SheetListProgressHeader } from "@/components/SheetListProgressHeader";
+import { SheetStatusPresentation } from "@/components/SheetStatusPresentation";
 import { Trash2 } from "lucide-react";
-
-const dotToneClass = {
-  success: "bg-ed-success",
-  warning: "bg-ed-warning",
-  danger: "bg-ed-danger",
-  info: "bg-ed-info",
-  neutral: "bg-ed-muted",
-  muted: "bg-ed-muted",
-};
 
 function SheetListSkeleton() {
   return (
@@ -44,18 +36,21 @@ export function SheetList({
 }) {
   const displaySheets = sheets;
   const activeIssue = issues[0] || null;
+  const progress = buildDayProgress(displaySheets);
 
   return (
     <aside
       aria-busy={initialLoading || refreshing}
       className={`${mobileActive ? "flex" : "hidden"} h-full w-full flex-col border-r border-ed-border bg-ed-surface lg:flex lg:min-w-[260px] lg:w-[280px]`}
     >
-      <div className="flex items-center justify-between border-b border-ed-border px-3 py-2.5">
-        <h2 className="text-sm font-bold text-ed-ink">当天数据单</h2>
-        <span className="text-xs tabular-nums text-ed-muted">按时段 · {displaySheets.length} 场</span>
-      </div>
+      <SheetListProgressHeader
+        title="当天数据单"
+        total={progress.total}
+        processed={progress.processed}
+        summary={progress.listText}
+      />
 
-      <div className="flex-1 overflow-auto py-1.5">
+      <div className="flex-1 overflow-auto p-2">
         {initialLoading ? (
           <SheetListSkeleton />
         ) : loadError ? (
@@ -82,34 +77,48 @@ export function SheetList({
             </a>
           </div>
         ) : (
-          <div className="space-y-1 px-1.5">
+          <div className="space-y-1">
             {displaySheets.map((sheet) => {
               const selected = Number(sheet.id) === Number(selectedId);
               const canDelete = canDeleteActualSegment(sheet);
-              const status = sheetStatusPresentation(sheet.status, STATUS_META);
               return (
                 <div
                   key={sheet.id}
                   ref={selected ? selectedItemRef : null}
                   aria-current={selected ? "true" : undefined}
-                  className={`relative w-full border-l-2 text-left transition-colors ${
+                  className={`relative w-full rounded-lg border p-2 text-left transition-colors ${
                     selected
                       ? "border-ed-primary bg-ed-primary/5"
-                      : "border-transparent hover:bg-ed-surface-soft"
+                      : "border-ed-border bg-ed-surface hover:bg-ed-surface-soft"
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedId(sheet.id)}
-                    className={`flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left ${canDelete ? "pr-10" : ""}`}
+                    className={`w-full text-left ${canDelete ? "pr-8" : ""}`}
                   >
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${dotToneClass[status.tone] || dotToneClass.neutral}`} aria-hidden="true" />
-                    <span className="shrink-0 whitespace-nowrap font-mono text-xs font-medium tabular-nums text-ed-ink">{timeRange(sheet)}</span>
-                    <span className="flex min-w-0 flex-1 items-center gap-1 text-sm text-ed-ink">
-                      <span className="truncate">{sheet.hostName}</span>
-                      {canDelete ? <span className="shrink-0 rounded-md bg-ed-info-soft px-1 py-0.5 text-[10px] font-semibold text-ed-info">续</span> : null}
-                    </span>
-                    <span className="shrink-0 whitespace-nowrap text-xs text-ed-muted">{status.label}</span>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-mono text-sm font-medium tabular-nums text-ed-primary">
+                        {timeRange(sheet)}
+                      </span>
+                      <SheetStatusPresentation status={sheet.status} statusMeta={STATUS_META} />
+                    </div>
+                    <div className="mt-1 min-w-0">
+                      <span className="flex min-w-0 items-center gap-1">
+                        <strong className="truncate text-sm text-ed-ink">{sheet.hostName}</strong>
+                        {canDelete ? (
+                          <span className="shrink-0 rounded-md bg-ed-info-soft px-1 py-0.5 text-[10px] font-semibold text-ed-info">
+                            续播
+                          </span>
+                        ) : null}
+                      </span>
+                      <span
+                        className="block truncate text-xs text-ed-muted"
+                        title={[sheet.roomName, sheet.accountName].filter(Boolean).join(" · ")}
+                      >
+                        {[sheet.roomName, sheet.accountName].filter(Boolean).join(" · ")}
+                      </span>
+                    </div>
                   </button>
                   {canDelete && (
                     <button

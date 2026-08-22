@@ -66,6 +66,15 @@ const listFile = path.join(
   "components",
   "SheetList.jsx"
 );
+const progressHeaderFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "components",
+  "SheetListProgressHeader.jsx"
+);
 const viewFile = path.join(
   __dirname,
   "..",
@@ -353,6 +362,7 @@ test("千川数据单详情组件读取模型结果而不是内联状态判断",
 test("千川列表只描述直播场次子单，不保留排班直连文案", () => {
   const detail = fs.readFileSync(detailFile, "utf8");
   const list = fs.readFileSync(listFile, "utf8");
+  const progressHeader = fs.readFileSync(progressHeaderFile, "utf8");
   const view = fs.readFileSync(viewFile, "utf8");
 
   assert.match(detail, /实际直播场次/);
@@ -361,7 +371,8 @@ test("千川列表只描述直播场次子单，不保留排班直连文案", ()
   assert.doesNotMatch(list, /正在生成当天千川数据单/);
   assert.doesNotMatch(list, /排班未生成千川数据单/);
   assert.doesNotMatch(list, /前往排班/);
-  assert.match(list, /当天进度/);
+  assert.match(list, /SheetListProgressHeader/);
+  assert.match(progressHeader, /当天进度/);
   assert.match(list, /SheetStatusPresentation/);
   assert.match(list, /rounded-lg border p-2/);
   assert.doesNotMatch(view, /张千川单/);
