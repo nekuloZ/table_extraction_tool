@@ -1,22 +1,23 @@
 import { NavLink } from "react-router-dom";
+import { buildDataSheetDomainDestination } from "@/sheets/sheetDomainContext";
 
 const domains = [
   { to: "/live-data", label: "直播数据" },
   { to: "/qianchuan-data", label: "千川数据" },
 ];
 
-function destination(path, businessDate) {
-  return businessDate ? `${path}?date=${encodeURIComponent(businessDate)}` : path;
-}
-
-export function DataSheetDomainTabs({ businessDate }) {
+export function DataSheetDomainTabs({ businessDate, selectedRoom, selectedSheet, domain }) {
+  const liveSheetId = domain === "live"
+    ? selectedSheet?.id
+    : selectedSheet?.liveDataSheetId ?? selectedSheet?.live_data_sheet_id;
+  const context = { date: businessDate, room: selectedRoom, liveSheetId };
   return (
     <nav aria-label="数据单类型" className="mb-2 w-fit rounded-lg border border-ed-border bg-ed-surface-soft p-1">
       <div className="flex items-center gap-1">
-        {domains.map((domain) => (
+        {domains.map((targetDomain) => (
           <NavLink
-            key={domain.to}
-            to={destination(domain.to, businessDate)}
+            key={targetDomain.to}
+            to={buildDataSheetDomainDestination(targetDomain.to, context)}
             end
             className={({ isActive }) => [
               "inline-flex min-h-9 items-center rounded-md px-3.5 text-sm font-bold no-underline transition-colors",
@@ -26,7 +27,7 @@ export function DataSheetDomainTabs({ businessDate }) {
                 : "text-ed-muted hover:bg-ed-surface hover:text-ed-ink",
             ].join(" ")}
           >
-            {domain.label}
+            {targetDomain.label}
           </NavLink>
         ))}
       </div>

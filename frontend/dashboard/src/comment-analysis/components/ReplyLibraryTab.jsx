@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, RefreshCw, Trash2, Upload, Download } from "lucide-react";
 import DataTable from "@/comparison/components/DataTable";
+import { StatusBanner } from "@/components/StatusBanner";
 import { ReplyEditDrawer } from "./ReplyEditDrawer";
 import { api } from "@/api";
 
@@ -376,16 +377,9 @@ export function ReplyLibraryTab({ entries, onEntriesChange, editingEntryId, onEd
       </div>
 
       {feedback && (
-        <div
-          role={feedback.mode === "error" ? "alert" : "status"}
-          className={`rounded-lg border px-3 py-2.5 text-sm ${
-            feedback.mode === "error"
-              ? "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
-              : "border-ed-success/35 bg-ed-success-soft text-ed-success"
-          }`}
-        >
+        <StatusBanner tone={feedback.mode === "error" ? "error" : "success"}>
           {feedback.message}
-        </div>
+        </StatusBanner>
       )}
 
       <DataTable

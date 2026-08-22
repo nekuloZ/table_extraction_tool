@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { api } from "@/api";
+import { formatDateTime, formatNumber, formatPercentRatio } from "@/lib/format";
 import DataTable from "../comparison/components/DataTable";
 import { CompetitorCollectionManagement } from "../competitors/collection/CompetitorCollectionManagement";
 import { PlatformCategoryCascade } from "../competitors/PlatformCategoryCascade";
@@ -24,16 +25,6 @@ import {
   Users,
 } from "lucide-react";
 
-function formatNumber(value) {
-  if (value === null || value === undefined || value === "") return "-";
-  return new Intl.NumberFormat("zh-CN").format(Number(value));
-}
-
-function formatPercent(value) {
-  if (value === null || value === undefined || !Number.isFinite(value)) return "-";
-  return `${(value * 100).toFixed(2)}%`;
-}
-
 function formatDuration(seconds) {
   if (seconds === null || seconds === undefined || seconds === "") return "-";
   seconds = Number(seconds);
@@ -43,32 +34,6 @@ function formatDuration(seconds) {
   if (hours && minutes) return `${hours}h ${minutes}m`;
   if (hours) return `${hours}h`;
   return `${minutes}m`;
-}
-
-function formatDateTime(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
-
-function formatShortDateTime(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
 }
 
 const INVALID_COMPETITOR_NAMES = new Set([
@@ -195,7 +160,7 @@ function CompetitorSceneCell({ row }) {
           UID：{row.uid || "未记录"}
         </span>
         <span className="mt-1 flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ed-muted">
-          <span>最近 {formatShortDateTime(row.latestLiveStartedAt)}</span>
+          <span>最近 {formatDateTime(row.latestLiveStartedAt)}</span>
           {row.profileUrl ? (
             <a
               href={row.profileUrl}
@@ -299,11 +264,11 @@ function CompetitorAnalysisOverview({ summary, refreshing, refreshedAt }) {
       <h2 className="text-sm font-semibold text-ed-ink">同行概览</h2>
       <span className="text-xs text-ed-ink-soft">达人 {formatNumber(summary.profileCount)}</span>
       <span className="text-xs text-ed-ink-soft">单场证据 {formatNumber(summary.sessionCount)}</span>
-      <span className="text-xs text-ed-ink-soft">完整率 {formatPercent(summary.completeRate)}</span>
+      <span className="text-xs text-ed-ink-soft">完整率 {formatPercentRatio(summary.completeRate)}</span>
       <span className="text-xs text-ed-ink-soft">待处理 {formatNumber(summary.attentionProfileCount)}</span>
       <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-ed-muted" role="status">
         {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-        列表刷新于 {refreshedAt ? formatShortDateTime(refreshedAt) : "-"}
+        列表刷新于 {refreshedAt ? formatDateTime(refreshedAt) : "-"}
       </span>
     </section>
   );
@@ -437,7 +402,7 @@ export function CompetitorsView() {
       mono: false,
       width: 122,
       sortValue: (row) => timestampValue(row.latestLiveStartedAt),
-      format: (value) => formatShortDateTime(value),
+      format: (value) => formatDateTime(value),
     },
     {
       key: "sessionCount",
@@ -455,7 +420,7 @@ export function CompetitorsView() {
       issueKeys: ["viewers"],
       width: 108,
     }),
-    sceneMetricColumn("conversionRate", "转化率", formatPercent, {
+    sceneMetricColumn("conversionRate", "转化率", formatPercentRatio, {
       issueKeys: ["transactionUsers", "viewers"],
       title: "观看成交率：成交人数 / 观看人数",
       width: 108,
@@ -479,7 +444,7 @@ export function CompetitorsView() {
       width: 238,
       format: (_value, row) => competitorActions(row),
     },
-    sceneMetricColumn("clickRate", "点击率", formatPercent, {
+    sceneMetricColumn("clickRate", "点击率", formatPercentRatio, {
       issueKeys: ["exposedViewers", "viewers"],
       title: "点击率：观看人数 / 曝光人数",
       width: 104,

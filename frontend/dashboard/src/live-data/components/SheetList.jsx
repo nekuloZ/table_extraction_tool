@@ -1,21 +1,36 @@
 import { timeRange } from "@/lib/date";
 import { STATUS_META } from "@/lib/metrics";
-import { buildSheetListModel, canDeleteActualSegment } from "@/live-data/lib/sheets";
-import { StatusPill } from "@/components/StatusPill";
-import { SheetStatusPresentation } from "@/components/SheetStatusPresentation";
+import { canDeleteActualSegment } from "@/live-data/lib/sheets";
+import { sheetStatusPresentation } from "@/components/SheetStatusPresentation";
 import { Trash2 } from "lucide-react";
+
+const dotToneClass = {
+  success: "bg-ed-success",
+  warning: "bg-ed-warning",
+  danger: "bg-ed-danger",
+  info: "bg-ed-info",
+  neutral: "bg-ed-muted",
+  muted: "bg-ed-muted",
+};
+
+function SheetListSkeleton() {
+  return (
+    <div className="space-y-2 px-3 py-3" aria-label="正在加载当天数据单">
+      {[1, 2, 3].map((key) => (
+        <div key={key} className="animate-pulse rounded-lg border border-ed-border p-3">
+          <div className="h-3 w-24 rounded bg-ed-surface-soft" />
+          <div className="mt-2 h-4 w-32 rounded bg-ed-surface-soft" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function SheetList({
   sheets,
   issues,
-  selectedRoom,
-  setSelectedRoom,
   selectedId,
   setSelectedId,
-  hostFilter,
-  setHostFilter,
-  statusFilter,
-  setStatusFilter,
   initialLoading,
   refreshing,
   loadError,
@@ -23,100 +38,26 @@ export function SheetList({
   mobileActive,
   selectedItemRef,
   onDelete,
+  businessDate,
+  emptyTitle = "当天没有排班数据单",
+  emptyDescription = "请先在“直播排班”中安排场次。",
 }) {
-  const { hosts, filteredSheets, progress } = buildSheetListModel(sheets, {
-    selectedRoom,
-    hostFilter,
-    statusFilter,
-  });
-  const displaySheets = filteredSheets;
+  const displaySheets = sheets;
+  const activeIssue = issues[0] || null;
 
   return (
     <aside
       aria-busy={initialLoading || refreshing}
       className={`${mobileActive ? "flex" : "hidden"} h-full w-full flex-col border-r border-ed-border bg-ed-surface lg:flex lg:min-w-[260px] lg:w-[280px]`}
     >
-      <div className="border-b border-ed-border p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-ed-muted">
-              按时段排序
-            </p>
-            <h2 className="text-lg font-bold text-ed-ink">当天数据单</h2>
-          </div>
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-ed-primary/10 text-sm font-semibold text-ed-primary">
-            {displaySheets.length}
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ed-muted">当天进度</span>
-            <strong className="text-ed-ink">
-              {progress.processed} / {progress.total}
-            </strong>
-          </div>
-          <div className="h-2 rounded-full bg-ed-border overflow-hidden">
-            <div
-              className="h-full bg-ed-primary transition-all"
-              style={{ width: `${progress.percent}%` }}
-            />
-          </div>
-          <p className="text-xs text-ed-muted">{progress.listText}</p>
-        </div>
+      <div className="flex items-center justify-between border-b border-ed-border px-3 py-2.5">
+        <h2 className="text-sm font-bold text-ed-ink">当天数据单</h2>
+        <span className="text-xs tabular-nums text-ed-muted">按时段 · {displaySheets.length} 场</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 border-b border-ed-border p-3">
-        <label className="block text-sm min-w-0">
-          <span className="block text-xs text-ed-muted mb-1">主播</span>
-          <select
-            value={hostFilter}
-            onChange={(e) => setHostFilter(e.target.value)}
-            className="w-full rounded-md border border-ed-border bg-ed-surface px-2.5 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
-          >
-            <option value="">全部主播</option>
-            {hosts.map((host) => (
-              <option key={host} value={host}>
-                {host}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-sm min-w-0">
-          <span className="block text-xs text-ed-muted mb-1">状态</span>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full rounded-md border border-ed-border bg-ed-surface px-2.5 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
-          >
-            <option value="">全部状态</option>
-            <option value="pending">等待插件输入</option>
-            <option value="needs_review">待确认</option>
-            <option value="waiting_predecessor">等待前序</option>
-            <option value="completed">已完成</option>
-            <option value="failed">识别失败</option>
-          </select>
-        </label>
-      </div>
-
-      {issues.length > 0 && (
-        <div className="border-b border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
-          <strong className="mb-1 block">
-            {issues.length} 条排班未生成数据单
-          </strong>
-          {issues.map((issue, idx) => (
-            <p key={idx}>
-              {issue.message}
-            </p>
-          ))}
-        </div>
-      )}
-
-      <div className="flex-1 overflow-auto p-2">
+      <div className="flex-1 overflow-auto py-1.5">
         {initialLoading ? (
-          <div className="p-6 md:p-8 text-center text-sm text-ed-muted">
-            正在生成当天数据单…
-          </div>
+          <SheetListSkeleton />
         ) : loadError ? (
           <div role="alert" className="p-6 text-center text-sm md:p-8">
             <strong className="mb-1 block text-ed-danger">直播数据单读取失败</strong>
@@ -131,12 +72,8 @@ export function SheetList({
           </div>
         ) : sheets.length === 0 ? (
           <div className="p-4 md:p-6 text-center text-sm">
-            <strong className="block text-ed-ink mb-1">
-              当天没有排班数据单
-            </strong>
-            <p className="text-ed-muted mb-4">
-              请先在“直播排班”中安排场次。
-            </p>
+            <strong className="block text-ed-ink mb-1">{emptyTitle}</strong>
+            <p className="text-ed-muted mb-4">{emptyDescription}</p>
             <a
               href="/schedule"
               className="inline-flex items-center px-4 py-2 rounded-md bg-ed-surface-soft text-sm font-medium text-ed-ink hover:bg-ed-border"
@@ -144,79 +81,49 @@ export function SheetList({
               前往排班
             </a>
           </div>
-        ) : displaySheets.length === 0 ? (
-          <div className="p-6 text-center text-sm text-ed-muted md:p-8">
-            <p>没有符合当前筛选条件的数据单</p>
-            <button
-              type="button"
-              onClick={() => {
-                setHostFilter("");
-                setStatusFilter("");
-              }}
-              className="mt-3 rounded-md border border-ed-border bg-ed-surface px-3 py-2 font-medium text-ed-ink"
-            >
-              清除筛选
-            </button>
-          </div>
         ) : (
-          <div className="space-y-1">
+          <div className="space-y-1 px-1.5">
             {displaySheets.map((sheet) => {
               const selected = Number(sheet.id) === Number(selectedId);
               const canDelete = canDeleteActualSegment(sheet);
+              const status = sheetStatusPresentation(sheet.status, STATUS_META);
               return (
                 <div
                   key={sheet.id}
                   ref={selected ? selectedItemRef : null}
                   aria-current={selected ? "true" : undefined}
-                  className={`group relative w-full rounded-lg border p-2 text-left transition-colors ${
+                  className={`relative w-full border-l-2 text-left transition-colors ${
                     selected
-                      ? "bg-ed-primary/5 border-ed-primary"
-                      : "bg-ed-surface border-ed-border hover:bg-ed-surface-soft"
+                      ? "border-ed-primary bg-ed-primary/5"
+                      : "border-transparent hover:bg-ed-surface-soft"
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedId(sheet.id)}
-                    className="w-full text-left"
+                    className={`flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left ${canDelete ? "pr-10" : ""}`}
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-sm font-medium text-ed-primary">
-                        {timeRange(sheet)}
-                      </span>
-                      <SheetStatusPresentation status={sheet.status} statusMeta={STATUS_META} />
-                      {sheet.isScheduleOrphaned && (
-                        <StatusPill tone="warning">排班已删除</StatusPill>
-                      )}
-                    </div>
-                    <div className="mt-1">
-                      <strong className="block text-sm text-ed-ink">
-                        {sheet.hostName}
-                      </strong>
-                      <span
-                        className="block truncate text-xs text-ed-muted"
-                        title={[sheet.roomName, sheet.accountName, sheet.operatorName].filter(Boolean).join(" · ")}
-                      >
-                        {[sheet.roomName, sheet.accountName, sheet.operatorName || "运营未填写"]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </div>
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${dotToneClass[status.tone] || dotToneClass.neutral}`} aria-hidden="true" />
+                    <span className="shrink-0 whitespace-nowrap font-mono text-xs font-medium tabular-nums text-ed-ink">{timeRange(sheet)}</span>
+                    <span className="flex min-w-0 flex-1 items-center gap-1 text-sm text-ed-ink">
+                      <span className="truncate">{sheet.hostName}</span>
+                      {canDelete ? <span className="shrink-0 rounded-md bg-ed-info-soft px-1 py-0.5 text-[10px] font-semibold text-ed-info">续</span> : null}
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap text-xs text-ed-muted">{status.label}</span>
                   </button>
                   {canDelete && (
-                    <div className="absolute top-2 right-2 hidden items-center gap-1 group-hover:flex">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDelete?.(sheet);
-                        }}
-                        className="rounded p-1 text-ed-muted hover:bg-ed-surface-soft hover:text-ed-danger"
-                        aria-label="删除续播数据单"
-                        title="删除续播数据单"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onDelete?.(sheet);
+                      }}
+                      className="absolute right-2 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-ed-muted transition-colors hover:bg-ed-danger-soft hover:text-ed-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus"
+                      aria-label={`删除续播数据单 ${timeRange(sheet)} ${sheet.hostName || ""}`}
+                      title="删除续播数据单（需确认）"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   )}
                 </div>
               );
@@ -224,6 +131,16 @@ export function SheetList({
           </div>
         )}
       </div>
+      {activeIssue ? (
+        <a
+          href={`/schedule?date=${encodeURIComponent(businessDate || "")}`}
+          className="flex items-center gap-2 border-t border-ed-warning/30 bg-ed-warning-soft px-3 py-2 text-left text-xs text-ed-warning transition-colors hover:bg-ed-warning-soft/70"
+        >
+          <span className="h-2 w-2 shrink-0 rounded-full bg-ed-danger" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">{activeIssue.message || `${issues.length} 条排班未生成数据单`}</span>
+          <span className="shrink-0 font-semibold underline">处理</span>
+        </a>
+      ) : null}
     </aside>
   );
 }

@@ -11,13 +11,15 @@ import {
   beginSheetOperation,
 } from "@/live-data/lib/sheetOperationGuard";
 import { Button } from "@tremor/react";
-import { ArrowLeft, Eye, Edit, GitBranchPlus, RotateCcw, XCircle } from "lucide-react";
+import { ArrowLeft, Eye, Edit, GitBranchPlus } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
+import { TransientToast } from "@/components/TransientToast";
 import { SheetNavigationControls } from "@/components/SheetNavigationControls";
 import { MetricVersionMetrics } from "@/sheets/MetricVersionMetrics";
 import { SheetReviewPanel } from "@/sheets/SheetReviewPanel";
 import { RevisionConflictRecovery } from "@/sheets/RevisionConflictRecovery";
 import { isSheetRevisionConflict } from "@/sheets/revisionConflict";
+import { SheetDestructiveActions } from "@/sheets/SheetDestructiveActions";
 
 function hasPlannedTimeRange(sheet) {
   const startMinute = sheet?.plannedStartMinute;
@@ -225,6 +227,12 @@ export function SheetDetail({
             >
               新增续播
             </Button>
+            <SheetDestructiveActions
+              onMarkNotStarted={onNotStartedOpen}
+              markNotStartedDisabled={notStartedDisabled}
+              onReset={handleReset}
+              resetDisabled={resetDisabled}
+            />
           </div>
         </div>
 
@@ -246,18 +254,7 @@ export function SheetDetail({
         )}
       </div>
 
-      {feedback && (
-        <div
-          role={feedback.mode === "error" ? "alert" : "status"}
-          className={`mx-4 mt-3 rounded-lg border px-3 py-2.5 text-sm md:mx-6 md:mt-4 md:px-4 md:py-3 ${
-            feedback.mode === "error"
-              ? "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
-              : "border-ed-success/35 bg-ed-success-soft text-ed-success"
-          }`}
-        >
-          {feedback.message}
-        </div>
-      )}
+      <TransientToast toast={feedback} />
       <RevisionConflictRecovery
         conflict={revisionConflict}
         onRefresh={onRefreshAfterConflict}
@@ -334,27 +331,7 @@ export function SheetDetail({
         </section> : null}
       </div>
 
-      <footer className="flex shrink-0 flex-col gap-3 border-t border-ed-border bg-ed-surface p-3 sm:flex-row sm:items-center sm:justify-between md:p-4">
-        <div className="flex flex-col sm:flex-row gap-2">
-          <Button
-            variant="secondary"
-            icon={XCircle}
-            onClick={onNotStartedOpen}
-            disabled={notStartedDisabled}
-            className="w-full sm:w-auto"
-          >
-            标记未开播
-          </Button>
-          <Button
-            variant="secondary"
-            icon={RotateCcw}
-            onClick={handleReset}
-            disabled={resetDisabled}
-            className="w-full text-ed-danger sm:w-auto"
-          >
-            重置清零
-          </Button>
-        </div>
+      <footer className="flex shrink-0 flex-col gap-3 border-t border-ed-border bg-ed-surface p-3 sm:flex-row sm:items-center sm:justify-end md:p-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
           <span className="text-xs md:text-sm text-ed-muted">
             {reviewError ? "当前版本读取失败，请重试后再确认" : footerHint}

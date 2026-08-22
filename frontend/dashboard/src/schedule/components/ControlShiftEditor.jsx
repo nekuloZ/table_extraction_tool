@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogPanel } from "@tremor/react";
+import { StatusBanner } from "@/components/StatusBanner";
 import { inputToMinute, minuteToInput } from "@/lib/date";
 import { controlShiftMinuteLabel } from "@/schedule/lib/control-shifts";
 
@@ -158,15 +159,13 @@ export function ControlShiftEditor({
           </div>
 
           {error && (
-            <div role="alert" className="rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
-              {error}
-            </div>
+            <StatusBanner tone="error">{error}</StatusBanner>
           )}
 
           {notice && (
-            <div role="status" className="rounded-lg border border-ed-info/30 bg-ed-info-soft px-3 py-2 text-sm leading-6 text-ed-info">
-              {notice}
-            </div>
+            <StatusBanner tone="info">
+              <span className="leading-6">{notice}</span>
+            </StatusBanner>
           )}
 
           <datalist id="control-shift-operator-options">

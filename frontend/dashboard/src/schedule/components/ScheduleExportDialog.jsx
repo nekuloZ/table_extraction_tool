@@ -1,3 +1,5 @@
+import { StatusBanner } from "@/components/StatusBanner";
+
 export function ScheduleExportDialog({
   isOpen,
   exportMode,
@@ -50,9 +52,9 @@ export function ScheduleExportDialog({
         </div>
 
         {exportError && (
-          <div className="mt-4 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
+          <StatusBanner tone="error" className="mt-4">
             {exportError}
-          </div>
+          </StatusBanner>
         )}
 
         <div className="mt-4 grid grid-cols-2 gap-2 rounded-lg border border-ed-border bg-ed-surface-soft p-1">

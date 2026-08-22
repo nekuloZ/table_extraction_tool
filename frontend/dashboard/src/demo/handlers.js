@@ -83,13 +83,22 @@ const DEMO_METRIC_LABELS = {
   liveRevenue: "GMV（成交金额）",
   refundAmount: "退款金额",
   netRevenue: "净成交金额",
-  gpm: "千次观看成交金额",
+  revenuePerThousandViews: "千次观看成交金额",
   viewConversionRate: "观看-成交率（人数）",
   paymentRoi: "支付 ROI",
   netRevenueRoi: "净成交 ROI",
   exposureEntryRate: "曝光进入率",
   returnRate: "退款率",
   gmvAverageOrderValue: "GMV 客单价",
+  averageOrderValue: "净成交客单价",
+  costPerThousandExposure: "千次曝光成本",
+  hourlyExposure: "每小时曝光",
+  hourlyViewers: "每小时观看",
+  hourlyOrders: "每小时订单",
+  hourlyOrderPeople: "每小时订单人数",
+  hourlyGmv: "每小时 GMV",
+  hourlyNetRevenue: "每小时净成交",
+  hourlySpend: "每小时消耗",
   qianchuanSpend: "千川消耗金额",
   qianchuanExposureCount: "曝光次数",
   qianchuanViewers: "累计观看人数",
@@ -100,34 +109,78 @@ const DEMO_METRIC_LABELS = {
   qianchuanNetDealOrders: "净成交订单数",
   qianchuanPaymentRoi: "整体支付 ROI",
   qianchuanNetRevenueRoi: "净成交 ROI",
-  qianchuanCpm: "千次曝光成本",
+  qianchuanCostPerThousandExposure: "千次曝光成本",
   qianchuanGpm: "千次观看成交金额",
   qianchuanGmv: "整体成交金额",
   qianchuanNetRevenue: "净成交金额",
   qianchuanTotalOrderCost: "整体成交订单成本",
   qianchuanNetOrderCost: "净成交订单成本",
   qianchuanAverageOrderValue: "整体客单价",
+  qianchuanNetAverageOrderValue: "净成交客单价",
+  qianchuanRefundOrders1h: "1小时内退款订单数",
+  qianchuanRefundAmount1h: "1小时内退款金额",
+  qianchuanRefundRate1h: "1小时内退款率",
+  qianchuanNetRevenueSettlementRate: "净成交金额结算率",
+  qianchuanNetOrderSettlementRate: "净成交订单结算率",
+  qianchuanLiveRefundRate: "直播间退款率",
+  qianchuanCouponAmount: "整体成交智能优惠券金额",
+  qianchuanPlatformSubsidy: "电商平台补贴金额",
+  qianchuanPreSaleEstimate: "整体未完结预售订单预估金额",
+  qianchuanAvgStayDuration: "直播间平均停留时长",
+  qianchuanOnlineViewers: "下播/接播前在线人数",
+  qianchuanProductExposure: "直播间商品曝光次数",
+  qianchuanProductClicks: "直播间商品点击次数",
+  qianchuanComments: "直播间评论次数",
+  qianchuanShares: "分享次数",
+  qianchuanTips: "打赏次数",
+  qianchuanLikesRate: "点赞率",
+  qianchuanNewFans: "直播间整体新增粉丝数",
+  qianchuanExposureViewRate: "曝光观看率",
+  qianchuanProductClickRate: "商品点击率",
+  qianchuanFanConversionRate: "粉丝转化率",
+  qianchuanShareRate: "分享率",
+  qianchuanViewConversionRate: "观看成交转化率",
+  qianchuanHourlyGmv: "每小时整体成交金额",
+  qianchuanHourlyNetRevenue: "每小时净成交金额",
+  qianchuanHourlySpend: "每小时消耗",
+  qianchuanHourlyExposure: "每小时曝光",
+  qianchuanHourlyViewers: "每小时观看",
+  qianchuanHourlyOrders: "每小时整体成交订单数",
+  qianchuanHourlyNetOrders: "每小时净成交订单数",
 };
 
-const DEMO_CALCULATED_KEYS = new Set([
-  "netRevenue",
-  "gpm",
-  "viewConversionRate",
-  "paymentRoi",
-  "netRevenueRoi",
-  "exposureEntryRate",
-  "returnRate",
-  "gmvAverageOrderValue",
-  "qianchuanPaymentRoi",
-  "qianchuanNetRevenueRoi",
-  "qianchuanCpm",
-  "qianchuanGpm",
-  "qianchuanGmv",
-  "qianchuanNetRevenue",
-  "qianchuanTotalOrderCost",
-  "qianchuanNetOrderCost",
-  "qianchuanAverageOrderValue",
-]);
+const DEMO_METRIC_GROUPS = {
+  live: [
+    { key: "deal-refund", section: "input", label: "成交与退款", order: 10, fields: ["liveRevenue", "dealItems", "dealPeople", "refundAmount"] },
+    { key: "traffic-spend", section: "input", label: "投放与流量", order: 20, fields: ["qianchuanSpend", "cumulativeViewers", "exposureCount", "onlineViewers"] },
+    { key: "business", section: "calculated", label: "经营结果", order: 110, fields: ["netRevenue", "viewConversionRate", "revenuePerThousandViews", "gmvAverageOrderValue", "averageOrderValue", "returnRate", "paymentRoi", "netRevenueRoi", "costPerThousandExposure", "exposureEntryRate"] },
+    { key: "hourly", section: "calculated", label: "每小时效率", order: 120, fields: ["hourlyExposure", "hourlyViewers", "hourlyOrders", "hourlyOrderPeople", "hourlyGmv", "hourlyNetRevenue", "hourlySpend"] },
+  ],
+  qianchuan: [
+    { key: "commerce", section: "input", label: "成交与消耗", order: 10, fields: ["qianchuanSpend", "qianchuanGmv", "qianchuanNetRevenue", "qianchuanTotalDealOrders", "qianchuanNetDealOrders", "qianchuanTotalPaidAmount", "qianchuanNetPaidAmount"] },
+    { key: "refunds", section: "input", label: "退款与补贴", order: 20, fields: ["qianchuanRefundOrders1h", "qianchuanRefundAmount1h", "qianchuanLiveRefundAmount", "qianchuanCouponAmount", "qianchuanPlatformSubsidy", "qianchuanPreSaleEstimate"] },
+    { key: "traffic", section: "input", label: "流量与商品", order: 30, fields: ["qianchuanExposureCount", "qianchuanViewers", "qianchuanAvgStayDuration", "qianchuanOnlineViewers", "qianchuanProductExposure", "qianchuanProductClicks"] },
+    { key: "engagement", section: "input", label: "互动与粉丝", order: 40, fields: ["qianchuanComments", "qianchuanShares", "qianchuanTips", "qianchuanLikesRate", "qianchuanNewFans"] },
+    { key: "cost-roi", section: "calculated", label: "成本与 ROI", order: 110, fields: ["qianchuanTotalOrderCost", "qianchuanNetOrderCost", "qianchuanCostPerThousandExposure", "qianchuanPaymentRoi", "qianchuanNetRevenueRoi"] },
+    { key: "quality", section: "calculated", label: "成交质量", order: 120, fields: ["qianchuanNetRevenueSettlementRate", "qianchuanNetOrderSettlementRate", "qianchuanRefundRate1h", "qianchuanLiveRefundRate", "qianchuanAverageOrderValue", "qianchuanNetAverageOrderValue", "qianchuanGpm"] },
+    { key: "funnel", section: "calculated", label: "转化漏斗", order: 130, fields: ["qianchuanExposureViewRate", "qianchuanViewConversionRate", "qianchuanProductClickRate", "qianchuanFanConversionRate", "qianchuanShareRate"] },
+    { key: "hourly", section: "calculated", label: "每小时效率", order: 140, fields: ["qianchuanHourlyGmv", "qianchuanHourlyNetRevenue", "qianchuanHourlySpend", "qianchuanHourlyExposure", "qianchuanHourlyViewers", "qianchuanHourlyOrders", "qianchuanHourlyNetOrders"] },
+  ],
+};
+
+const DEMO_FIELD_GROUPS = Object.fromEntries(
+  Object.entries(DEMO_METRIC_GROUPS).map(([domain, groups]) => [
+    domain,
+    Object.fromEntries(groups.flatMap((group) => group.fields.map((key) => [key, group.key]))),
+  ])
+);
+
+const DEMO_CALCULATED_KEYS = Object.fromEntries(
+  Object.entries(DEMO_METRIC_GROUPS).map(([domain, groups]) => [
+    domain,
+    new Set(groups.filter((group) => group.section === "calculated").flatMap((group) => group.fields)),
+  ])
+);
 
 function candidateKey(domain, sheetId) {
   return `${domain}:${sheetId}`;
@@ -135,16 +188,20 @@ function candidateKey(domain, sheetId) {
 
 function demoMetricRegistry(domain, sheet) {
   const metrics = sheet?.rawMetrics || {};
+  const groups = DEMO_METRIC_GROUPS[domain] || [];
+  const calculatedKeys = DEMO_CALCULATED_KEYS[domain] || new Set();
+  const fieldKeys = [...new Set([...groups.flatMap((group) => group.fields), ...Object.keys(metrics)])];
   return {
     domain,
     schemaVersion: `${domain}-v1`,
-    fields: Object.keys(metrics).map((key) => ({
+    groups: groups.map(({ key, section, label, order }) => ({ key, section, label, order })),
+    fields: fieldKeys.map((key) => ({
       key,
       label: DEMO_METRIC_LABELS[key] || key,
       kind: "number",
-      group: DEMO_CALCULATED_KEYS.has(key) ? "calculated" : "base",
-      acceptsInput: !DEMO_CALCULATED_KEYS.has(key),
-      calculated: DEMO_CALCULATED_KEYS.has(key),
+      group: DEMO_FIELD_GROUPS[domain]?.[key] || (calculatedKeys.has(key) ? "business" : "input"),
+      acceptsInput: !calculatedKeys.has(key),
+      calculated: calculatedKeys.has(key),
       requiredForCompletion: false,
     })),
   };

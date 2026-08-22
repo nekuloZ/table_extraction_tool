@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/api";
 import { Layout } from "@/components/Layout";
+import { StatusBanner } from "@/components/StatusBanner";
+import { formatNumber, formatPercentRatio } from "@/lib/format";
 import { Button, Card } from "@tremor/react";
 import {
   AlertTriangle,
@@ -74,9 +76,9 @@ export function CaptureLabView() {
 
         <section className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <SummaryCell label="最近样本" value={summary.totalRuns} />
-          <SummaryCell label="成功率" value={formatPercent(summary.successRate)} />
+          <SummaryCell label="成功率" value={formatPercentRatio(summary.successRate, 1)} />
           <SummaryCell label="平均耗时" value={formatDuration(summary.averageDurationMs)} />
-          <SummaryCell label="平均字段完整率" value={formatPercent(summary.averageCompleteness)} />
+          <SummaryCell label="平均字段完整率" value={formatPercentRatio(summary.averageCompleteness, 1)} />
         </section>
 
         <Card className="border border-ed-border bg-ed-surface p-4 shadow-sm">
@@ -156,7 +158,7 @@ function CaptureLabTable({ runs }) {
                 {formatNumber(run.summary?.totalRecords)}
               </td>
               <td className="px-3 py-3 text-right">
-                {formatPercent(run.summary?.averageFieldCompleteness)}
+                {formatPercentRatio(run.summary?.averageFieldCompleteness, 1)}
               </td>
               <td className="px-3 py-3">
                 <div className="flex flex-wrap gap-1">
@@ -235,20 +237,6 @@ function GuideCell({ title, text }) {
   );
 }
 
-function StatusBanner({ tone, icon: Icon, children }) {
-  const className =
-    tone === "error"
-      ? "border-red-200 bg-red-50 text-red-700"
-      : "border-emerald-200 bg-emerald-50 text-emerald-700";
-  return (
-    <div className={`rounded-xl border px-4 py-3 text-sm ${className}`}>
-      <div className="flex items-start gap-2">
-        <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>{children}</span>
-      </div>
-    </div>
-  );
-}
 
 function StatusPill({ status }) {
   const success = status === "succeeded";
@@ -291,16 +279,4 @@ function formatDuration(value) {
   if (!Number.isFinite(number)) return "-";
   if (number < 1000) return `${Math.round(number)}ms`;
   return `${(number / 1000).toFixed(1)}s`;
-}
-
-function formatNumber(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return "-";
-  return number.toLocaleString("zh-CN");
-}
-
-function formatPercent(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return "-";
-  return `${(number * 100).toFixed(1)}%`;
 }

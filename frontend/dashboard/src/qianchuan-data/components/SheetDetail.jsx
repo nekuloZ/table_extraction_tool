@@ -9,13 +9,15 @@ import {
   qianchuanFeedbackMessage,
 } from "@/qianchuan-data/lib/sheetDetailModel";
 import { Button } from "@tremor/react";
-import { ArrowLeft, Eye, RotateCcw } from "lucide-react";
+import { ArrowLeft, Eye } from "lucide-react";
 import { StatusPill } from "@/components/StatusPill";
+import { TransientToast } from "@/components/TransientToast";
 import { SheetNavigationControls } from "@/components/SheetNavigationControls";
 import { MetricVersionMetrics } from "@/sheets/MetricVersionMetrics";
 import { SheetReviewPanel } from "@/sheets/SheetReviewPanel";
 import { RevisionConflictRecovery } from "@/sheets/RevisionConflictRecovery";
 import { isSheetRevisionConflict } from "@/sheets/revisionConflict";
+import { SheetDestructiveActions } from "@/sheets/SheetDestructiveActions";
 
 export function SheetDetail({
   sheet,
@@ -174,6 +176,10 @@ export function SheetDetail({
           </div>
           <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row md:items-center">
             <SheetNavigationControls {...navigation} />
+            <SheetDestructiveActions
+              onReset={handleReset}
+              resetDisabled={resetDisabled}
+            />
           </div>
         </div>
         {isReadOnly && (
@@ -188,18 +194,7 @@ export function SheetDetail({
         )}
       </div>
 
-      {feedback && (
-        <div
-          role={feedback.mode === "error" ? "alert" : "status"}
-          className={`mx-4 mt-3 rounded-lg border px-3 py-2.5 text-sm md:mx-6 md:mt-4 md:px-4 md:py-3 ${
-            feedback.mode === "error"
-              ? "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
-              : "border-ed-success/35 bg-ed-success-soft text-ed-success"
-          }`}
-        >
-          {feedback.message}
-        </div>
-      )}
+      <TransientToast toast={feedback} />
       <RevisionConflictRecovery
         conflict={revisionConflict}
         onRefresh={onRefreshAfterConflict}
@@ -258,16 +253,7 @@ export function SheetDetail({
         </section>
       </div>
 
-      <footer className="flex shrink-0 flex-col gap-3 border-t border-ed-border bg-ed-surface p-3 sm:flex-row sm:items-center sm:justify-between md:p-4">
-        <Button
-          variant="secondary"
-          icon={RotateCcw}
-          onClick={handleReset}
-          disabled={resetDisabled}
-          className="w-full text-ed-danger sm:w-auto"
-        >
-          重置清零
-        </Button>
+      <footer className="flex shrink-0 flex-col gap-3 border-t border-ed-border bg-ed-surface p-3 sm:flex-row sm:items-center sm:justify-end md:p-4">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
           <span className="text-xs md:text-sm text-ed-muted">
             {footerHint}

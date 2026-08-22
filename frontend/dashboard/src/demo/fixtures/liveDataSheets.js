@@ -60,7 +60,7 @@ function buildMetrics() {
     liveRevenue,
     refundAmount,
     netRevenue,
-    gpm: viewers ? Math.round((liveRevenue / viewers) * 1000) : 0,
+    revenuePerThousandViews: viewers ? Math.round((liveRevenue / viewers) * 1000) : 0,
     viewConversionRate: viewers ? (dealPeople / viewers) * 100 : 0,
     paymentRoi: qianchuanSpend > 0 ? Number((liveRevenue / qianchuanSpend).toFixed(2)) : 0,
     netRevenueRoi: qianchuanSpend > 0 ? Number((netRevenue / qianchuanSpend).toFixed(2)) : 0,

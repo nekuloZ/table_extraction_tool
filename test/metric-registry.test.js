@@ -38,10 +38,16 @@ test("直播 metricRegistry 以同一字段定义提供输入校验、完成阻�
   assert.ok(LIVE_METRIC_REGISTRY.inputMetricKeys.includes("liveRevenue"));
   assert.deepEqual(
     metadata.fields
-      .filter((field) => field.group === "realtime")
+      .filter((field) => field.group === "traffic-spend")
       .map((field) => field.key),
-    ["onlineViewers"]
+    ["qianchuanSpend", "cumulativeViewers", "exposureCount", "onlineViewers"]
   );
+  assert.deepEqual(metadata.groups, [
+    { key: "deal-refund", section: "input", label: "成交与退款", order: 10 },
+    { key: "traffic-spend", section: "input", label: "投放与流量", order: 20 },
+    { key: "business", section: "calculated", label: "经营结果", order: 110 },
+    { key: "hourly", section: "calculated", label: "每小时效率", order: 120 },
+  ]);
   for (const key of ["clickConversionRate", "exposureViewRate", "viewInteractionRate"]) {
     assert.equal(metadata.fields.some((field) => field.key === key), false);
   }
@@ -106,6 +112,31 @@ test("千川 metricRegistry 不把派生字段当作输入，也不把订单数�
     QIANCHUAN_METRIC_REGISTRY.calculatedMetricKeys.includes(
       "qianchuanHourlyGmv"
     )
+  );
+  assert.equal(QIANCHUAN_METRIC_REGISTRY.schemaVersion, "qianchuan-v1");
+  assert.deepEqual(metadata.groups.map((group) => [group.key, group.section, group.label]), [
+    ["commerce", "input", "成交与消耗"],
+    ["refunds", "input", "退款与补贴"],
+    ["traffic", "input", "流量与商品"],
+    ["engagement", "input", "互动与粉丝"],
+    ["cost-roi", "calculated", "成本与 ROI"],
+    ["quality", "calculated", "成交质量"],
+    ["funnel", "calculated", "转化漏斗"],
+    ["hourly", "calculated", "每小时效率"],
+  ]);
+  assert.deepEqual(
+    metadata.fields
+      .filter((field) => field.group === "commerce")
+      .map((field) => field.key),
+    [
+      "qianchuanNetDealOrders",
+      "qianchuanNetPaidAmount",
+      "qianchuanTotalDealOrders",
+      "qianchuanTotalPaidAmount",
+      "qianchuanSpend",
+      "qianchuanGmv",
+      "qianchuanNetRevenue",
+    ]
   );
 });
 

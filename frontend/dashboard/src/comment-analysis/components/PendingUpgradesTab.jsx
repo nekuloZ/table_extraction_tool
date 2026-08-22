@@ -1,21 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Download, Edit3, Trash2 } from "lucide-react";
+import { StatusBanner } from "@/components/StatusBanner";
 import { api } from "@/api";
+import { formatDateTime } from "@/lib/format";
 
 const COMMENT_LINE_RE = /^-\s*\[(\d{2}:\d{2}:\d{2})\]\s*(.+?)：(.*)$/;
-
-function formatDateTime(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString("zh-CN", {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
 
 function formatDate(value = new Date()) {
   return new Date(value).toISOString().slice(0, 10);
@@ -203,26 +192,18 @@ export function PendingUpgradesTab({ initialLogs = [], onLogsChange, onJumpToLib
         </div>
 
         {error && (
-          <div
-            role="alert"
-            className="mb-3 flex items-start gap-2 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-3 py-2.5 text-sm text-ed-danger"
-          >
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>{error}</div>
-          </div>
+          <StatusBanner tone="error" icon={AlertTriangle} className="mb-3">
+            {error}
+          </StatusBanner>
         )}
 
         {feedback && (
-          <div
-            role={feedback.mode === "error" ? "alert" : "status"}
-            className={`mb-3 rounded-lg border px-3 py-2.5 text-sm ${
-              feedback.mode === "error"
-                ? "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
-                : "border-ed-success/35 bg-ed-success-soft text-ed-success"
-            }`}
+          <StatusBanner
+            tone={feedback.mode === "error" ? "error" : "success"}
+            className="mb-3"
           >
             {feedback.message}
-          </div>
+          </StatusBanner>
         )}
 
         {loading ? (
@@ -281,7 +262,7 @@ export function PendingUpgradesTab({ initialLogs = [], onLogsChange, onJumpToLib
                       )}
                     </td>
                     <td className="py-3 pr-4 text-xs text-ed-muted">{log.source}</td>
-                    <td className="py-3 pr-4 text-xs text-ed-muted">{formatDateTime(log.createdAt)}</td>
+                    <td className="py-3 pr-4 text-xs text-ed-muted">{formatDateTime(log.createdAt, { withYear: true })}</td>
                     <td className="py-3">
                       <div className="flex items-center gap-1">
                         {log.type === "wrong_match" && log.entryId && (

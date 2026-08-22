@@ -31,7 +31,6 @@ export function FilterSelect({ label, value, onChange, options }) {
     </label>
   );
 }
-
 export function SegmentedControl({ label, value, onChange, options }) {
   return (
     <fieldset className="flex flex-col gap-1">
@@ -58,7 +57,6 @@ export function SegmentedControl({ label, value, onChange, options }) {
     </fieldset>
   );
 }
-
 export function GranularitySelect({ value, onChange, options }) {
   return (
     <label className="relative inline-flex h-9 items-center rounded-lg bg-ed-ink pl-3 pr-8 text-xs font-medium text-ed-surface shadow-sm">
@@ -158,25 +156,5 @@ export function MaterialsLedgerStrip({ metrics }) {
         ))}
       </div>
     </section>
-  );
-}
-
-export function StatusBanner({ tone, icon: Icon, children, role }) {
-  const toneClasses = {
-    error: "border-ed-danger/35 bg-ed-danger-soft text-ed-danger",
-    success: "border-ed-success/35 bg-ed-success-soft text-ed-success",
-    info: "border-ed-info/30 bg-ed-info-soft text-ed-info",
-    warning: "border-ed-warning/35 bg-ed-warning-soft text-ed-warning",
-  };
-  return (
-    <div
-      role={role || (tone === "error" ? "alert" : "status")}
-      className={`rounded-lg border px-4 py-3 text-sm ${toneClasses[tone] || toneClasses.info}`}
-    >
-      <div className="flex items-start gap-2">
-        <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>{children}</span>
-      </div>
-    </div>
   );
 }

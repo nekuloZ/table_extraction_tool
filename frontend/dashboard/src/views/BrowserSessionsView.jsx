@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api";
 import { Layout } from "@/components/Layout";
+import { StatusBanner } from "@/components/StatusBanner";
 import DataTable from "@/comparison/components/DataTable";
 import AccountSummary from "@/comparison/components/AccountSummary";
 import SummaryBoard from "@/comparison/components/SummaryBoard";
@@ -14,6 +15,7 @@ import {
   updateBrowserSessionActionIds,
 } from "@/browser-sessions/browserSessionViewModel";
 import { Card, Title, Text } from "@tremor/react";
+import { formatDateTime } from "@/lib/format";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -24,19 +26,6 @@ import {
   Trash2,
   XCircleIcon,
 } from "lucide-react";
-
-function formatDateTime(value) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
 
 function statusBadge(status) {
   if (status === "authorized") {
@@ -95,21 +84,6 @@ function leaseBadge(connection, now) {
   );
 }
 
-function StatusBanner({ tone, icon: Icon, children }) {
-  const toneClass =
-    tone === "error"
-      ? "border-ed-danger/30 bg-ed-danger-soft text-ed-danger"
-      : "border-ed-success/30 bg-ed-success-soft text-ed-success";
-  return (
-    <div
-      className={`flex items-start gap-2 rounded-lg border px-4 py-3 text-sm ${toneClass}`}
-      role={tone === "error" ? "alert" : "status"}
-    >
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-      <div>{children}</div>
-    </div>
-  );
-}
 
 function MetricPair({
   left,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/api";
 import { Layout } from "@/components/Layout";
+import { StatusBanner } from "@/components/StatusBanner";
 import { Button, Card } from "@tremor/react";
 import {
   AlertTriangle,
@@ -231,20 +232,6 @@ function SummaryCell({ label, value }) {
   );
 }
 
-function StatusBanner({ tone, icon: Icon, children }) {
-  const className =
-    tone === "error"
-      ? "border-red-200 bg-red-50 text-red-700"
-      : "border-emerald-200 bg-emerald-50 text-emerald-700";
-  return (
-    <div className={`rounded-xl border px-4 py-3 text-sm ${className}`}>
-      <div className="flex items-start gap-2">
-        <Icon className="mt-0.5 h-4 w-4 shrink-0" />
-        <span>{children}</span>
-      </div>
-    </div>
-  );
-}
 
 function StatusPill({ status, online }) {
   const tone = online ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600";

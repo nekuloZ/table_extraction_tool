@@ -7,6 +7,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { runQuickReplyRegression } from "@/comment-analysis/commentMatcher";
+import { StatusBanner } from "@/components/StatusBanner";
 import { api } from "@/api";
 
 const BASELINE_COVERAGE = 0.942;
@@ -197,26 +198,15 @@ export function CommentAnalysisTab({ entries, onNoMatchLogged, prefill }) {
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-3 py-2.5 text-sm text-ed-danger"
-        >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div className="whitespace-pre-wrap">{error}</div>
-        </div>
+        <StatusBanner tone="error" icon={AlertTriangle}>
+          <span className="whitespace-pre-wrap">{error}</span>
+        </StatusBanner>
       )}
 
       {feedback && (
-        <div
-          role={feedback.mode === "error" ? "alert" : "status"}
-          className={`rounded-lg border px-3 py-2.5 text-sm ${
-            feedback.mode === "error"
-              ? "border-ed-danger/35 bg-ed-danger-soft text-ed-danger"
-              : "border-ed-success/35 bg-ed-success-soft text-ed-success"
-          }`}
-        >
+        <StatusBanner tone={feedback.mode === "error" ? "error" : "success"}>
           {feedback.message}
-        </div>
+        </StatusBanner>
       )}
 
       {regressionResult && (

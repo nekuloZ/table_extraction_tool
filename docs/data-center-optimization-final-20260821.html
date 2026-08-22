@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>数据中心 · 直播数据页 布局优化定稿 v2（2026-08-21）</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          ed: {
+            background: "rgb(251 250 246 / <alpha-value>)",
+            surface: "rgb(255 254 250 / <alpha-value>)",
+            "surface-soft": "rgb(242 240 234 / <alpha-value>)",
+            ink: "rgb(22 21 17 / <alpha-value>)",
+            "ink-soft": "rgb(79 75 67 / <alpha-value>)",
+            muted: "rgb(128 121 110 / <alpha-value>)",
+            border: "rgb(226 220 204 / <alpha-value>)",
+            primary: "rgb(43 41 35 / <alpha-value>)",
+            accent: "rgb(154 106 59 / <alpha-value>)",
+            success: "rgb(63 113 86 / <alpha-value>)",
+            "success-soft": "rgb(235 243 238 / <alpha-value>)",
+            warning: "rgb(161 119 37 / <alpha-value>)",
+            "warning-soft": "rgb(248 241 224 / <alpha-value>)",
+            danger: "rgb(159 76 67 / <alpha-value>)",
+            "danger-soft": "rgb(248 235 232 / <alpha-value>)",
+            info: "rgb(95 111 114 / <alpha-value>)",
+            "info-soft": "rgb(235 241 242 / <alpha-value>)",
+            focus: "rgb(154 106 59 / <alpha-value>)",
+          },
+        },
+      },
+    },
+  };
+</script>
+<style>
+  body { font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 15px; }
+  .mono { font-family: "JetBrains Mono", "SF Mono", Consolas, monospace; }
+  .num { font-variant-numeric: tabular-nums; }
+  .skel {
+    border-radius: 8px;
+    background: linear-gradient(90deg, rgb(242 240 234) 25%, rgb(251 250 246) 50%, rgb(242 240 234) 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.4s infinite;
+  }
+  @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+  /* ===== 现代化组件基底 ===== */
+  .btn, .chip, .icon-btn, .row-item, .metric-card, .capsule {
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease,
+                box-shadow .18s ease, transform .18s ease;
+  }
+  .icon-btn:hover { background: rgb(242 240 234); }
+  .metric-card { will-change: transform; }
+  .metric-card:hover {
+    transform: translateY(-2px);
+    border-color: rgb(128 121 110 / .45);
+    box-shadow: 0 6px 16px -6px rgb(22 21 17 / .12), 0 2px 4px -2px rgb(22 21 17 / .06);
+  }
+  .metric-card.hl:hover { border-color: rgb(161 119 37 / .7); }
+  .row-item { border-radius: 8px; margin: 1px 6px; }
+  .anchor-chip:hover { border-color: rgb(154 106 59 / .6); color: rgb(154 106 59); }
+  :where(button, a, select, [role="button"]):focus-visible {
+    outline: 2px solid rgb(154 106 59);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+    .metric-card:hover { transform: none; }
+  }
+</style>
+</head>
+<body class="bg-ed-background text-ed-ink">
+
+<!-- ============ 定稿说明条 ============ -->
+<div class="border-b border-ed-border bg-ed-surface">
+  <div class="mx-auto max-w-[1500px] px-5 py-4">
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 class="text-lg font-bold">数据中心 ·「直播数据」页布局优化 <span class="text-ed-success">定稿 v2</span></h1>
+      <span class="text-xs text-ed-muted">2026-08-21 · 千川指标细分 4+4 组 + 组件现代化 · 数据均为虚构 · 决策见 data-center-optimization-decisions-20260821.md</span>
+    </div>
+    <p class="mt-2 text-xs text-ed-ink-soft">
+      v2 变化：千川 24 录入指标按语义细分 4 组、17 计算指标细分 3 组（+每小时效率共 4 组）；指标区加分组锚点导航；卡片改独立圆角卡 + 悬浮反馈；统一焦点环与动效令牌。
+    </p>
+  </div>
+</div>
+
+<!-- Toast 示例（第 2 层：瞬态通知） -->
+<div class="fixed right-5 top-20 z-20 w-72 rounded-xl border border-ed-success/30 bg-ed-surface px-4 py-3 shadow-lg shadow-ed-ink/10" role="status">
+  <p class="text-sm font-semibold text-ed-success">同步完成</p>
+  <p class="mt-0.5 text-xs text-ed-muted">已合入他人对 09:00 场的更新。（toast 示例，自动消失，不占布局）</p>
+</div>
+
+<div class="mx-auto max-w-[1500px] flex">
+
+  <!-- 侧边栏（布局不动导航） -->
+  <aside class="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-ed-border bg-ed-surface md:flex">
+    <div class="flex min-h-16 items-center gap-3 border-b border-ed-border px-4">
+      <span class="flex h-10 w-10 items-center justify-center rounded-xl bg-ed-primary text-xl font-bold text-ed-background">播</span>
+      <span class="leading-tight"><strong class="block text-sm">直播工作台</strong><small class="text-xs text-ed-muted">运营与数据</small></span>
+    </div>
+    <nav class="flex-1 overflow-y-auto px-2.5 py-3 text-sm font-medium">
+      <p class="px-2.5 pb-1 text-[11px] font-semibold text-ed-muted">运营</p>
+      <a class="flex min-h-10 items-center gap-3 rounded-md px-2.5 text-ed-ink-soft hover:bg-ed-surface-soft" href="#"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>直播排班</a>
+      <a class="flex min-h-10 items-center gap-3 rounded-md px-2.5 text-ed-ink-soft hover:bg-ed-surface-soft" href="#"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>主播管理</a>
+      <p class="px-2.5 pb-1 pt-4 text-[11px] font-semibold text-ed-muted">数据中心</p>
+      <a class="relative flex min-h-10 items-center gap-3 rounded-md border border-ed-primary/20 bg-ed-primary/10 px-2.5 text-ed-primary before:absolute before:bottom-2 before:left-0 before:top-2 before:w-0.5 before:rounded-full before:bg-ed-primary" href="#"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/></svg>直播数据<span class="absolute right-2 top-2 h-2.5 w-2.5 rounded-full bg-ed-danger ring-2 ring-ed-surface" title="有待处理"></span></a>
+      <a class="flex min-h-10 items-center gap-3 rounded-md px-2.5 text-ed-ink-soft hover:bg-ed-surface-soft" href="#"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 11 18-5v12L3 13z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>巨量数据</a>
+      <p class="px-2.5 pb-1 pt-4 text-[11px] font-semibold text-ed-muted">分析</p>
+      <a class="flex min-h-10 items-center gap-3 rounded-md px-2.5 text-ed-ink-soft hover:bg-ed-surface-soft" href="#"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>评论分析</a>
+      <a class="flex min-h-10 items-center gap-3 rounded-md px-2.5 text-ed-ink-soft hover:bg-ed-surface-soft" href="#"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></svg>直播对比</a>
+      <a class="flex min-h-10 items-center gap-3 rounded-md px-2.5 text-ed-ink-soft hover:bg-ed-surface-soft" href="#"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>主播对比</a>
+      <a class="flex min-h-10 items-center gap-3 rounded-md px-2.5 text-ed-ink-soft hover:bg-ed-surface-soft" href="#"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></svg>同行对比</a>
+      <p class="px-2.5 pb-1 pt-4 text-[11px] font-semibold text-ed-muted">系统</p>
+      <a class="flex min-h-10 items-center gap-3 rounded-md px-2.5 text-ed-ink-soft hover:bg-ed-surface-soft" href="#"><svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>电脑授权</a>
+    </nav>
+    <div class="flex items-center justify-end gap-1 border-t border-ed-border p-2">
+      <button class="icon-btn flex h-11 w-11 items-center justify-center rounded-lg text-ed-muted" title="收起导航" aria-label="收起导航"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg></button>
+      <button class="icon-btn flex h-11 w-11 items-center justify-center rounded-lg text-ed-muted" title="切换主题" aria-label="切换主题"><svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9z"/></svg></button>
+    </div>
+  </aside>
+
+  <main class="min-w-0 flex-1 px-4 py-4 md:px-6">
+
+    <!-- 页头（D1 无进度文案；D2 控件收敛；D3 就地状态+通知点） -->
+    <header class="mb-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div class="flex flex-wrap items-baseline gap-x-3">
+        <div>
+          <p class="text-xs font-semibold text-ed-muted">直播模块 · 每日数据单</p>
+          <h1 class="mt-0.5 text-xl font-bold text-ed-ink">直播数据</h1>
+        </div>
+        <span class="text-xs text-ed-muted mono">更新于 14:22:08</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex rounded-lg border border-ed-border bg-ed-surface p-1">
+          <button class="chip inline-flex h-8 items-center rounded-md bg-ed-primary px-2.5 text-xs font-semibold text-ed-surface">日</button>
+          <button class="chip inline-flex h-8 items-center rounded-md px-2.5 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft">周</button>
+        </div>
+        <div class="flex items-center gap-1 rounded-lg border border-ed-border bg-ed-surface p-1">
+          <button class="icon-btn rounded-md p-2 text-ed-ink-soft" title="前一天" aria-label="前一天"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg></button>
+          <span class="px-1 text-sm text-ed-ink">今天 08-21</span>
+          <button class="icon-btn rounded-md p-2 text-ed-ink-soft" title="后一天" aria-label="后一天"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg></button>
+        </div>
+        <button class="btn rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft">今天</button>
+        <button title="刷新（后台刷新中时图标旋转，示例）" aria-label="刷新" class="icon-btn rounded-lg border border-ed-border bg-ed-surface p-2 text-ed-ink"><svg class="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
+        <button title="2 条他人更新待同步（点击展开可立即同步）" aria-label="2 条他人更新待同步" class="icon-btn relative rounded-lg border border-ed-border bg-ed-surface p-2 text-ed-ink">
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span class="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ed-warning px-0.5 text-[10px] font-bold text-ed-surface">2</span>
+        </button>
+        <button title="导出实际数据" aria-label="导出实际数据" class="icon-btn rounded-lg border border-ed-border bg-ed-surface p-2 text-ed-ink"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></button>
+      </div>
+    </header>
+
+    <!-- D13：域切换保留上下文 -->
+    <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-semibold text-ed-muted">数据单类型</span>
+        <nav aria-label="数据单类型" class="w-fit rounded-xl border border-ed-border bg-ed-surface-soft p-1">
+          <div class="flex items-center gap-1">
+            <a class="chip inline-flex min-h-8 items-center rounded-lg bg-ed-ink px-3 text-sm font-bold text-ed-surface no-underline shadow-sm" href="#">直播数据</a>
+            <a class="chip inline-flex min-h-8 items-center rounded-lg px-3 text-sm font-bold text-ed-muted no-underline hover:bg-ed-surface hover:text-ed-ink" href="#" title="切换到千川数据 · 保留当前日期 / 房间 / 场次">千川数据</a>
+          </div>
+        </nav>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-xs font-semibold text-ed-muted">房间</span>
+        <button class="capsule flex items-center gap-2 rounded-lg border border-ed-primary bg-ed-primary px-3.5 py-1.5 text-sm font-medium text-ed-surface shadow-sm shadow-ed-primary/20">悦家家居旗舰店 <span class="inline-flex h-5 w-5 items-center justify-center rounded-full bg-ed-surface/20 text-xs">3</span></button>
+        <button class="capsule flex items-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3.5 py-1.5 text-sm font-medium text-ed-ink-soft hover:border-ed-muted/50 hover:text-ed-ink">悦家生活馆 <span class="inline-flex h-5 w-5 items-center justify-center rounded-full bg-ed-border text-xs text-ed-muted">3</span></button>
+        <button class="capsule flex items-center gap-2 rounded-lg border border-ed-border bg-ed-surface px-3.5 py-1.5 text-sm font-medium text-ed-ink-soft hover:border-ed-muted/50 hover:text-ed-ink">悦家严选 <span class="inline-flex h-5 w-5 items-center justify-center rounded-full bg-ed-border text-xs text-ed-muted">2</span></button>
+      </div>
+    </div>
+
+    <!-- 两栏工作台：视口定高（同真实应用），左右栏各自内部滚动，钉底条钉在面板底部 -->
+    <div class="flex h-[calc(100dvh-14rem)] min-h-[36rem] flex-1 overflow-hidden rounded-xl border border-ed-border bg-ed-surface lg:flex-row">
+
+      <!-- 左栏（D4/D5/D6/D7） -->
+      <aside class="flex h-full w-full flex-col border-r border-ed-border bg-ed-surface lg:w-[300px] lg:min-w-[280px]">
+        <div class="flex items-center justify-between border-b border-ed-border px-3 py-2.5">
+          <h2 class="text-sm font-bold text-ed-ink">当天数据单</h2>
+          <span class="text-xs text-ed-muted">按时段 · 3 场</span>
+        </div>
+        <div class="flex-1 overflow-auto py-1.5">
+          <div class="row-item flex w-[calc(100%-12px)] cursor-pointer items-center gap-2.5 border-l-2 border-ed-primary bg-ed-primary/5 px-3 py-2 text-left">
+            <i class="h-2 w-2 shrink-0 rounded-full bg-ed-warning"></i>
+            <span class="mono shrink-0 whitespace-nowrap text-xs font-medium text-ed-ink">09:00-13:00</span>
+            <span class="min-w-0 flex-1 truncate text-sm font-medium text-ed-ink">林晓棠</span>
+            <span class="shrink-0 whitespace-nowrap text-xs text-ed-muted">待确认</span>
+          </div>
+          <div class="row-item flex w-[calc(100%-12px)] cursor-pointer items-center gap-2.5 border-l-2 border-transparent px-3 py-2 text-left hover:bg-ed-surface-soft">
+            <i class="h-2 w-2 shrink-0 rounded-full bg-ed-success"></i>
+            <span class="mono shrink-0 whitespace-nowrap text-xs font-medium text-ed-ink">13:30-17:30</span>
+            <span class="min-w-0 flex-1 truncate text-sm text-ed-ink">赵一鸣</span>
+            <span class="shrink-0 whitespace-nowrap text-xs text-ed-muted">已完成</span>
+          </div>
+          <div class="row-item flex w-[calc(100%-12px)] cursor-pointer items-center gap-2.5 border-l-2 border-transparent px-3 py-2 text-left hover:bg-ed-surface-soft">
+            <i class="h-2 w-2 shrink-0 rounded-full bg-ed-info"></i>
+            <span class="mono shrink-0 whitespace-nowrap text-xs font-medium text-ed-ink">19:00-23:00</span>
+            <span class="flex min-w-0 flex-1 items-center text-sm text-ed-ink"><span class="truncate">陈雨桐</span><span class="ml-1 shrink-0 rounded-md bg-ed-info-soft px-1 py-0.5 text-[10px] font-semibold text-ed-info">续</span></span>
+            <span class="shrink-0 whitespace-nowrap text-xs text-ed-muted">等输入</span>
+            <button title="删除续播数据单（需确认）" aria-label="删除续播数据单 19:00-23:00 陈雨桐" class="btn ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ed-muted hover:bg-ed-danger-soft hover:text-ed-danger"><svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>
+          </div>
+        </div>
+        <button class="btn flex items-center gap-2 border-t border-ed-warning/30 bg-ed-warning-soft px-3 py-2 text-left text-xs text-ed-warning hover:bg-ed-warning-soft/70">
+          <i class="h-2 w-2 shrink-0 rounded-full bg-ed-danger"></i>
+          <span class="min-w-0 flex-1 truncate">18:00-22:00 悦家严选 · 周子航：排班缺账号，未生成数据单</span>
+          <span class="shrink-0 font-semibold underline">处理</span>
+        </button>
+      </aside>
+
+      <!-- 右栏详情 -->
+      <section class="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        <div class="border-b border-ed-border bg-ed-surface/60 p-4">
+          <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div>
+              <div class="mb-1 flex flex-wrap items-center gap-2">
+                <span class="text-sm font-medium text-ed-primary mono">09:00-13:00</span>
+                <span class="inline-flex items-center gap-1 rounded-full bg-ed-warning-soft px-2 py-0.5 text-xs font-medium text-ed-warning"><i class="h-1.5 w-1.5 rounded-full bg-currentColor"></i>待确认</span>
+                <span class="text-xs text-ed-muted mono">第 1 段 · 排班 #1042 · 实际 09:05-12:58</span>
+              </div>
+              <h2 class="text-xl font-bold text-ed-ink">林晓棠 · 悦家家居旗舰店</h2>
+              <p class="mt-0.5 text-sm text-ed-muted">悦家主账号 · 王倩 · 全棉四件套专场</p>
+            </div>
+            <div class="flex items-center gap-2">
+              <button class="btn rounded-lg border border-ed-border px-2 py-1.5 text-xs text-ed-muted hover:bg-ed-surface-soft">← 上一场</button>
+              <button class="btn rounded-lg border border-ed-border px-2 py-1.5 text-xs text-ed-muted hover:bg-ed-surface-soft">下一场 →</button>
+              <button class="btn rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft">编辑数据单</button>
+              <button class="btn rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm font-semibold text-ed-muted" disabled>新增续播</button>
+              <button class="btn rounded-lg border border-ed-border bg-ed-surface px-2.5 py-2 text-sm text-ed-ink hover:bg-ed-surface-soft" title="标记未开播 / 重置清零（破坏性，需确认）" aria-label="更多操作：标记未开播、重置清零">⋯</button>
+            </div>
+          </div>
+          <div class="mt-3 rounded-xl border border-ed-warning/30 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">
+            前序数据已变化：曝光人数较上一场 +182%，请确认截图对应本场。
+          </div>
+        </div>
+
+        <div class="min-h-0 flex-1 space-y-5 overflow-auto p-4 md:p-6">
+          <!-- v2：指标区 —— 语义细分组 + 锚点导航 + 现代化卡片 -->
+          <section>
+            <div class="mb-3 flex items-center justify-between">
+              <h3 class="text-base font-bold text-ed-ink">核对直播指标 <span class="ml-1 rounded-full bg-ed-warning-soft px-2 py-0.5 text-xs font-medium text-ed-warning">1 项需人工核对</span></h3>
+              <button class="btn inline-flex items-center gap-1.5 text-sm text-ed-primary hover:underline"><svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>查看原图</button>
+            </div>
+            <div class="mb-2 flex flex-wrap items-center gap-2 text-xs">
+              <span class="text-ed-muted">预览用域切换：</span>
+              <button id="m-live" onclick="showMetrics('live')" class="chip rounded-full border border-ed-primary bg-ed-primary/10 px-2.5 py-1 font-semibold text-ed-primary">直播数据单 · 8 录入 + 10 经营 + 7 每小时</button>
+              <button id="m-qc" onclick="showMetrics('qianchuan')" class="chip rounded-full border border-ed-border px-2.5 py-1 text-ed-ink-soft">千川数据单 · 24 录入(4 组) + 17 计算(3 组) + 7 每小时</button>
+            </div>
+            <div id="metrics"></div>
+          </section>
+
+          <!-- D10：空态与加载态 -->
+          <section class="grid gap-3 md:grid-cols-2">
+            <div class="rounded-xl border border-dashed border-ed-border p-4">
+              <p class="mb-2 text-xs font-semibold text-ed-muted">加载态：骨架屏（替换"正在读取…"文字）</p>
+              <div class="space-y-2">
+                <div class="skel h-5 w-1/3"></div>
+                <div class="grid grid-cols-4 gap-2"><div class="skel h-16"></div><div class="skel h-16"></div><div class="skel h-16"></div><div class="skel h-16"></div></div>
+                <div class="skel h-4 w-2/3"></div>
+              </div>
+            </div>
+            <div class="rounded-xl border border-dashed border-ed-border p-4 text-center">
+              <p class="mb-2 text-xs font-semibold text-ed-muted">空态：无排班时给出下一步动作</p>
+              <strong class="block text-sm text-ed-ink">当天没有排班数据单</strong>
+              <p class="mt-1 text-xs text-ed-muted">排班后数据单会自动生成，插件截图按时段自动归位。</p>
+              <button class="btn mt-3 rounded-lg bg-ed-primary px-4 py-2 text-sm font-semibold text-ed-surface hover:bg-ed-ink">前往排班</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- D8：确认完成留底部 -->
+        <footer class="flex shrink-0 items-center justify-between gap-3 border-t border-ed-border bg-ed-surface px-4 py-3">
+          <span class="text-xs text-ed-muted md:text-sm">核对指标后即可确认完成 · 未开播/重置等操作在右上角"⋯"</span>
+          <button class="btn rounded-lg bg-ed-primary px-4 py-2 text-sm font-semibold text-ed-surface shadow-sm shadow-ed-primary/25 hover:bg-ed-ink">确认完成</button>
+        </footer>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 定稿决策摘要 ============ -->
+<div class="mx-auto max-w-[1500px] px-5 pb-10">
+  <section class="mt-6 rounded-xl border border-ed-border bg-ed-surface p-5">
+    <h2 class="text-base font-bold text-ed-ink">定稿决策（2026-08-21，v2 并入 D14 细分 + 组件现代化）</h2>
+    <div class="mt-3 overflow-x-auto">
+      <table class="w-full text-left text-sm">
+        <thead><tr class="border-b border-ed-border text-xs text-ed-muted"><th class="py-1.5 pr-3">#</th><th class="py-1.5 pr-3">结论</th><th class="py-1.5">终版方案</th></tr></thead>
+        <tbody class="text-ed-ink-soft">
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">1</td><td class="py-1.5 pr-3 text-ed-danger">不做</td><td class="py-1.5">KPI 条砍掉；页头进度文案删除（8 场以内列表即进度）</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">2</td><td class="py-1.5 pr-3 text-ed-success">修订</td><td class="py-1.5">导出改图标按钮；"今天"保留；不开"更多"菜单</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">3</td><td class="py-1.5 pr-3 text-ed-success">修订</td><td class="py-1.5">通知三层：就地状态 + toast + 通知点；常驻横幅归零</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">4</td><td class="py-1.5 pr-3 text-ed-success">保留</td><td class="py-1.5">左栏删进度块</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">5</td><td class="py-1.5 pr-3 text-ed-danger">不做</td><td class="py-1.5">无状态筛选器；状态徽章即筛选结果</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">6</td><td class="py-1.5 pr-3 text-ed-success">修订</td><td class="py-1.5">单行列表；续播行"续"徽标+常驻删除（根治 S5）</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">7</td><td class="py-1.5 pr-3 text-ed-success">通过</td><td class="py-1.5">异常钉底条 + "处理"直达</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">8</td><td class="py-1.5 pr-3 text-ed-success">修订</td><td class="py-1.5">确认完成留底部（核对动线）；重置清零/标记未开播种"⋯"（根治 S7）</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">9</td><td class="py-1.5 pr-3 text-ed-success">修订</td><td class="py-1.5">卡片：来源色点 + 左色条/角标单信号 + 轨迹"原值→现值" + ✏️降权</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">10</td><td class="py-1.5 pr-3 text-ed-success">通过</td><td class="py-1.5">骨架屏 + 空态主按钮</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">11</td><td class="py-1.5 pr-3 text-ed-warning">降级</td><td class="py-1.5">移动端只保证基本可用</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">12</td><td class="py-1.5 pr-3 text-ed-success">已消化</td><td class="py-1.5">tabular-nums；来源色点并入 D9</td></tr>
+          <tr class="border-b border-ed-border/50"><td class="py-1.5 pr-3 font-semibold text-ed-ink">13</td><td class="py-1.5 pr-3 text-ed-success">修订</td><td class="py-1.5">域切换保留日期+房间+场次，落同一直播另一域数据单</td></tr>
+          <tr><td class="py-1.5 pr-3 font-semibold text-ed-ink">14</td><td class="py-1.5 pr-3 text-ed-success">v2 升级</td><td class="py-1.5">千川语义细分：录入 4 组（成交与消耗 7 / 退款与补贴 6 / 流量与商品 6 / 互动与粉丝 5），计算 4 组（成本与 ROI 5 / 成交质量 7 / 转化漏斗 5 / 每小时效率 7）；registry 按语义分组，单独排期</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="mt-5 text-sm font-bold text-ed-ink">指标区 v2 规格（D9 + D14 + 现代化）</h3>
+    <ul class="mt-2 list-disc space-y-1 pl-5 text-xs text-ed-ink-soft">
+      <li><strong>语义分组</strong>：每组 = 图标 + 组名 + 计数徽标；按业务语义命名，直播域同风格（成交与退款 / 投放与流量 / 经营结果 / 每小时效率）。</li>
+      <li><strong>锚点导航</strong>：指标区顶部 sticky 分组 chip 条（毛玻璃底），点击平滑滚动到对应分组；千川 8 组时必备。</li>
+      <li><strong>卡片现代化</strong>：共享边框网格 → 独立圆角卡（rounded-xl）+ 间隙布局；hover 上浮 2px + 暖色软阴影；动效仅 transform/shadow，150-180ms，尊重 reduced-motion。</li>
+      <li><strong>层级</strong>："录入数据 / 系统计算"大区块用 soft 底色容器区分，组在容器内，卡片浮于最上层。</li>
+      <li><strong>可达性</strong>：统一 accent 色 focus-visible 焦点环；图标按钮带 aria-label；待核对保持 D9 单信号（左色条 + 角标）。</li>
+    </ul>
+
+    <h3 class="mt-5 text-sm font-bold text-ed-ink">通知三层结构（D3）与 S 编号覆盖</h3>
+    <ul class="mt-2 list-disc space-y-1 pl-5 text-xs text-ed-ink-soft">
+      <li>第 1 层 · 就地状态：刷新图标旋转 + 时间戳；第 2 层 · toast：瞬态通知自动消失；第 3 层 · 持久待办：通知点 / 钉底条，需要行动的绝不只发 toast。</li>
+      <li class="text-ed-muted">S1→D1/D4 · S2→D2 · S3→D3 · S4→D5 · S5→D6 · S6→开发阶段复核 · S7→D8 · S8→结论反转保留 · S9→D13 · S10→D14 v2。</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+  /* ===== 指标契约（src/domain/live-metric-registry.js / qianchuan-metric-registry.js），值为虚构 ===== */
+  const PENCIL = '<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>';
+  const ICONS = {
+    coins: '<circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/>',
+    refund: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    percent: '<line x1="19" x2="5" y1="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+    check: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    funnel: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  };
+  const icon = (k) => `<svg class="h-3.5 w-3.5 text-ed-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${ICONS[k] || ""}</svg>`;
+
+  /* v2：按语义细分分组（D14 升级版），直播域同风格 */
+  const LIVE = {
+    inputGroups: [
+      { id: "deal", title: "成交与退款", icon: "coins", fields: [
+        { l: "直播间成交金额", v: "¥ 86,420" },
+        { l: "成交件数", v: "312" },
+        { l: "成交人数", v: "287" },
+        { l: "退款金额", v: "¥ 1,930" },
+      ]},
+      { id: "traffic", title: "投放与流量", icon: "eye", fields: [
+        { l: "千川消耗", v: "¥ 12,400" },
+        { l: "累计观看人数", v: "18,236" },
+        { l: "曝光次数", v: "42,805", audit: true, hl: true, prev: "38,120" },
+        { l: "下播/接播前在线人数", v: "1,204" },
+      ]},
+    ],
+    calcGroups: [
+      { id: "biz", title: "经营结果", icon: "check", fields: [
+        { l: "净成交金额", v: "¥ 84,490" },
+        { l: "观看-成交率（人数）", v: "1.57%" },
+        { l: "千次观看成交金额", v: "¥ 4,739" },
+        { l: "GMV 客单价", v: "¥ 301" },
+        { l: "净成交客单价", v: "¥ 294" },
+        { l: "退款率", v: "2.23%" },
+        { l: "整体支付 ROI", v: "6.97" },
+        { l: "净成交 ROI", v: "6.81" },
+        { l: "千次曝光成本", v: "¥ 289.69" },
+        { l: "曝光-观看率（人数/次数）", v: "42.59%" },
+      ]},
+      { id: "hourly", title: "每小时效率", icon: "clock", fields: [
+        { l: "每小时曝光", v: "10,701" },
+        { l: "每小时观看", v: "4,559" },
+        { l: "每小时订单", v: "78" },
+        { l: "每小时订单人数", v: "72" },
+        { l: "每小时 GMV", v: "¥ 21,605" },
+        { l: "每小时净成交", v: "¥ 21,123" },
+        { l: "每小时消耗", v: "¥ 3,100" },
+      ]},
+    ],
+  };
+  const QC = {
+    inputGroups: [
+      { id: "deal", title: "成交与消耗", icon: "coins", fields: [
+        { l: "整体消耗", v: "¥ 12,400" },
+        { l: "整体成交金额", v: "¥ 88,540" },
+        { l: "净成交金额", v: "¥ 86,610" },
+        { l: "整体成交订单数", v: "296" },
+        { l: "净成交订单数", v: "268" },
+        { l: "用户实际支付金额", v: "¥ 88,540" },
+        { l: "用户实际支付净成交金额", v: "¥ 79,860" },
+      ]},
+      { id: "refund", title: "退款与补贴", icon: "refund", fields: [
+        { l: "1小时内退款订单数", v: "4" },
+        { l: "1小时内退款金额", v: "¥ 1,120" },
+        { l: "直播间退款金额", v: "¥ 1,930" },
+        { l: "整体成交智能优惠券金额", v: "¥ 2,340" },
+        { l: "电商平台补贴金额", v: "¥ 860" },
+        { l: "整体未完结预售订单预估金额", v: "¥ 5,200" },
+      ]},
+      { id: "traffic", title: "流量与商品", icon: "eye", fields: [
+        { l: "直播间整体曝光次数", v: "42,805", audit: true },
+        { l: "直播间整体观看人数", v: "18,236" },
+        { l: "直播间平均停留时长", v: "1分26秒" },
+        { l: "下播/接播前在线人数", v: "1,204" },
+        { l: "直播间商品曝光次数", v: "31,240" },
+        { l: "直播间商品点击次数", v: "4,102" },
+      ]},
+      { id: "engage", title: "互动与粉丝", icon: "chat", fields: [
+        { l: "直播间评论次数", v: "2,845" },
+        { l: "分享次数", v: "486" },
+        { l: "打赏次数", v: "38" },
+        { l: "点赞率", v: "3.8%" },
+        { l: "直播间整体新增粉丝数", v: "312" },
+      ]},
+    ],
+    calcGroups: [
+      { id: "roi", title: "成本与 ROI", icon: "percent", fields: [
+        { l: "整体成交订单成本", v: "¥ 41.89" },
+        { l: "净成交订单成本", v: "¥ 46.21" },
+        { l: "千次曝光成本", v: "¥ 289.69" },
+        { l: "整体支付 ROI", v: "7.14" },
+        { l: "净成交 ROI", v: "6.98" },
+      ]},
+      { id: "quality", title: "成交质量", icon: "check", fields: [
+        { l: "净成交金额结算率", v: "91.2%" },
+        { l: "净成交订单结算率", v: "90.5%" },
+        { l: "1小时内退款率", v: "1.35%" },
+        { l: "直播间退款率", v: "2.18%" },
+        { l: "整体成交客单价", v: "¥ 299.12" },
+        { l: "净成交客单价", v: "¥ 297.80" },
+        { l: "GPM", v: "¥ 4,739" },
+      ]},
+      { id: "funnel", title: "转化漏斗", icon: "funnel", fields: [
+        { l: "曝光观看率", v: "42.59%" },
+        { l: "观看成交转化率", v: "1.57%" },
+        { l: "商品点击率", v: "13.13%" },
+        { l: "粉丝转化率", v: "1.71%" },
+        { l: "分享率", v: "2.67%" },
+      ]},
+      { id: "hourly", title: "每小时效率", icon: "clock", fields: [
+        { l: "每小时整体成交金额", v: "¥ 22,135" },
+        { l: "每小时净成交金额", v: "¥ 19,965" },
+        { l: "每小时消耗", v: "¥ 3,100" },
+        { l: "每小时曝光", v: "10,701" },
+        { l: "每小时观看", v: "4,559" },
+        { l: "每小时整体成交订单数", v: "74" },
+        { l: "每小时净成交订单数", v: "67" },
+      ]},
+    ],
+  };
+
+  /* D9 卡片：来源色点 + 左色条/角标单信号 + 轨迹"原值→现值" + ✏️同行降权；v2 独立圆角卡 + hover 上浮 */
+  function cellHtml(f, { input }) {
+    const srcDot = input
+      ? f.audit
+        ? '<i class="h-1.5 w-1.5 shrink-0 rounded-full bg-ed-warning" title="人工修正"></i>'
+        : '<i class="h-1.5 w-1.5 shrink-0 rounded-full bg-ed-success" title="插件 OCR"></i>'
+      : "";
+    const hl = f.hl ? " hl border-l-[3px] border-l-ed-warning" : "";
+    const hlBadge = f.hl
+      ? '<span class="ml-auto shrink-0 rounded-full bg-ed-warning-soft px-1.5 py-0.5 text-[10px] font-semibold text-ed-warning">需核对</span>'
+      : "";
+    const pencil = input
+      ? `<button type="button" title="修正 ${f.l}" aria-label="修正 ${f.l}" class="btn inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ed-muted/70 hover:bg-ed-warning-soft hover:text-ed-warning">${PENCIL}</button>`
+      : "";
+    const trail = f.audit && f.prev
+      ? `<p class="mt-1 text-xs text-ed-muted num">${f.prev} → <strong class="font-semibold text-ed-ink">${f.v}</strong> <button type="button" class="underline decoration-dotted" title="OCR 原值 / 修正值 / 前序值 / 系统计算值">明细</button></p>`
+      : "";
+    return `<div class="metric-card min-w-0 rounded-xl border border-ed-border bg-ed-surface px-3 py-2.5${hl}">
+      <div class="flex min-w-0 items-center gap-1.5">
+        ${srcDot}<span class="truncate text-sm text-ed-muted" title="${f.l}">${f.l}</span>${hlBadge}
+      </div>
+      <div class="mt-1 flex items-center justify-between gap-1">
+        <strong class="min-w-0 truncate whitespace-nowrap font-mono text-lg font-semibold leading-5 tabular-nums text-ed-ink" title="${f.v}">${f.v}</strong>${pencil}
+      </div>
+      ${trail}
+    </div>`;
+  }
+
+  function gridClass(count) {
+    // 最多 4 列封顶：卡片保持足够宽度，等宽数字 + 修正钮不被截断
+    if (count >= 8) return "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4";
+    if (count >= 5) return "grid-cols-2 sm:grid-cols-3 xl:grid-cols-4";
+    return "grid-cols-2 sm:grid-cols-4";
+  }
+
+  function groupHtml(g, opts) {
+    return `<section id="g-${g.id}" class="scroll-mt-16">
+      <header class="mb-1.5 flex items-center gap-1.5 px-0.5">
+        ${icon(g.icon)}
+        <h5 class="text-xs font-semibold text-ed-ink">${g.title}</h5>
+        <span class="rounded-full bg-ed-surface px-1.5 py-0.5 text-[10px] font-medium text-ed-muted">${g.fields.length}</span>
+      </header>
+      <div class="grid gap-2 ${gridClass(g.fields.length)}">${g.fields.map((f) => cellHtml(f, opts)).join("")}</div>
+    </section>`;
+  }
+
+  function blockHtml(title, hint, groups, opts) {
+    return `<section class="rounded-2xl border border-ed-border bg-ed-surface-soft/45 p-3">
+      <div class="mb-2.5 flex items-center justify-between gap-3 px-0.5">
+        <h4 class="text-sm font-bold text-ed-ink">${title}</h4>
+        <span class="text-xs text-ed-muted">${hint}</span>
+      </div>
+      <div class="space-y-4">${groups.map((g) => groupHtml(g, opts)).join("")}</div>
+    </section>`;
+  }
+
+  /* 锚点导航条（sticky + 毛玻璃） */
+  function anchorHtml(data) {
+    const all = [...data.inputGroups, ...data.calcGroups];
+    return `<nav aria-label="指标分组导航" class="sticky top-0 z-10 -mx-1 mb-3 flex flex-wrap items-center gap-1.5 rounded-xl border border-ed-border/60 bg-ed-surface/85 px-2 py-2 backdrop-blur">
+      <span class="px-1 text-[11px] font-semibold text-ed-muted">跳转到</span>
+      ${all.map((g) => `<a href="#g-${g.id}" class="anchor-chip chip rounded-full border border-ed-border bg-ed-surface px-2.5 py-1 text-xs text-ed-ink-soft">${g.title} <span class="text-ed-muted">${g.fields.length}</span></a>`).join("")}
+    </nav>`;
+  }
+
+  function renderLedger(domain) {
+    const data = domain === "live" ? LIVE : QC;
+    document.getElementById("metrics").innerHTML =
+      anchorHtml(data) +
+      `<div class="space-y-3">` +
+      blockHtml("录入数据", "来源值 · 可单项修正", data.inputGroups, { input: true }) +
+      blockHtml("系统计算", "只读 · 采用后自动计算", data.calcGroups, { input: false }) +
+      `</div>`;
+  }
+
+  function showMetrics(domain) {
+    renderLedger(domain);
+    const on = "chip rounded-full border border-ed-primary bg-ed-primary/10 px-2.5 py-1 font-semibold text-ed-primary text-xs";
+    const off = "chip rounded-full border border-ed-border px-2.5 py-1 text-ed-ink-soft text-xs";
+    document.getElementById("m-live").className = domain === "live" ? on : off;
+    document.getElementById("m-qc").className = domain === "qianchuan" ? on : off;
+  }
+
+  showMetrics("live");
+</script>
+</body>
+</html>

@@ -1,125 +1,57 @@
 import { timeRange } from "@/lib/date";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
-import { SheetStatusPresentation } from "@/components/SheetStatusPresentation";
+import { sheetStatusPresentation } from "@/components/SheetStatusPresentation";
+
+const dotToneClass = {
+  success: "bg-ed-success",
+  warning: "bg-ed-warning",
+  danger: "bg-ed-danger",
+  info: "bg-ed-info",
+  neutral: "bg-ed-muted",
+  muted: "bg-ed-muted",
+};
+
+function SheetListSkeleton() {
+  return (
+    <div className="space-y-2 px-3 py-3" aria-label="正在加载当天千川数据单">
+      {[1, 2, 3].map((key) => (
+        <div key={key} className="animate-pulse rounded-lg border border-ed-border p-3">
+          <div className="h-3 w-24 rounded bg-ed-surface-soft" />
+          <div className="mt-2 h-4 w-32 rounded bg-ed-surface-soft" />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function SheetList({
   sheets,
-  selectedRoom,
-  setSelectedRoom,
   selectedId,
   setSelectedId,
-  hostFilter,
-  setHostFilter,
-  statusFilter,
-  setStatusFilter,
   initialLoading,
   refreshing,
   loadError,
   onRetry,
   mobileActive,
   selectedItemRef,
+  emptyTitle = "当天暂无千川数据单",
+  emptyDescription = "对应直播场次生成后，会自动出现在这里。",
 }) {
-  const rooms = [
-    ...new Set(sheets.map((sheet) => sheet.roomName).filter(Boolean)),
-  ];
-  const roomSheets = selectedRoom
-    ? sheets.filter((sheet) => sheet.roomName === selectedRoom)
-    : sheets;
-  const hosts = [
-    ...new Set(roomSheets.map((sheet) => sheet.hostName).filter(Boolean)),
-  ];
-
-  const filtered = roomSheets.filter(
-    (sheet) =>
-      (!hostFilter || sheet.hostName === hostFilter) &&
-      (!statusFilter || sheet.status === statusFilter)
-  );
-  const displaySheets = filtered;
-
-  const total = roomSheets.length;
-  const processed = roomSheets.filter((sheet) =>
-    ["completed"].includes(sheet.status)
-  ).length;
-  const percent = total ? Math.round((processed / total) * 100) : 0;
+  const displaySheets = sheets;
 
   return (
     <aside
       aria-busy={initialLoading || refreshing}
       className={`${mobileActive ? "flex" : "hidden"} h-full w-full flex-col border-r border-ed-border bg-ed-surface lg:flex lg:min-w-[260px] lg:w-[280px]`}
     >
-      <div className="border-b border-ed-border p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-semibold text-ed-muted">
-              按时段排序
-            </p>
-            <h2 className="text-lg font-bold text-ed-ink">当天千川单</h2>
-          </div>
-          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-ed-primary/10 text-sm font-semibold text-ed-primary">
-            {displaySheets.length}
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-ed-muted">当天进度</span>
-            <strong className="text-ed-ink">
-              {processed} / {total}
-            </strong>
-          </div>
-          <div className="h-2 rounded-full bg-ed-border overflow-hidden">
-            <div
-              className="h-full bg-ed-primary transition-all"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
-          <p className="text-xs text-ed-muted">
-            {total === 0
-              ? "当天暂无千川数据单"
-              : processed === total
-                ? "当天千川单已全部完成"
-                : `待处理 ${total - processed} 张千川单`}
-          </p>
-        </div>
+      <div className="flex items-center justify-between border-b border-ed-border px-3 py-2.5">
+        <h2 className="text-sm font-bold text-ed-ink">当天千川单</h2>
+        <span className="text-xs tabular-nums text-ed-muted">按时段 · {displaySheets.length} 场</span>
       </div>
 
-      <div className="grid grid-cols-2 gap-2 border-b border-ed-border p-3">
-        <label className="block text-sm min-w-0">
-          <span className="block text-xs text-ed-muted mb-1">主播</span>
-          <select
-            value={hostFilter}
-            onChange={(e) => setHostFilter(e.target.value)}
-            className="w-full rounded-md border border-ed-border bg-ed-surface px-2.5 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
-          >
-            <option value="">全部主播</option>
-            {hosts.map((host) => (
-              <option key={host} value={host}>
-                {host}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block text-sm min-w-0">
-          <span className="block text-xs text-ed-muted mb-1">状态</span>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="w-full rounded-md border border-ed-border bg-ed-surface px-2.5 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
-          >
-            <option value="">全部状态</option>
-            <option value="pending">等待插件输入</option>
-            <option value="needs_review">待确认</option>
-            <option value="completed">已完成</option>
-            <option value="failed">识别失败</option>
-          </select>
-        </label>
-      </div>
-
-      <div className="flex-1 overflow-auto p-2">
+      <div className="flex-1 overflow-auto py-1.5">
         {initialLoading ? (
-          <div className="p-6 md:p-8 text-center text-sm text-ed-muted">
-            正在读取当天千川数据单…
-          </div>
+          <SheetListSkeleton />
         ) : loadError ? (
           <div role="alert" className="p-6 text-center text-sm md:p-8">
             <strong className="mb-1 block text-ed-danger">千川数据单读取失败</strong>
@@ -134,64 +66,44 @@ export function SheetList({
           </div>
         ) : sheets.length === 0 ? (
           <div className="p-4 md:p-6 text-center text-sm">
-            <strong className="block text-ed-ink mb-1">
-              当天暂无千川数据单
-            </strong>
-            <p className="text-ed-muted">对应直播场次生成后，会自动出现在这里。</p>
-          </div>
-        ) : displaySheets.length === 0 ? (
-          <div className="p-6 text-center text-sm text-ed-muted md:p-8">
-            <p>没有符合当前筛选条件的千川数据单</p>
-            <button
-              type="button"
-              onClick={() => {
-                setHostFilter("");
-                setStatusFilter("");
-              }}
-              className="mt-3 rounded-md border border-ed-border bg-ed-surface px-3 py-2 font-medium text-ed-ink"
+            <strong className="block text-ed-ink mb-1">{emptyTitle}</strong>
+            <p className="text-ed-muted">{emptyDescription}</p>
+            <a
+              href="/live-data"
+              className="mt-4 inline-flex items-center rounded-md bg-ed-primary px-4 py-2 text-sm font-semibold text-ed-surface hover:bg-ed-ink"
             >
-              清除筛选
-            </button>
+              查看直播数据
+            </a>
           </div>
         ) : (
-          <div className="space-y-1">
+          <div className="space-y-1 px-1.5">
             {displaySheets.map((sheet) => {
               const selected = Number(sheet.id) === Number(selectedId);
+              const status = sheetStatusPresentation(sheet.status, QIANCHUAN_STATUS_META);
+              const isContinuation = Number(sheet.segmentNo ?? sheet.segment_no ?? 1) > 1;
               return (
                 <div
                   key={sheet.id}
                   ref={selected ? selectedItemRef : null}
                   aria-current={selected ? "true" : undefined}
-                  className={`relative w-full rounded-lg border p-2 text-left transition-colors ${
+                  className={`relative w-full border-l-2 text-left transition-colors ${
                     selected
-                      ? "bg-ed-primary/5 border-ed-primary"
-                      : "bg-ed-surface border-ed-border hover:bg-ed-surface-soft"
+                      ? "border-ed-primary bg-ed-primary/5"
+                      : "border-transparent hover:bg-ed-surface-soft"
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedId(sheet.id)}
-                    className="w-full text-left"
+                    className="flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-sm font-medium text-ed-primary">
-                        {timeRange(sheet)}
-                      </span>
-                      <SheetStatusPresentation status={sheet.status} statusMeta={QIANCHUAN_STATUS_META} />
-                    </div>
-                    <div className="mt-1">
-                      <strong className="block text-sm text-ed-ink">
-                        {sheet.hostName}
-                      </strong>
-                      <span
-                        className="block truncate text-xs text-ed-muted"
-                        title={[sheet.roomName, sheet.accountName, sheet.operatorName].filter(Boolean).join(" · ")}
-                      >
-                        {[sheet.roomName, sheet.accountName, sheet.operatorName || "运营未填写"]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </span>
-                    </div>
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${dotToneClass[status.tone] || dotToneClass.neutral}`} aria-hidden="true" />
+                    <span className="shrink-0 whitespace-nowrap font-mono text-xs font-medium tabular-nums text-ed-ink">{timeRange(sheet)}</span>
+                    <span className="flex min-w-0 flex-1 items-center gap-1 text-sm text-ed-ink">
+                      <span className="truncate">{sheet.hostName}</span>
+                      {isContinuation ? <span className="shrink-0 rounded-md bg-ed-info-soft px-1 py-0.5 text-[10px] font-semibold text-ed-info">续</span> : null}
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap text-xs text-ed-muted">{status.label}</span>
                   </button>
                 </div>
               );

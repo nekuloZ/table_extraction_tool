@@ -361,7 +361,8 @@ test("千川列表只描述直播场次子单，不保留排班直连文案", ()
   assert.doesNotMatch(list, /正在生成当天千川数据单/);
   assert.doesNotMatch(list, /排班未生成千川数据单/);
   assert.doesNotMatch(list, /前往排班/);
-  assert.match(view, /张千川单/);
+  assert.match(list, /按时段 · \{displaySheets\.length\} 场/);
+  assert.doesNotMatch(view, /张千川单/);
   assert.doesNotMatch(view, /场排班/);
   assert.doesNotMatch(view, /按排班顺序补齐/);
 });

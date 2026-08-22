@@ -16,9 +16,12 @@ const component = fs.readFileSync(
   "utf8"
 );
 
-test("版本指标将修正与接播审计收在对应字段内，但不恢复旧的字段直写模型", () => {
+test("版本指标从 registry 分组渲染，并将修正与接播审计收在对应字段内", () => {
   assert.match(component, /registry\?\.fields/);
-  assert.match(component, /当前版本/);
+  assert.match(component, /registry\?\.groups/);
+  assert.match(component, /buildMetricLedgerGroups/);
+  assert.match(component, /MetricGroupAnchors/);
+  assert.match(component, /rounded-xl/);
   assert.match(component, /calculationDependencies/);
   assert.match(component, /缺少：/);
   assert.match(component, /value !== null/);
@@ -29,6 +32,7 @@ test("版本指标将修正与接播审计收在对应字段内，但不恢复�
   assert.match(component, /legacyCorrectionAudits/);
   assert.match(component, /continuationAudits/);
   assert.match(component, /function AuditTrail/);
+  assert.match(component, /审计明细/);
   assert.doesNotMatch(component, /function AuditHistory/);
   assert.match(component, /接播扣减/);
   assert.match(component, /本场累计值/);

@@ -14,8 +14,10 @@ import {
 } from "lucide-react";
 import { api } from "@/api";
 import { Layout } from "@/components/Layout";
+import { StatusBanner } from "@/components/StatusBanner";
 import { QianchuanModuleTabs } from "@/components/QianchuanModuleTabs";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
+import { formatDateTime } from "@/lib/format";
 
 const QIANCHUAN_HOME_URL = "https://qianchuan.jinritemai.com/";
 const EMPTY_FORM = {
@@ -26,19 +28,6 @@ const EMPTY_FORM = {
   planUrl: "",
 };
 
-function formatDateTime(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-  return new Intl.DateTimeFormat("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(date);
-}
-
 function hasAdvertiserContext(value) {
   try {
     return Boolean(new URL(value).searchParams.get("aavid"));
@@ -47,24 +36,6 @@ function hasAdvertiserContext(value) {
   }
 }
 
-function StatusMessage({ tone, children }) {
-  const error = tone === "error";
-  const Icon = error ? AlertTriangle : CheckCircle2;
-  return (
-    <div
-      role={error ? "alert" : "status"}
-      className={[
-        "flex items-start gap-2 rounded-lg border px-3 py-2 text-sm",
-        error
-          ? "border-ed-danger/30 bg-ed-danger-soft text-ed-danger"
-          : "border-ed-success/30 bg-ed-success-soft text-ed-success",
-      ].join(" ")}
-    >
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>{children}</span>
-    </div>
-  );
-}
 
 function PlanDialog({ open, rooms, plan, onClose, onSaved }) {
   const [form, setForm] = useState(EMPTY_FORM);
@@ -225,7 +196,7 @@ function PlanDialog({ open, rooms, plan, onClose, onSaved }) {
                   />
                 </label>
 
-                {error ? <StatusMessage tone="error">{error}</StatusMessage> : null}
+                {error ? <StatusBanner tone="error" icon={AlertTriangle}>{error}</StatusBanner> : null}
 
                 <div className="flex justify-end gap-2 pt-1">
                   <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
@@ -360,8 +331,8 @@ export function QianchuanPlansView() {
 
         <QianchuanModuleTabs />
 
-        {error ? <StatusMessage tone="error">{error}</StatusMessage> : null}
-        {notice ? <StatusMessage tone="success">{notice}</StatusMessage> : null}
+        {error ? <StatusBanner tone="error" icon={AlertTriangle}>{error}</StatusBanner> : null}
+        {notice ? <StatusBanner tone="success" icon={CheckCircle2}>{notice}</StatusBanner> : null}
 
         <Card className="overflow-hidden rounded-lg border border-ed-border bg-ed-surface p-0 shadow-sm">
           <div className="flex min-h-14 items-center justify-between gap-3 border-b border-ed-border px-4 py-3">

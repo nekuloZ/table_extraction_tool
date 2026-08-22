@@ -218,6 +218,48 @@ function createSnapshotService(metrics = {}) {
   };
 }
 
+test("千川插件目标的 inputSchemaVersion 直接来自 metric registry", async () => {
+  const repository = createMemoryRepository([
+    {
+      id: 1,
+      revision: 7,
+      business_date: "2026-08-21",
+      live_data_sheet_id: 11,
+      room_name: "直播间 1",
+      status: "pending",
+    },
+  ]);
+  const issued = [];
+  const service = createQianchuanDataSheetService({
+    pool: { connect() { throw new Error("此路径不应开启事务"); } },
+    repository,
+    scheduleRepository: {},
+    liveDataSheetRepository: {
+      async listByIds(ids) {
+        return ids.map((id) => ({
+          id,
+          schedule_entry_id: 1,
+          has_actual_input: true,
+          occurrence_state: "recorded",
+        }));
+      },
+    },
+    inputVersionRepository: {},
+    inputVersioningService: {
+      async issuePluginToken(input) {
+        issued.push(input);
+        return "signed-token";
+      },
+    },
+    versionRepository: {},
+  });
+
+  const result = await service.listPluginInputTargets("2026-08-21");
+  assert.equal(result.targets.length, 1);
+  assert.equal(result.targets[0].inputSchemaVersion, "qianchuan-v1");
+  assert.equal(issued[0].inputSchemaVersion, "qianchuan-v1");
+});
+
 test("千川服务不再提供手工场次编辑入口", () => {
   const repository = createMemoryRepository([
     {

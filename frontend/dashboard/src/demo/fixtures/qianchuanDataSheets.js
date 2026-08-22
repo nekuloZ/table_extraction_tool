@@ -38,7 +38,7 @@ function buildQianchuanMetrics() {
     qianchuanNetDealOrders: Math.max(0, dealOrders - Math.round(dealOrders * 0.1)),
     qianchuanPaymentRoi: spend ? qianchuanPaidAmount / spend : 0,
     qianchuanNetRevenueRoi: spend ? netPaidAmount / spend : 0,
-    qianchuanCpm: exposure ? (spend / exposure) * 1000 : 0,
+    qianchuanCostPerThousandExposure: exposure ? (spend / exposure) * 1000 : 0,
     qianchuanGpm: viewers ? (qianchuanPaidAmount / viewers) * 1000 : 0,
     qianchuanGmv: qianchuanPaidAmount,
     qianchuanNetRevenue: netPaidAmount,

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { createMatcher, runQuickReplyRegression } from "@/comment-analysis/commentMatcher";
 import { copyText } from "@/comment-analysis/lib/copyText";
+import { StatusBanner } from "@/components/StatusBanner";
 import { api } from "@/api";
 
 const BASELINE_COVERAGE = 0.942;
@@ -254,13 +255,9 @@ export function QuickReplyTab({ entries, onNoMatchLogged }) {
       </div>
 
       {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-ed-danger/35 bg-ed-danger-soft px-3 py-2.5 text-sm text-ed-danger"
-        >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div className="whitespace-pre-wrap">{error}</div>
-        </div>
+        <StatusBanner tone="error" icon={AlertTriangle}>
+          <span className="whitespace-pre-wrap">{error}</span>
+        </StatusBanner>
       )}
 
       {singleResult && (

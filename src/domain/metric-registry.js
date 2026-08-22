@@ -17,11 +17,21 @@ function createMetricRegistry({
   inputMetricKeys,
   calculatedMetricKeys = [],
   completionRequiredKeys = [],
+  groups = [],
   groupForDefinition = (definition) => definition.module || "base",
 }) {
   const inputKeys = new Set(inputMetricKeys);
   const calculatedKeys = new Set(calculatedMetricKeys);
   const completionKeys = new Set(completionRequiredKeys);
+  const registryGroups = [...groups]
+    .map((group) => ({
+      key: String(group.key),
+      section: group.section === "calculated" ? "calculated" : "input",
+      label: String(group.label),
+      order: Number.isFinite(Number(group.order)) ? Number(group.order) : 0,
+    }))
+    .sort((left, right) => left.order - right.order || left.key.localeCompare(right.key));
+  const groupKeys = new Set(registryGroups.map((group) => group.key));
   const fields = definitions.map((definition) => ({
     key: definition.key,
     label: definition.label,
@@ -32,6 +42,13 @@ function createMetricRegistry({
     requiredForCompletion: completionKeys.has(definition.key),
     calculationDependencies: [...(definition.calculationDependencies || [])],
   }));
+  if (groups.length) {
+    for (const field of fields) {
+      if (!groupKeys.has(field.group)) {
+        throw new Error(`METRIC_GROUP_UNKNOWN:${domain}:${field.key}:${field.group}`);
+      }
+    }
+  }
   const fieldByKey = Object.fromEntries(fields.map((field) => [field.key, field]));
   const metricDefinitionMap = Object.fromEntries(
     definitions.map((definition) => [definition.key, definition])
@@ -67,6 +84,7 @@ function createMetricRegistry({
     return {
       domain,
       schemaVersion,
+      groups: registryGroups.map((group) => ({ ...group })),
       fields: fields.map((field) => ({ ...field })),
     };
   }
@@ -74,6 +92,7 @@ function createMetricRegistry({
   return Object.freeze({
     domain,
     schemaVersion,
+    groups: Object.freeze(registryGroups),
     fields: Object.freeze(fields),
     inputMetricKeys: Object.freeze([...inputKeys]),
     calculatedMetricKeys: Object.freeze([...calculatedKeys]),

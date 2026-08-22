@@ -1248,7 +1248,7 @@ function createQianchuanDataSheetService({
 
     async listPluginInputTargets(value = toShanghaiDate(now())) {
       const day = await this.listDay(value);
-      const inputSchemaVersion = "qianchuan-v1";
+      const inputSchemaVersion = QIANCHUAN_METRIC_REGISTRY.schemaVersion;
       const targets = await Promise.all(
         day.sheets.map(async (sheet) => {
           const submissionKey = `plugin:qianchuan:${sheet.id}:${crypto.randomUUID()}`;

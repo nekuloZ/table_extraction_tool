@@ -74,7 +74,8 @@ test("版本指标完全由服务端 registry 驱动，并明确区分缺失和�
   const metrics = source("sheets", "MetricVersionMetrics.jsx");
 
   assert.match(metrics, /registry\?\.fields/);
-  assert.match(metrics, /field\.group/);
+  assert.match(metrics, /registry\?\.groups/);
+  assert.match(metrics, /buildMetricLedgerGroups/);
   assert.match(metrics, /待补录/);
   assert.match(metrics, /缺少：/);
   assert.match(metrics, /calculationDependencies/);
@@ -89,8 +90,8 @@ test("接播审计链保持中性，只有 OCR 或人工修正才使用警告底
   const metrics = source("sheets", "MetricVersionMetrics.jsx");
 
   assert.match(metrics, /const isCorrectionAudit = audit && audit\.sourceType !== "continuation"/);
-  assert.match(metrics, /isCorrectionAudit \? "bg-ed-warning-soft\/35" : "bg-ed-surface"/);
-  assert.match(metrics, /isContinuation \? "border-ed-border" : "border-ed-warning\/25"/);
+  assert.match(metrics, /isCorrectionAudit \? "border-ed-warning\/45 border-l-4" : "border-ed-border"/);
+  assert.match(metrics, /isContinuation \? "border-ed-border text-ed-muted" : "border-ed-warning\/30 text-ed-warning"/);
   assert.match(metrics, /isCorrectionAudit \? "text-ed-warning" : "text-ed-muted"/);
 });
 
@@ -157,16 +158,19 @@ test("直播与千川通过同一数据单域标签切换，并使用紧凑分�
   assert.match(tabs, /直播数据/);
   assert.match(tabs, /千川数据/);
   assert.match(tabs, /businessDate/);
-  assert.match(liveView, /DataSheetDomainTabs/);
-  assert.match(qianchuanView, /DataSheetDomainTabs/);
+  assert.match(tabs, /buildDataSheetDomainDestination/);
+  assert.match(liveView, /SheetWorkbenchView/);
+  assert.match(qianchuanView, /SheetWorkbenchView/);
+  assert.match(liveView, /domain: "live"/);
+  assert.match(qianchuanView, /domain: "qianchuan"/);
   assert.match(liveList, /lg:w-\[280px\]/);
   assert.match(qianchuanList, /lg:w-\[280px\]/);
   assert.doesNotMatch(sidebar, /to: "\/qianchuan-data", label: "千川数据"/);
   assert.doesNotMatch(liveList, /sheet\.productName/);
-  assert.match(liveList, /sheet\.operatorName/);
-  assert.match(metrics, /ledgerGroups/);
-  assert.match(metrics, /经营结果/);
-  // 十项经营指标在宽屏按五列排列，避免账本尾部出现大块空白。
+  assert.doesNotMatch(liveList, /sheet\.operatorName/);
+  assert.match(metrics, /buildMetricLedgerGroups/);
+  assert.match(metrics, /MetricGroupAnchors/);
+  // 长组在宽屏按五列排列，避免账本尾部出现大块空白。
   assert.match(metrics, /2xl:grid-cols-5/);
   assert.doesNotMatch(metrics, /lg:grid-cols-2/);
 });

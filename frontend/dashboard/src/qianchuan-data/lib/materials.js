@@ -1,3 +1,7 @@
+import { formatDateTime, formatNumber, formatPercent } from "../../lib/format.js";
+
+export { formatDateTime, formatNumber, formatPercent };
+
 export const EMPTY_ANALYSIS = {
   scope: {},
   summary: {},
@@ -268,13 +272,6 @@ export function uniqueText(values) {
   );
 }
 
-export function formatNumber(value) {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) {
-    return "-";
-  }
-  return Number(value).toLocaleString("zh-CN");
-}
-
 export function compactAxisValue(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return "";
@@ -298,25 +295,6 @@ export function formatRatio(value) {
     return "-";
   }
   return Number(value).toFixed(2);
-}
-
-export function formatPercent(value) {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) {
-    return "-";
-  }
-  return `${Number(value).toFixed(2)}%`;
-}
-
-export function formatDateTime(value) {
-  if (!value) return "-";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 export function formatDateOnly(value) {

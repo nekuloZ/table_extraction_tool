@@ -5,6 +5,7 @@ import DateRangeFilter, {
 } from "@/comparison/components/DateRangeFilter";
 import { resolveDateRange } from "@/comparison/dateRange";
 import { Layout } from "@/components/Layout";
+import { StatusBanner } from "@/components/StatusBanner";
 import { QianchuanModuleTabs } from "@/components/QianchuanModuleTabs";
 import {
   FilterSelect,
@@ -13,7 +14,6 @@ import {
   MetricCell,
   MetricSelect,
   SegmentedControl,
-  StatusBanner,
 } from "@/qianchuan-data/components/QianchuanMaterialsControls";
 import { TrendComparisonChart } from "@/qianchuan-data/components/QianchuanMaterialsChart";
 import {
