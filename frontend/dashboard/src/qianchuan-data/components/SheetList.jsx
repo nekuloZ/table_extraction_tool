@@ -1,15 +1,6 @@
 import { timeRange } from "@/lib/date";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
-import { sheetStatusPresentation } from "@/components/SheetStatusPresentation";
-
-const dotToneClass = {
-  success: "bg-ed-success",
-  warning: "bg-ed-warning",
-  danger: "bg-ed-danger",
-  info: "bg-ed-info",
-  neutral: "bg-ed-muted",
-  muted: "bg-ed-muted",
-};
+import { SheetStatusPresentation } from "@/components/SheetStatusPresentation";
 
 function SheetListSkeleton() {
   return (
@@ -38,18 +29,53 @@ export function SheetList({
   emptyDescription = "对应直播场次生成后，会自动出现在这里。",
 }) {
   const displaySheets = sheets;
+  const total = displaySheets.length;
+  const processed = displaySheets.filter((sheet) => sheet.status === "completed").length;
+  const percent = total ? Math.round((processed / total) * 100) : 0;
 
   return (
     <aside
       aria-busy={initialLoading || refreshing}
       className={`${mobileActive ? "flex" : "hidden"} h-full w-full flex-col border-r border-ed-border bg-ed-surface lg:flex lg:min-w-[260px] lg:w-[280px]`}
     >
-      <div className="flex items-center justify-between border-b border-ed-border px-3 py-2.5">
-        <h2 className="text-sm font-bold text-ed-ink">当天千川单</h2>
-        <span className="text-xs tabular-nums text-ed-muted">按时段 · {displaySheets.length} 场</span>
+      <div className="border-b border-ed-border p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-semibold text-ed-muted">按时段排序</p>
+            <h2 className="text-lg font-bold text-ed-ink">当天千川单</h2>
+          </div>
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-ed-primary/10 text-sm font-semibold tabular-nums text-ed-primary">
+            {total}
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-ed-muted">当天进度</span>
+            <strong className="tabular-nums text-ed-ink">
+              {processed} / {total}
+            </strong>
+          </div>
+          <div
+            className="h-2 overflow-hidden rounded-full bg-ed-border"
+            aria-label={`当天进度 ${processed} / ${total}`}
+          >
+            <div
+              className="h-full bg-ed-primary transition-[width]"
+              style={{ width: `${percent}%` }}
+            />
+          </div>
+          <p className="text-xs text-ed-muted">
+            {total === 0
+              ? "当天暂无千川数据单"
+              : processed === total
+                ? "当天千川单已全部完成"
+                : `待处理 ${total - processed} 张千川单`}
+          </p>
+        </div>
       </div>
 
-      <div className="flex-1 overflow-auto py-1.5">
+      <div className="flex-1 overflow-auto p-2">
         {initialLoading ? (
           <SheetListSkeleton />
         ) : loadError ? (
@@ -76,34 +102,55 @@ export function SheetList({
             </a>
           </div>
         ) : (
-          <div className="space-y-1 px-1.5">
+          <div className="space-y-1">
             {displaySheets.map((sheet) => {
               const selected = Number(sheet.id) === Number(selectedId);
-              const status = sheetStatusPresentation(sheet.status, QIANCHUAN_STATUS_META);
               const isContinuation = Number(sheet.segmentNo ?? sheet.segment_no ?? 1) > 1;
               return (
                 <div
                   key={sheet.id}
                   ref={selected ? selectedItemRef : null}
                   aria-current={selected ? "true" : undefined}
-                  className={`relative w-full border-l-2 text-left transition-colors ${
+                  className={`relative w-full rounded-lg border p-2 text-left transition-colors ${
                     selected
                       ? "border-ed-primary bg-ed-primary/5"
-                      : "border-transparent hover:bg-ed-surface-soft"
+                      : "border-ed-border bg-ed-surface hover:bg-ed-surface-soft"
                   }`}
                 >
                   <button
                     type="button"
                     onClick={() => setSelectedId(sheet.id)}
-                    className="flex min-h-10 w-full items-center gap-2.5 px-3 py-2 text-left"
+                    className="w-full text-left"
                   >
-                    <span className={`h-2 w-2 shrink-0 rounded-full ${dotToneClass[status.tone] || dotToneClass.neutral}`} aria-hidden="true" />
-                    <span className="shrink-0 whitespace-nowrap font-mono text-xs font-medium tabular-nums text-ed-ink">{timeRange(sheet)}</span>
-                    <span className="flex min-w-0 flex-1 items-center gap-1 text-sm text-ed-ink">
-                      <span className="truncate">{sheet.hostName}</span>
-                      {isContinuation ? <span className="shrink-0 rounded-md bg-ed-info-soft px-1 py-0.5 text-[10px] font-semibold text-ed-info">续</span> : null}
-                    </span>
-                    <span className="shrink-0 whitespace-nowrap text-xs text-ed-muted">{status.label}</span>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-mono text-sm font-medium tabular-nums text-ed-primary">
+                        {timeRange(sheet)}
+                      </span>
+                      <SheetStatusPresentation
+                        status={sheet.status}
+                        statusMeta={QIANCHUAN_STATUS_META}
+                      />
+                    </div>
+                    <div className="mt-1 min-w-0">
+                      <span className="flex min-w-0 items-center gap-1">
+                        <strong className="truncate text-sm text-ed-ink">{sheet.hostName}</strong>
+                        {isContinuation ? (
+                          <span className="shrink-0 rounded-md bg-ed-info-soft px-1 py-0.5 text-[10px] font-semibold text-ed-info">
+                            续播
+                          </span>
+                        ) : null}
+                      </span>
+                      <span
+                        className="block truncate text-xs text-ed-muted"
+                        title={[sheet.roomName, sheet.accountName, sheet.operatorName]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      >
+                        {[sheet.roomName, sheet.accountName, sheet.operatorName || "运营未填写"]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </div>
                   </button>
                 </div>
               );
