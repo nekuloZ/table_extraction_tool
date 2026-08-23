@@ -12,6 +12,7 @@
       chrome,
       collectorTaskCaptureMessage,
       collectorTaskPingMessage,
+      compassDetailResolveTimeoutMs,
       compassIdentityMainBridgeFile,
       contentScriptFiles,
       detachDebugger,
@@ -21,6 +22,13 @@
       wait,
       waitForTabComplete,
     } = dependencies;
+    const compassDetailPrepareTimeoutMs = Number.isFinite(Number(dependencies.compassDetailPrepareTimeoutMs))
+      ? Math.max(1, Number(dependencies.compassDetailPrepareTimeoutMs))
+      : 45 * 1000;
+    const compassDetailTimeoutMs = Number.isFinite(Number(compassDetailResolveTimeoutMs))
+      ? Math.max(1, Number(compassDetailResolveTimeoutMs))
+      : 15 * 1000;
+    let compassClickProbeSequence = 0;
 
     async function ensureCollectorContentScript(tab) {
       try {
@@ -434,6 +442,176 @@
       return compassDetailProfileUrlFromResponse(response);
     }
 
+    function compassDetailError(code, message, clickEvidence = null) {
+      const error = new Error(message);
+      error.code = code;
+      if (clickEvidence) error.clickEvidence = clickEvidence;
+      return error;
+    }
+
+    function compassClickProbeKey() {
+      compassClickProbeSequence += 1;
+      return "jarvis-compass-click-" + Date.now() + "-" + compassClickProbeSequence;
+    }
+
+    async function evaluateCompassClickProbe(tabId, action, probe = {}) {
+      const expression = `(() => {
+        const key = ${JSON.stringify(String(probe.key || ""))};
+        const store = globalThis.__jarvisCompassClickProbes || (globalThis.__jarvisCompassClickProbes = {});
+        const compact = (entry) => entry ? ({
+          phase: entry.phase || "armed",
+          targetMatched: Boolean(entry.targetMatched),
+          trusted: entry.trusted === true,
+          eventTypes: Array.isArray(entry.eventTypes) ? entry.eventTypes.slice(0, 4) : [],
+          rowIndex: Number.isInteger(entry.rowIndex) ? entry.rowIndex : null,
+          contextLost: Boolean(entry.contextLost),
+          inputDispatched: Boolean(entry.inputDispatched),
+        }) : null;
+        const clear = () => {
+          const entry = store[key];
+          if (!entry) return null;
+          document.removeEventListener("pointerdown", entry.listener, true);
+          document.removeEventListener("mousedown", entry.listener, true);
+          document.removeEventListener("mouseup", entry.listener, true);
+          document.removeEventListener("click", entry.listener, true);
+          delete store[key];
+          return compact(entry);
+        };
+        if (${JSON.stringify(action)} === "clear") return clear();
+        if (${JSON.stringify(action)} === "read") return compact(store[key]);
+        clear();
+        const expected = ${JSON.stringify({
+          clientX: Number(probe.clientX),
+          clientY: Number(probe.clientY),
+          rowIndex: Number(probe?.rowFingerprint?.rowIndex),
+          accountName: String(probe?.rowFingerprint?.accountName || ""),
+        })};
+        const rowAtIndex = Array.from(document.querySelectorAll("tbody tr"))
+          .filter((row) => !row.classList.contains("aurora-table-measure-row"))[expected.rowIndex] || null;
+        const pointTarget = document.elementFromPoint(expected.clientX, expected.clientY);
+        const button = pointTarget && pointTarget.closest ? pointTarget.closest("button, a") : null;
+        const targetMatched = Boolean(
+          rowAtIndex && button && rowAtIndex.contains(button) &&
+          String(button.textContent || "").trim() === "查看详情" &&
+          (!expected.accountName || String(rowAtIndex.innerText || "").replace(/\\s+/g, "").includes(expected.accountName))
+        );
+        const entry = {
+          phase: "armed",
+          targetMatched,
+          trusted: false,
+          eventTypes: [],
+          rowIndex: Number.isInteger(expected.rowIndex) ? expected.rowIndex : null,
+          inputDispatched: false,
+          listener: null,
+        };
+        entry.listener = (event) => {
+          const eventButton = event.target && event.target.closest ? event.target.closest("button, a") : null;
+          if (!targetMatched || eventButton !== button) return;
+          entry.eventTypes.push(event.type);
+          entry.trusted = entry.trusted || event.isTrusted === true;
+          entry.phase = event.type === "click" ? "delivered" : "dispatching";
+        };
+        store[key] = entry;
+        document.addEventListener("pointerdown", entry.listener, true);
+        document.addEventListener("mousedown", entry.listener, true);
+        document.addEventListener("mouseup", entry.listener, true);
+        document.addEventListener("click", entry.listener, true);
+        return compact(entry);
+      })()`;
+      const response = await sendDebuggerCommand(tabId, "Runtime.evaluate", {
+        expression,
+        returnByValue: true,
+        awaitPromise: true,
+      });
+      return response?.result?.value || null;
+    }
+
+    // content script 只能产生 isTrusted=false 的 DOM 事件。罗盘“查看详情”入口
+    // 会忽略该类事件，因此由已附着的 CDP 在精确匹配行的按钮坐标发出浏览器输入。
+    async function dispatchTrustedCompassDetailClick(tabId, clickTarget = {}) {
+      const clientX = Number(clickTarget.clientX);
+      const clientY = Number(clickTarget.clientY);
+      if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
+        const error = new Error("罗盘榜单详情入口未返回可点击坐标");
+        error.code = "detail_entry_not_clickable";
+        throw error;
+      }
+      await sendDebuggerCommand(tabId, "Input.dispatchMouseEvent", {
+        type: "mouseMoved",
+        x: clientX,
+        y: clientY,
+        button: "none",
+        buttons: 0,
+      });
+      await sendDebuggerCommand(tabId, "Input.dispatchMouseEvent", {
+        type: "mousePressed",
+        x: clientX,
+        y: clientY,
+        button: "left",
+        buttons: 1,
+        clickCount: 1,
+      });
+      // mousePressed 与 mouseReleased 之间不能插入 Runtime.evaluate。真实 Edge 中，
+      // evaluate 可能等待当前输入分派结束，而页面只有收到 mouseReleased 才会结束该次
+      // 输入，最终形成互相等待并吃满详情跳转超时。
+      await sendDebuggerCommand(tabId, "Input.dispatchMouseEvent", {
+        type: "mouseReleased",
+        x: clientX,
+        y: clientY,
+        button: "left",
+        buttons: 0,
+        clickCount: 1,
+      });
+      return true;
+    }
+
+    async function readCompassClickEvidence(tabId, clickProbe, timeoutMs = 1200) {
+      let timeoutId = null;
+      const timeout = new Promise((resolve) => {
+        timeoutId = setTimeout(() => resolve(null), timeoutMs);
+      });
+      try {
+        return await Promise.race([
+          evaluateCompassClickProbe(tabId, "read", clickProbe).catch(() => null),
+          timeout,
+        ]);
+      } finally {
+        if (timeoutId) clearTimeout(timeoutId);
+      }
+    }
+
+    function compassClickDelivered(clickEvidence) {
+      if (clickEvidence?.contextLost) {
+        return clickEvidence?.targetMatched === true && clickEvidence?.trusted === true &&
+          clickEvidence?.eventTypes?.some((type) => type === "pointerdown" || type === "mousedown");
+      }
+      return clickEvidence?.targetMatched === true && clickEvidence?.trusted === true &&
+        clickEvidence?.eventTypes?.includes("click");
+    }
+
+    async function compassClickProbeContextLost(tab) {
+      const currentTab = await chrome.tabs.get(tab.id).catch(() => null);
+      return Boolean(
+        currentTab?.id &&
+        String(currentTab.url || "") &&
+        String(currentTab.url || "") !== String(tab.url || "")
+      );
+    }
+
+    function compassPrepareTimeout(triggerPromise) {
+      let timeoutId = null;
+      const timeout = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => reject(compassDetailError(
+          "COMPASS_DETAIL_TARGET_PREPARE_TIMEOUT",
+          "罗盘未在限定时间内完成企业号精确定位，未执行“查看详情”点击",
+          { phase: "target_prepare_timeout", targetMatched: false, trusted: false, eventTypes: [] }
+        )), compassDetailPrepareTimeoutMs);
+      });
+      return Promise.race([triggerPromise, timeout]).finally(() => {
+        if (timeoutId) clearTimeout(timeoutId);
+      });
+    }
+
     async function resolveCompassDetailProfileUrl(tab, trigger) {
       if (!tab?.id) throw new Error("没有找到罗盘榜单标签页");
       let attached = false;
@@ -441,16 +619,61 @@
       let timeoutId = null;
       let triggerResult = null;
       let triggerPromise = null;
-      const existingTabIds = await compassOpenTabIds();
+      let clickProbe = null;
+      let clickEvidence = null;
+      let existingTabIds = null;
       try {
-        await attachDebugger(tab.id);
+        try {
+          await attachDebugger(tab.id);
+        } catch (error) {
+          throw compassDetailError(
+            "COMPASS_DETAIL_DEBUGGER_UNAVAILABLE",
+            "无法接管罗盘页面以执行“查看详情”点击，请关闭其它调试工具后重试",
+            { phase: "debugger_unavailable", targetMatched: false, trusted: false, eventTypes: [] }
+          );
+        }
         attached = true;
-        await sendDebuggerCommand(tab.id, "Fetch.enable", {
-          patterns: [{
-            urlPattern: "*business_api/home/buyin_author_skip*",
-            requestStage: "Response",
-          }],
-        });
+        try {
+          await sendDebuggerCommand(tab.id, "Fetch.enable", {
+            patterns: [{
+              urlPattern: "*business_api/home/buyin_author_skip*",
+              requestStage: "Response",
+            }],
+          });
+        } catch (error) {
+          throw compassDetailError(
+            "COMPASS_DETAIL_DEBUGGER_UNAVAILABLE",
+            "无法监听罗盘详情跳转，请关闭其它调试工具后重试",
+            { phase: "debugger_unavailable", targetMatched: false, trusted: false, eventTypes: [] }
+          );
+        }
+        // 先完成“名称搜索 -> Author ID + rowIndex 精确定位 -> 目标按钮坐标”这一步。
+        // 不能把它与真实点击后的跳转计时混在一起：前者超时意味着没有点，后者才是
+        // 平台接受点击却未打开详情页。准备超时后不再允许异步 trigger 继续点击页面。
+        triggerResult = await compassPrepareTimeout(Promise.resolve(trigger()));
+        clickProbe = {
+          key: compassClickProbeKey(),
+          ...(triggerResult?.clickTarget || {}),
+        };
+        try {
+          clickEvidence = await evaluateCompassClickProbe(tab.id, "arm", clickProbe);
+        } catch (error) {
+          throw compassDetailError(
+            "COMPASS_DETAIL_DEBUGGER_UNAVAILABLE",
+            "无法确认罗盘“查看详情”点击目标，请关闭其它调试工具后重试",
+            { phase: "probe_unavailable", targetMatched: false, trusted: false, eventTypes: [] }
+          );
+        }
+        if (!clickEvidence?.targetMatched) {
+          throw compassDetailError(
+            "COMPASS_DETAIL_CLICK_NOT_DELIVERED",
+            "罗盘“查看详情”入口未处于预期企业号行，已停止采集以避免错采",
+            clickEvidence || { phase: "armed", targetMatched: false, trusted: false, eventTypes: [] }
+          );
+        }
+        // 搜索和精确身份定位可能持续数秒。只在真实点击前记录标签页基线，缩小
+        // “本次新增详情页”的因果窗口，避免把准备阶段用户打开的页面算进来。
+        existingTabIds = await compassOpenTabIds();
         const resolution = await new Promise((resolve, reject) => {
           let settled = false;
           const finish = (callback, value) => {
@@ -480,37 +703,84 @@
             })();
           };
           chrome.debugger.onEvent.addListener(listener);
-          timeoutId = setTimeout(
-            () => finish(reject, new Error("罗盘“查看详情”未在限定时间内返回达人主页")),
-            15 * 1000
-          );
-          triggerPromise = Promise.resolve(trigger())
-            .then((result) => {
-              triggerResult = result;
-              // 罗盘已出现“直接在当前/新标签页打开 Buyin 主页”的行为，不会产生
-              // buyin_author_skip 回包。只接受本次点击后出现的主页，避免把已有标签误判为成功。
-              void (async () => {
-                while (!settled) {
-                  const directTab = await findCompassDirectDetailProfileTab(tab, existingTabIds);
-                  if (directTab) {
-                    finish(resolve, { profileUrl: String(directTab.url), source: "direct_navigation" });
-                    return;
-                  }
-                  await wait(250);
+          // 在发出输入前就监听直接导航，避免详情页打开后读取旧 document 的点击证据
+          // 阻塞，从而错过本次新增的 Buyin 标签页。
+          void (async () => {
+            while (!settled) {
+              const directTab = await findCompassDirectDetailProfileTab(tab, existingTabIds);
+              if (directTab) {
+                finish(resolve, { profileUrl: String(directTab.url), source: "direct_navigation" });
+                return;
+              }
+              await wait(250);
+            }
+          })().catch((error) => finish(reject, error));
+          timeoutId = setTimeout(() => {
+            void (async () => {
+              const finalEvidence = await readCompassClickEvidence(tab.id, clickProbe);
+              if (finalEvidence) {
+                clickEvidence = {
+                  ...finalEvidence,
+                  inputDispatched: clickEvidence?.inputDispatched === true,
+                };
+              }
+              const error = compassClickDelivered(clickEvidence)
+                ? compassDetailError(
+                  "COMPASS_DETAIL_NO_TRANSITION",
+                  "罗盘“查看详情”已点击，但未在限定时间内打开达人主页",
+                  clickEvidence
+                )
+                : compassDetailError(
+                  "COMPASS_DETAIL_CLICK_NOT_DELIVERED",
+                  "罗盘未确认收到可信的“查看详情”点击，请刷新页面和插件后重试",
+                  clickEvidence || { phase: "unknown", targetMatched: false, trusted: false, eventTypes: [] }
+                );
+              finish(reject, error);
+            })().catch((error) => finish(reject, error));
+          }, compassDetailTimeoutMs);
+          triggerPromise = Promise.resolve()
+            .then(async () => {
+              try {
+                clickEvidence = { ...clickEvidence, phase: "dispatching", inputDispatched: false };
+                await dispatchTrustedCompassDetailClick(tab.id, triggerResult?.clickTarget);
+                clickEvidence = { ...clickEvidence, inputDispatched: true };
+              } catch (error) {
+                throw compassDetailError(
+                  "COMPASS_DETAIL_DEBUGGER_UNAVAILABLE",
+                  "无法向罗盘页面发送“查看详情”点击，请关闭其它调试工具后重试",
+                  clickEvidence
+                );
+              }
+              try {
+                const deliveredEvidence = await readCompassClickEvidence(tab.id, clickProbe);
+                if (deliveredEvidence) {
+                  clickEvidence = {
+                    ...deliveredEvidence,
+                    inputDispatched: clickEvidence?.inputDispatched === true,
+                  };
                 }
-              })().catch((error) => finish(reject, error));
+                else if (await compassClickProbeContextLost(tab)) clickEvidence = { ...clickEvidence, contextLost: true };
+              } catch (error) {
+                // 当前标签直跳会销毁旧 document；继续检查当前标签，不把这类成功路径误报为点击失败。
+                if (await compassClickProbeContextLost(tab)) clickEvidence = { ...clickEvidence, contextLost: true };
+              }
             })
             .catch((error) => { finish(reject, error); });
         });
         await triggerPromise;
         return {
           profileUrl: resolution.profileUrl,
-          detail: triggerResult || {},
+          detail: triggerResult?.detail || triggerResult || {},
           resolutionSource: resolution.source,
+          clickEvidence,
         };
+      } catch (error) {
+        if (!error?.clickEvidence && clickEvidence) error.clickEvidence = clickEvidence;
+        throw error;
       } finally {
         if (timeoutId) clearTimeout(timeoutId);
         if (listener) chrome.debugger.onEvent.removeListener(listener);
+        if (attached && clickProbe) await evaluateCompassClickProbe(tab.id, "clear", clickProbe).catch(() => {});
         if (attached) await sendDebuggerCommand(tab.id, "Fetch.disable").catch(() => {});
         if (attached) await detachDebugger(tab.id);
       }
@@ -563,7 +833,10 @@
             error.code = response.data.errorCode;
             throw error;
           }
-          return response.data?.detail || {};
+          return {
+            detail: response.data?.detail || {},
+            clickTarget: response.data?.clickTarget || {},
+          };
         });
         const detailEntryUrl = resolvedDetail.profileUrl;
         detailTab = await chrome.tabs.create({ url: detailEntryUrl, active: false, windowId: tab.windowId });
@@ -605,15 +878,23 @@
             pageUrl: tab.url || "",
             detailPageUrl,
             detailResolutionSource: resolvedDetail.resolutionSource,
+            clickEvidence: resolvedDetail.clickEvidence || null,
             capturedAt: new Date().toISOString(),
           },
         };
       } catch (error) {
+        const clickEvidence = error?.clickEvidence || null;
         return {
           failure: {
             status: "failed",
             errorCode: String(error?.code || "compass_detail_failed"),
             errorMessage: error?.message || "罗盘达人详情采集失败",
+          },
+          evidenceSnapshot: {
+            pageRoute: "compass",
+            pageUrl: tab.url || "",
+            ...(clickEvidence ? { clickEvidence } : {}),
+            capturedAt: new Date().toISOString(),
           },
         };
       } finally {
@@ -653,6 +934,7 @@
       collectorHistoryIncompleteFailure,
       ensureCollectorContentScript,
       ensureCompassIdentityMainBridge,
+      dispatchTrustedCompassDetailClick,
     };
   }
 

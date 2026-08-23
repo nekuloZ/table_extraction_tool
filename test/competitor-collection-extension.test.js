@@ -195,11 +195,16 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(readExtensionFile("manifest.json"), /compass-identity-main-bridge\.js/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /__reactFiber\$/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /author\.author_id/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /\.map\(\(row, rowIndex\) =>/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /rowIndex,/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /comparable\(candidate\.name\) !== comparable\(visible\.name\)/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /const seeds = \[row, \.\.\.row\.querySelectorAll\("\*"\)\]/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /async function waitForRankResultsSettled\(beforeSignature, timeoutMs = 12000\)/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /await sleep\(700\)/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /await waitForRankResultsSettled\(beforeSignature\)/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /comparable\(input\.value\) === comparable\(query\)/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /currentCandidates\.some\(\(candidate\) => comparable\(candidate\.name\) === comparable\(query\)\)/);
+  assert.match(readExtensionFile("compass-identity-main-bridge.js"), /window\[INSTALLED_KEY\] === BRIDGE_VERSION/);
   assert.doesNotMatch(readExtensionFile("compass-identity-main-bridge.js"), /comparable\(visible\.name\) !== expected/);
   assert.match(background, /\[identity-lookup\] completed/);
   assert.match(content, /IDENTITY_LOOKUP_SEARCH_COMPASS/);
@@ -224,6 +229,11 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(readBackgroundSources(), /Fetch\.getResponseBody/);
   assert.match(readBackgroundSources(), /Fetch\.continueRequest/);
   assert.match(readBackgroundSources(), /Fetch\.disable/);
+  assert.match(readBackgroundSources(), /Runtime\.evaluate/);
+  assert.match(readBackgroundSources(), /COMPASS_DETAIL_CLICK_NOT_DELIVERED/);
+  assert.match(readBackgroundSources(), /COMPASS_DETAIL_TARGET_PREPARE_TIMEOUT/);
+  assert.match(readBackgroundSources(), /COMPASS_DETAIL_NO_TRANSITION/);
+  assert.match(readBackgroundSources(), /COMPASS_DETAIL_DEBUGGER_UNAVAILABLE/);
   assert.match(readBackgroundSources(), /async function readCompassDetailProfileUrlFromFetch/);
   assert.match(readBackgroundSources(), /function isBuyinDarenProfileUrl/);
   assert.match(readBackgroundSources(), /xdLogin/);

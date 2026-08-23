@@ -14,7 +14,6 @@
       cellText,
       setNativeInputValue,
       waitForInputValueSettled,
-      clickElement,
       imageUrlFromElement,
       isCompassCompetitorRankPage,
       compassDomDiagnostic,
@@ -208,19 +207,13 @@
       );
     }
 
-    function compassMatchedRowIndex(rows, headers, accountName, candidates, candidate) {
-      const candidateIndex = candidates.indexOf(candidate);
-      // 主世界桥按当前 DOM 行顺序回传候选；全部行均有 ID 时可以安全按位置定位，
-      // 即使出现同名企业号也不会点击错误的“查看详情”。
-      if (candidateIndex >= 0 && candidates.length === rows.length) return candidateIndex;
-      const nameMatchedIndexes = rows
-        .map((row, index) => ({
-          index,
-          accountName: compassRankRecordFromRow(headers, row).accountName,
-        }))
-        .filter((item) => compassComparableText(item.accountName) === compassComparableText(accountName))
-        .map((item) => item.index);
-      return nameMatchedIndexes.length === 1 ? nameMatchedIndexes[0] : -1;
+    function compassMatchedRowIndex(rows, headers, accountName, candidate) {
+      const rowIndex = candidate?.rowIndex;
+      if (!Number.isInteger(rowIndex) || rowIndex < 0 || rowIndex >= rows.length) return -1;
+      // rowIndex 由 MAIN world 在读取 Author ID 的同一轮 DOM 扫描中产生。账号名只用于
+      // 检查搜索结果尚未重排；绝不能因“唯一同名”重新选择另一行。
+      const rowAccountName = compassRankRecordFromRow(headers, rows[rowIndex]).accountName;
+      return compassComparableText(rowAccountName) === compassComparableText(accountName) ? rowIndex : -1;
     }
 
     function compassCandidateDiagnostic(candidates = []) {
@@ -249,9 +242,6 @@
         };
       }
       const search = await (searchCompassRankByNameOverride || searchCompassRankByName)(accountName);
-      const rankTable = compassRankTable();
-      const rows = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
-        .filter((row) => !row.classList.contains("aurora-table-measure-row"));
       let bridgeCandidates = [];
       try {
         if (typeof requestCompassIdentityCandidatesFromMainWorld !== "function") {
@@ -270,11 +260,16 @@
           },
         };
       }
+      // bridge 会执行同一关键词的主世界搜索，必须在它返回后重新读取 DOM；否则 bridge
+      // 的 rowIndex 可能指向重渲染前的行数组。这里保持 Author ID 与 rowIndex 同轮绑定。
+      const rankTable = compassRankTable();
+      const rows = Array.from(rankTable?.table?.querySelectorAll("tbody tr") || [])
+        .filter((row) => !row.classList.contains("aurora-table-measure-row"));
       const matchedCandidate = bridgeCandidates.find((candidate) =>
         compassBridgeCandidateMatchesTarget(target, candidate, accountName)
       );
       const matchedRowIndex = matchedCandidate
-        ? compassMatchedRowIndex(rows, rankTable?.headers || [], accountName, bridgeCandidates, matchedCandidate)
+        ? compassMatchedRowIndex(rows, rankTable?.headers || [], accountName, matchedCandidate)
         : -1;
       const matchedRow = rows[matchedRowIndex] || null;
       const matched = matchedRow && matchedCandidate
@@ -356,7 +351,8 @@
     }
 
     // 详情 URL 由罗盘页面在点击后向平台请求，不能从抖音号或榜单文本猜测。
-    // 此处只负责精确定位并触发真实按钮；后台通过 CDP 读取该次请求返回的官方 URL。
+    // 罗盘详情入口会拒绝 content script 伪造的 click 事件；此处只负责精确定位
+    // 按钮并返回可点击坐标，由后台通过 CDP Input 发出可信浏览器输入。
     async function openCompassCompetitorDetail(target) {
       const captured = await captureCompassCompetitor(target);
       if (captured.errorCode) return captured;
@@ -373,11 +369,29 @@
           errorMessage: "罗盘榜单已找到企业号，但未找到“查看详情”入口",
         };
       }
-      clickElement(detailButton);
+      detailButton.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      const rect = detailButton.getBoundingClientRect();
+      const clientX = rect.left + rect.width / 2;
+      const clientY = rect.top + rect.height / 2;
+      if (!Number.isFinite(clientX) || !Number.isFinite(clientY) || rect.width <= 0 || rect.height <= 0) {
+        return {
+          errorCode: "detail_entry_not_clickable",
+          errorMessage: "罗盘榜单已找到企业号，但“查看详情”入口当前不可点击",
+        };
+      }
       return {
         detail: {
           rankRecord: captured.resultSnapshot.records[0],
           profile: captured.resultSnapshot.profile,
+        },
+        clickTarget: {
+          clientX,
+          clientY,
+          rowFingerprint: {
+            rowIndex: Number(captured.matchedRowIndex),
+            canonicalPlatformUid: normalizeInlineText(captured.resultSnapshot.records[0]?.canonicalPlatformUid),
+            accountName: normalizeInlineText(captured.resultSnapshot.records[0]?.accountName),
+          },
         },
       };
     }

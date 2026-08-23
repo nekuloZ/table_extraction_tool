@@ -6,10 +6,15 @@
   const REQUEST_ATTRIBUTE = "data-compass-identity-lookup-request";
   const RESPONSE_ATTRIBUTE = "data-compass-identity-lookup-response";
   const INSTALLED_KEY = "__qianchuanCompassIdentityMainBridgeInstalled";
+  const HANDLER_KEY = "__qianchuanCompassIdentityMainBridgeHandler";
+  const BRIDGE_VERSION = "0.2.41";
   const REQUIRED_HEADERS = new Set(["排名", "账号", "品牌", "机构"]);
 
-  if (window[INSTALLED_KEY]) return;
-  window[INSTALLED_KEY] = true;
+  if (window[INSTALLED_KEY] === BRIDGE_VERSION) return;
+  if (typeof window[HANDLER_KEY] === "function") {
+    document.removeEventListener(REQUEST_EVENT, window[HANDLER_KEY]);
+  }
+  window[INSTALLED_KEY] = BRIDGE_VERSION;
 
   function text(value) {
     return String(value || "").replace(/\s+/g, " ").trim();
@@ -76,7 +81,7 @@
     if (!current) return [];
     return Array.from(current.table.querySelectorAll("tbody tr"))
       .filter((row) => !row.classList.contains("aurora-table-measure-row"))
-      .map((row) => {
+      .map((row, rowIndex) => {
         const visible = accountFromCells(current.headers, row);
         if (!visible.name) return null;
         const author = authorFromReactRow(row, visible);
@@ -85,6 +90,8 @@
           ...author,
           name: visible.name,
           followerCount: visible.followerCount || author.followerCount,
+          // 执行期必须用 Author ID 绑定到这一个可见行，不能在隔离世界再按同名推断。
+          rowIndex,
         };
       })
       .filter(Boolean);
@@ -124,6 +131,15 @@
     const input = Array.from(document.querySelectorAll("input[type='text'], input:not([type])"))
       .find((item) => String(item.placeholder || "").includes("达人名"));
     if (!input) throw new Error("罗盘达人榜单未找到按达人名搜索框");
+    const currentCandidates = readCandidates();
+    // 采集流程已经在隔离世界完成过一次相同名称搜索。重复提交相同 query 时，
+    // 罗盘会保留原 DOM，结果签名不会变化；已读取到 Author ID 时直接复用当前候选。
+    if (
+      comparable(input.value) === comparable(query) &&
+      currentCandidates.some((candidate) => comparable(candidate.name) === comparable(query))
+    ) {
+      return currentCandidates;
+    }
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
     if (!setter) throw new Error("罗盘搜索框不可写入");
     const beforeSignature = rankTableSignature();
@@ -144,7 +160,7 @@
     document.dispatchEvent(new CustomEvent(RESPONSE_EVENT));
   }
 
-  document.addEventListener(REQUEST_EVENT, () => {
+  const handleLookupRequest = () => {
     let request = {};
     try {
       request = JSON.parse(document.documentElement?.getAttribute(REQUEST_ATTRIBUTE) || "{}");
@@ -154,5 +170,7 @@
     searchAndRead(request.accountName)
       .then((candidates) => publish({ requestId, candidates }))
       .catch((error) => publish({ requestId, error: error?.message || "罗盘企业号查询失败" }));
-  });
+  };
+  window[HANDLER_KEY] = handleLookupRequest;
+  document.addEventListener(REQUEST_EVENT, handleLookupRequest);
 })();
