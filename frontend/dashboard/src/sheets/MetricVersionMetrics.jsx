@@ -2,7 +2,11 @@ import { useState } from "react";
 import { CircleDollarSign, CirclePercent, Clock3, GitFork, Landmark, MessageSquare, Pencil, TrendingUp } from "lucide-react";
 import { formatMetric } from "@/lib/metrics";
 import { ManualCalculationFlow } from "@/sheets/ManualCalculationFlow";
-import { buildMetricLedgerGroups, isCalculatedMetricField } from "@/sheets/metricLedgerModel";
+import {
+  buildMetricAuditPresentation,
+  buildMetricLedgerGroups,
+  isCalculatedMetricField,
+} from "@/sheets/metricLedgerModel";
 
 function hasValue(value) {
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -97,6 +101,7 @@ function sourceInputForField(review) {
 function auditForField(review, field) {
   const currentVersion = review?.currentVersion;
   const input = sourceInputForField(review);
+  const continuationAudit = review?.continuationAudits?.[field.key] || null;
   if (input) {
     const originalValue = input.originalBasePatch?.[field.key];
     const correctedValue = input.basePatch?.[field.key];
@@ -108,12 +113,15 @@ function auditForField(review, field) {
         sourceType: input.sourceType,
         originalValue,
         correctedValue,
-        predecessorValue: review?.predecessorVersion?.baseMetrics?.[field.key],
+        continuationAudit,
         calculatedValue: metricValueFromVersion(currentVersion, field) ?? metricValue(review?.sheet, field),
       };
     }
   }
-  return review?.legacyCorrectionAudits?.[field.key] || null;
+  const legacyCorrectionAudit = review?.legacyCorrectionAudits?.[field.key] || null;
+  return legacyCorrectionAudit
+    ? { ...legacyCorrectionAudit, continuationAudit }
+    : null;
 }
 
 function metricAudit(review, field) {
@@ -133,47 +141,32 @@ function sourceToneForField(review, audit) {
 
 function AuditTrail({ audit, field }) {
   if (!audit) return null;
-  const isContinuation = audit.sourceType === "continuation";
-  const isManualCalculation = audit.sourceType === "manual_calculated";
-  const sourceLabel = isContinuation
-    ? "本场累计值"
-    : isManualCalculation
-      ? "人工核算值"
-      : "OCR 原值";
-  const sourceValue = isContinuation
-    ? audit.sourceValue
-    : isManualCalculation
-      ? audit.correctedValue
-      : audit.originalValue;
-
-  const currentValue = isContinuation
-    ? audit.calculatedValue
-    : isManualCalculation
-      ? audit.calculatedValue
-      : audit.correctedValue;
+  const presentation = buildMetricAuditPresentation(audit);
 
   return (
     <details className={`mt-2 border-t pt-2 text-xs ${
-      isContinuation ? "border-ed-border text-ed-muted" : "border-ed-warning/30 text-ed-warning"
+      presentation.isContinuation ? "border-ed-border text-ed-muted" : "border-ed-warning/30 text-ed-warning"
     }`}>
       <summary className="cursor-pointer list-none font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus">
-        <span>{sourceLabel}</span>
+        <span>{presentation.sourceLabel}</span>
         <span className="px-1" aria-hidden="true">→</span>
-        <span>{isContinuation ? "系统计算值" : isManualCalculation ? "当前计算值" : "修正值"}</span>
-        <strong className="ml-1 font-mono tabular-nums text-ed-ink">{formatValue(currentValue, field)}</strong>
+        <span>{presentation.currentLabel}</span>
+        <strong className="ml-1 font-mono tabular-nums text-ed-ink">{formatValue(presentation.currentValue, field)}</strong>
         <span className="ml-1.5 text-ed-muted">审计明细</span>
       </summary>
       <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-current/15 pt-2 text-ed-muted">
-        <span>{sourceLabel}</span>
-        <strong className="font-mono tabular-nums text-ed-ink">{formatValue(sourceValue, field)}</strong>
-        {!isContinuation && !isManualCalculation ? <>
+        <span>{presentation.sourceLabel}</span>
+        <strong className="font-mono tabular-nums text-ed-ink">{formatValue(presentation.sourceValue, field)}</strong>
+        {presentation.showCorrectedValue ? <>
           <span>修正值</span>
           <strong className="font-mono tabular-nums text-ed-ink">{formatValue(audit.correctedValue, field)}</strong>
         </> : null}
-        <span>前序值</span>
-        <strong className="font-mono tabular-nums text-ed-ink">{formatValue(audit.predecessorValue, field)}</strong>
-        <span>系统计算值</span>
-        <strong className="font-mono tabular-nums text-ed-ink">{formatValue(audit.calculatedValue, field)}</strong>
+        {presentation.hasContinuationDeduction ? <>
+          <span>前序值</span>
+          <strong className="font-mono tabular-nums text-ed-ink">{formatValue(presentation.predecessorValue, field)}</strong>
+          <span>系统计算值</span>
+          <strong className="font-mono tabular-nums text-ed-ink">{formatValue(presentation.calculatedValue, field)}</strong>
+        </> : null}
       </div>
     </details>
   );

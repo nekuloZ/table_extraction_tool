@@ -1,9 +1,9 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
 const test = require("node:test");
+const { pathToFileURL } = require("node:url");
 
-const modelUrl = pathToFileURL(
+const metricLedgerModelUrl = pathToFileURL(
   path.join(
     __dirname,
     "..",
@@ -16,7 +16,7 @@ const modelUrl = pathToFileURL(
 ).href;
 
 test("账本按 registry 的稳定语义组顺序展示，并跳过空组", async () => {
-  const { buildMetricLedgerGroups } = await import(modelUrl);
+  const { buildMetricLedgerGroups } = await import(metricLedgerModelUrl);
   const fields = [
     { key: "gmv", group: "commerce", calculated: false },
     { key: "refund", group: "refunds", calculated: false },
@@ -43,7 +43,7 @@ test("账本按 registry 的稳定语义组顺序展示，并跳过空组", asyn
 });
 
 test("账本保留未知分组字段，并为旧 registry 回退到直播账本分组", async () => {
-  const { buildMetricLedgerGroups } = await import(modelUrl);
+  const { buildMetricLedgerGroups } = await import(metricLedgerModelUrl);
 
   assert.deepEqual(
     buildMetricLedgerGroups({
@@ -67,4 +67,37 @@ test("账本保留未知分组字段，并为旧 registry 回退到直播账本�
       ["hourly", "每小时效率", ["hourlyGmv"]],
     ]
   );
+});
+
+test("点位值人工核算不显示为接播递减", async () => {
+  const { buildMetricAuditPresentation } = await import(metricLedgerModelUrl);
+  const presentation = buildMetricAuditPresentation({
+    sourceType: "manual_calculated",
+    correctedValue: { value: 23 },
+    predecessorValue: { value: 41 },
+    calculatedValue: { value: 23 },
+    continuationAudit: null,
+  });
+
+  assert.equal(presentation.hasContinuationDeduction, false);
+  assert.equal(presentation.currentLabel, "当前值");
+  assert.equal(presentation.predecessorValue, null);
+});
+
+test("实际接播扣减仍展示前序值与系统计算值", async () => {
+  const { buildMetricAuditPresentation } = await import(metricLedgerModelUrl);
+  const presentation = buildMetricAuditPresentation({
+    sourceType: "manual_calculated",
+    correctedValue: { value: 123 },
+    calculatedValue: { value: 23 },
+    continuationAudit: {
+      sourceType: "continuation",
+      predecessorValue: { value: 100 },
+      calculatedValue: { value: 23 },
+    },
+  });
+
+  assert.equal(presentation.hasContinuationDeduction, true);
+  assert.equal(presentation.currentLabel, "系统计算值");
+  assert.deepEqual(presentation.predecessorValue, { value: 100 });
 });
