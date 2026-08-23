@@ -4358,6 +4358,111 @@ const SHEET_DAY_PROJECTION_MIGRATIONS = [
   `,
 ];
 
+// 对比页账号身份独立于展示名称。初始迁移只为已记录直播数据建立显式别名；
+// 千川比较通过 live_data_sheet_id 继承该身份，绝不按名称在两个来源之间猜测合并。
+const COMPARISON_ACCOUNT_MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS comparison_accounts (
+      id BIGSERIAL PRIMARY KEY,
+      room_id SMALLINT NOT NULL
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      primary_alias_key TEXT NOT NULL,
+      primary_display_name TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (room_id, primary_alias_key)
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS comparison_account_aliases (
+      account_id BIGINT NOT NULL
+        REFERENCES comparison_accounts(id) ON DELETE RESTRICT,
+      room_id SMALLINT NOT NULL
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      source TEXT NOT NULL CHECK (source IN ('live', 'qianchuan')),
+      alias_key TEXT NOT NULL,
+      alias_display_name TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (room_id, source, alias_key),
+      UNIQUE (account_id, room_id, source, alias_key)
+    )
+  `,
+  `
+    INSERT INTO comparison_accounts (
+      room_id, primary_alias_key, primary_display_name
+    )
+    SELECT DISTINCT
+      sheet.room_id,
+      LOWER(BTRIM(sheet.account_name)) AS primary_alias_key,
+      BTRIM(sheet.account_name) AS primary_display_name
+    FROM live_data_sheets AS sheet
+    WHERE sheet.room_id IS NOT NULL
+      AND BTRIM(COALESCE(sheet.account_name, '')) <> ''
+    ON CONFLICT (room_id, primary_alias_key) DO NOTHING
+  `,
+  `
+    INSERT INTO comparison_account_aliases (
+      account_id, room_id, source, alias_key, alias_display_name
+    )
+    SELECT
+      account.id,
+      account.room_id,
+      'live',
+      account.primary_alias_key,
+      account.primary_display_name
+    FROM comparison_accounts AS account
+    ON CONFLICT (room_id, source, alias_key) DO NOTHING
+  `,
+  `
+    CREATE OR REPLACE FUNCTION ensure_live_comparison_account_alias()
+    RETURNS TRIGGER
+    LANGUAGE plpgsql
+    AS $function$
+    DECLARE
+      normalized_alias TEXT;
+      comparison_account_id BIGINT;
+    BEGIN
+      IF NEW.room_id IS NULL OR BTRIM(COALESCE(NEW.account_name, '')) = '' THEN
+        RETURN NEW;
+      END IF;
+      normalized_alias := LOWER(BTRIM(NEW.account_name));
+      INSERT INTO comparison_accounts (
+        room_id, primary_alias_key, primary_display_name
+      ) VALUES (
+        NEW.room_id, normalized_alias, BTRIM(NEW.account_name)
+      )
+      ON CONFLICT (room_id, primary_alias_key)
+      DO UPDATE SET updated_at = NOW()
+      RETURNING id INTO comparison_account_id;
+
+      INSERT INTO comparison_account_aliases (
+        account_id, room_id, source, alias_key, alias_display_name
+      ) VALUES (
+        comparison_account_id, NEW.room_id, 'live', normalized_alias, BTRIM(NEW.account_name)
+      )
+      ON CONFLICT (room_id, source, alias_key)
+      DO NOTHING;
+      RETURN NEW;
+    END
+    $function$
+  `,
+  `
+    DROP TRIGGER IF EXISTS live_data_sheets_comparison_account_alias ON live_data_sheets
+  `,
+  `
+    CREATE TRIGGER live_data_sheets_comparison_account_alias
+    BEFORE INSERT OR UPDATE OF room_id, account_name
+    ON live_data_sheets
+    FOR EACH ROW
+    EXECUTE FUNCTION ensure_live_comparison_account_alias()
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS comparison_account_aliases_account_idx
+    ON comparison_account_aliases (account_id, room_id, source)
+  `,
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
@@ -4374,6 +4479,7 @@ const MIGRATION_GROUPS = [
   { name: "sheet_input_versioning", migrations: SHEET_INPUT_VERSIONING_MIGRATIONS },
   { name: "actual_data_sheet_foundation", migrations: ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS },
   { name: "sheet_day_projection", migrations: SHEET_DAY_PROJECTION_MIGRATIONS },
+  { name: "comparison_accounts", migrations: COMPARISON_ACCOUNT_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);

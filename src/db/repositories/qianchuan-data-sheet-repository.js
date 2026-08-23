@@ -41,6 +41,7 @@ function createQianchuanDataSheetRepository(pool) {
         `
           SELECT
             sheet.*,
+            alias.account_id,
             source.id AS live_data_sheet_id,
             source.business_date,
             source.room_id,
@@ -58,6 +59,10 @@ function createQianchuanDataSheetRepository(pool) {
           FROM qianchuan_data_sheets AS sheet
           INNER JOIN live_data_sheets AS source
             ON source.id = sheet.live_data_sheet_id
+          LEFT JOIN comparison_account_aliases AS alias
+            ON alias.room_id = source.room_id
+           AND alias.source = 'live'
+           AND alias.alias_key = LOWER(BTRIM(source.account_name))
           WHERE source.business_date >= $1::date
             AND source.business_date <= $2::date
             AND source.room_id = $3::smallint

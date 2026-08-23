@@ -227,3 +227,84 @@ test("千川来源复用直播实际续播拓扑，但只返回自己的指标�
   assert.equal(result.summary.roomTotal.metrics.liveRevenue, undefined);
   assert.equal(result.summary.accountTotals[0].metrics.qianchuanGmv.value, 1200);
 });
+
+test("范围 API 同时返回基准、稳定账号身份与后端计算的变化", async () => {
+  const calls = [];
+  const repository = {
+    async listComparisonRange(params) {
+      calls.push(params);
+      const liveRevenue = params.startDate === "2026-08-16" ? 300 : 120;
+      return [{
+        id: params.startDate === "2026-08-16" ? 201 : 101,
+        account_id: 41,
+        business_date: params.startDate,
+        room_id: 2,
+        room_name_snapshot: "水泵直播间",
+        account_name: "大号",
+        start_minute: 600,
+        end_minute: 720,
+        status: "completed",
+        final_metrics: { liveRevenue: { value: liveRevenue } },
+      }];
+    },
+  };
+  const service = createLiveComparisonChainsService({
+    liveRepository: repository,
+    qianchuanRepository: repository,
+  });
+
+  const result = await service.getChains({
+    source: "live",
+    startDate: "2026-08-16",
+    endDate: "2026-08-22",
+    baselineStartDate: "2026-08-09",
+    baselineEndDate: "2026-08-15",
+    roomId: 2,
+  });
+
+  assert.deepEqual(calls, [
+    { startDate: "2026-08-16", endDate: "2026-08-22", roomId: 2, accountName: null },
+    { startDate: "2026-08-09", endDate: "2026-08-15", roomId: 2, accountName: null },
+  ]);
+  assert.equal(result.accounts[0].accountId, 41);
+  assert.equal(result.baseline.accounts[0].accountId, 41);
+  assert.equal(result.comparisonAvailability.status, "available");
+  assert.equal(result.comparison.accountTotals[0].metrics.liveRevenue.delta, 180);
+});
+
+test("千川缺少基准时明确返回 missing_baseline，不伪造零变化", async () => {
+  const repository = {
+    async listComparisonRange(params) {
+      if (params.startDate === "2026-08-09") return [];
+      return [{
+        id: 301,
+        account_id: 51,
+        business_date: "2026-08-16",
+        room_id: 2,
+        room_name_snapshot: "水泵直播间",
+        account_name: "小号",
+        start_minute: 600,
+        end_minute: 720,
+        status: "completed",
+        final_metrics: { qianchuanSpend: { value: 20 } },
+      }];
+    },
+  };
+  const service = createLiveComparisonChainsService({
+    liveRepository: repository,
+    qianchuanRepository: repository,
+  });
+
+  const result = await service.getChains({
+    source: "qianchuan",
+    startDate: "2026-08-16",
+    endDate: "2026-08-22",
+    baselineStartDate: "2026-08-09",
+    baselineEndDate: "2026-08-15",
+    roomId: 2,
+  });
+
+  assert.equal(result.comparisonAvailability.status, "missing_baseline");
+  assert.equal(result.comparison.roomTotal.metrics.qianchuanSpend.delta, null);
+  assert.equal(result.baseline.summary.roomTotal.metrics.qianchuanSpend, undefined);
+});

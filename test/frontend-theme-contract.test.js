@@ -197,6 +197,7 @@ const dailyAttentionHook = readSource("src", "hooks", "useDailyDataAttention.js"
 const tailwind = readSource("tailwind.config.js");
 const accountSummary = readSource("src", "comparison", "components", "AccountSummary.jsx");
 const comparisonWorkspace = readSource("src", "comparison", "components", "LiveComparisonWorkspace.jsx");
+const comparisonMetricMatrix = readSource("src", "comparison", "components", "ChainMetricMatrix.jsx");
 
 const lightTokens = {
   background: "251 250 246",
@@ -289,7 +290,7 @@ test("主题静态合同包含初始化、本地字体回退、RGB token 与 Tai
   assert.doesNotMatch(accountSummary, /metric\.tone === "danger"\s*\?\s*"text-red-700"/);
   assert.doesNotMatch(comparisonWorkspace, /bg-red-50|text-red-700|isAnomaly/);
   assert.match(comparisonWorkspace, /comparison-workspace/);
-  assert.match(comparisonWorkspace, /comparison-matrix/);
+  assert.match(comparisonMetricMatrix, /comparison-matrix/);
 
   for (const token of ["background", "danger"]) {
     assert.match(tailwind, new RegExp(`var\\(--ed-${token}\\)`));

@@ -4,7 +4,13 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/api";
 import { fetchComparisonChains } from "./chainsApi";
 import { normalizeComparisonChains } from "./chainsModel";
-import { resolveDateRange } from "./dateRange";
+import { resolveComparisonBaseline, resolveDateRange } from "./dateRange";
+import {
+  comparisonViewContextKey,
+  createComparisonViewState,
+  rememberComparisonViewState,
+  restoreComparisonViewState,
+} from "./comparisonViewState";
 import DateRangeFilter, { buildDateRangeParams } from "./components/DateRangeFilter";
 import { LiveComparisonWorkspace } from "./components/LiveComparisonWorkspace";
 
@@ -19,6 +25,13 @@ const COVERAGE_LABELS = {
   needs_review: "待核对",
   missing_source: "缺少来源",
   identity_unresolved: "身份待确认",
+};
+
+const COMPARISON_AVAILABILITY_LABELS = {
+  available: "对比基准：前一等长周期",
+  missing_baseline: "基准期无来源数据 · 展示本期值",
+  partial: "基准期部分可用 · 变化仅显示可比账号",
+  unavailable: "基准期不可用 · 展示本期值",
 };
 
 function roomIdOf(room) {
@@ -73,17 +86,26 @@ export default function ComparisonApp() {
   const location = useLocation();
   const navigate = useNavigate();
   const requestIdRef = useRef(0);
+  const viewStateCacheRef = useRef(new Map());
+  const lastAccountIdRef = useRef(null);
   const [rooms, setRooms] = useState([]);
   const [roomsError, setRoomsError] = useState("");
   const [state, setState] = useState({ key: "", data: null, loading: true, error: "", updatedAt: 0 });
+  const [viewState, setViewState] = useState(() => createComparisonViewState());
 
   const search = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const rangeParams = useMemo(() => buildDateRangeParams(search), [search]);
   const source = search.get("source") === "qianchuan" ? "qianchuan" : "live";
   const selectedRoomId = Number(search.get("roomId"));
   const dateRange = useMemo(() => resolveDateRange(rangeParams), [rangeParams]);
+  const baselineRange = useMemo(() => resolveComparisonBaseline(dateRange), [dateRange]);
   const currentRoom = rooms.find((room) => roomIdOf(room) === selectedRoomId) || null;
-  const requestKey = `${source}:${selectedRoomId}:${dateRange.startDate}:${dateRange.endDate}`;
+  const requestKey = comparisonViewContextKey({
+    source,
+    roomId: selectedRoomId,
+    startDate: dateRange.startDate,
+    endDate: dateRange.endDate,
+  });
   const activeSource = DATA_SOURCES.find((item) => item.id === source) || DATA_SOURCES[0];
 
   const updateSearch = useCallback((patch) => {
@@ -132,6 +154,10 @@ export default function ComparisonApp() {
         startDate: dateRange.startDate,
         endDate: dateRange.endDate,
         roomId: selectedRoomId,
+        ...(baselineRange ? {
+          baselineStartDate: baselineRange.startDate,
+          baselineEndDate: baselineRange.endDate,
+        } : {}),
       };
       const response = await fetchComparisonChains(request);
       if (requestId !== requestIdRef.current) return;
@@ -152,11 +178,29 @@ export default function ComparisonApp() {
         updatedAt: current.updatedAt,
       }));
     }
-  }, [dateRange.endDate, dateRange.startDate, requestKey, selectedRoomId, source]);
+  }, [baselineRange, dateRange.endDate, dateRange.startDate, requestKey, selectedRoomId, source]);
 
   useEffect(() => {
     loadChains();
   }, [loadChains]);
+
+  useEffect(() => {
+    if (!state.data || state.key !== requestKey) return;
+    const cached = viewStateCacheRef.current.get(requestKey);
+    const candidate = cached || (lastAccountIdRef.current === null
+      ? undefined
+      : { accountId: lastAccountIdRef.current });
+    const restored = restoreComparisonViewState(candidate, state.data);
+    rememberComparisonViewState(viewStateCacheRef.current, requestKey, restored);
+    setViewState(restored);
+  }, [requestKey, state.data, state.key]);
+
+  const handleViewStateChange = useCallback((next) => {
+    const normalized = createComparisonViewState(next);
+    if (normalized.accountId !== null) lastAccountIdRef.current = normalized.accountId;
+    rememberComparisonViewState(viewStateCacheRef.current, requestKey, normalized);
+    setViewState(normalized);
+  }, [requestKey]);
 
   const handleRangeChange = useCallback((nextParams) => updateSearch(nextParams), [updateSearch]);
   const handleSourceChange = useCallback((nextSource) => updateSearch({ source: nextSource }), [updateSearch]);
@@ -236,13 +280,16 @@ export default function ComparisonApp() {
       {state.data ? (
         <section className="comparison-status-line">
           <CoverageLine coverage={state.data.coverage} />
+          <span className="text-xs text-ed-muted" role="status">
+            {COMPARISON_AVAILABILITY_LABELS[state.data.comparisonAvailability?.status] || COMPARISON_AVAILABILITY_LABELS.unavailable}
+          </span>
           <span className="text-xs text-ed-muted">
             {state.loading ? "正在刷新…" : state.updatedAt ? `更新于 ${formatUpdatedAt(state.updatedAt)}` : ""}
           </span>
         </section>
       ) : null}
 
-      {isFirstLoad ? <LoadingState /> : hasData ? <LiveComparisonWorkspace data={state.data} /> : !state.loading ? <EmptyState source={source} /> : null}
+      {isFirstLoad ? <LoadingState /> : hasData ? <LiveComparisonWorkspace data={state.data} viewState={viewState} onViewStateChange={handleViewStateChange} /> : !state.loading ? <EmptyState source={source} /> : null}
     </div>
   );
 }

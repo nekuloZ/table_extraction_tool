@@ -22,11 +22,12 @@ test("视觉 runner 生成已确认的 smoke/full/详情/状态矩阵", () => {
   const detailCases = runner.buildDetailCases();
   const stateCases = runner.buildStateCases();
   const smokeCases = runner.buildSmokeCases();
+  const fullCases = runner.buildCases("full");
 
   assert.equal(successCases.length, 72);
   assert.equal(detailCases.length, 12);
   assert.equal(stateCases.length, 36);
-  assert.equal(smokeCases.length, 24);
+  assert.equal(smokeCases.length, 25);
   assert.equal(new Set(successCases.map((item) => item.id)).size, 72);
   assert.deepEqual(
     [...new Set(stateCases.map((item) => item.mode))].sort(),
@@ -39,6 +40,11 @@ test("视觉 runner 生成已确认的 smoke/full/详情/状态矩阵", () => {
       "system-empty",
     ]
   );
+  const isComparisonChainsEmpty = (item) => (
+    item.target === "comparison" && item.mode === "comparison-chains-empty"
+  );
+  assert.equal(smokeCases.some(isComparisonChainsEmpty), true);
+  assert.equal(fullCases.some(isComparisonChainsEmpty), true);
 });
 
 test("视觉 runner 只负责验证，并保证浏览器和预览服务 finally 清理", () => {

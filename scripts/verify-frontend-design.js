@@ -161,12 +161,26 @@ function buildStateCases() {
   );
 }
 
+function buildComparisonChainsEmptyCases() {
+  const comparisonCase = MODULE_CASES.find((item) => item.target === "comparison");
+  return [
+    visualCase(comparisonCase, {
+      kind: "comparison-chains-empty",
+      mode: "comparison-chains-empty",
+      theme: "light",
+      viewport: "desktop",
+      zoom: 1,
+    }),
+  ];
+}
+
 function buildSmokeCases() {
   const variants = [
     { theme: "light", viewport: "desktop" },
     { theme: "dark", viewport: "mobile" },
   ];
-  return [...MODULE_CASES, ...DETAIL_CASES].flatMap((routeCase) =>
+  return [
+    ...[...MODULE_CASES, ...DETAIL_CASES].flatMap((routeCase) =>
     variants.map((variant) =>
       visualCase(routeCase, {
         kind: "daily-smoke",
@@ -174,8 +188,9 @@ function buildSmokeCases() {
         ...variant,
         zoom: 1,
       })
-    )
-  );
+    )),
+    ...buildComparisonChainsEmptyCases(),
+  ];
 }
 
 function parseMode(argv = process.argv.slice(2)) {
@@ -190,6 +205,7 @@ function buildCases(mode) {
       ...buildSuccessCases(),
       ...buildDetailCases(),
       ...buildStateCases(),
+      ...buildComparisonChainsEmptyCases(),
     ];
   }
   return buildSmokeCases();
@@ -706,6 +722,76 @@ async function exerciseDataSheetWorkbench(page, item) {
   return { weekAudit };
 }
 
+async function exerciseComparisonWorkspace(page, item) {
+  if (
+    item.target !== "comparison"
+    || !["success", "comparison-chains-empty"].includes(item.mode)
+  ) {
+    return null;
+  }
+
+  await page.waitForSelector('tr[data-row-key]', { timeout: 8_000 });
+  const activatedAccount = await page.evaluate(() => {
+    const row = document.querySelector('tr[data-row-key]');
+    if (!row) return false;
+    row.click();
+    return true;
+  });
+  if (!activatedAccount) throw new Error("could not activate comparison account row");
+  await page.waitForFunction(
+    () => document.body.textContent?.includes("完整指标"),
+    { timeout: 8_000 }
+  );
+
+  if (item.mode === "comparison-chains-empty") {
+    await page.waitForSelector(".comparison-account-empty", { timeout: 8_000 });
+    return page.evaluate(() => ({
+      kind: "chains-empty",
+      accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
+      chainEmptyVisible: Boolean(document.querySelector(".comparison-account-empty")),
+      chainListboxCount: document.querySelectorAll('[role="listbox"]').length,
+      chainDetailsVisible: document.body.textContent?.includes("单场数据")
+        || document.body.textContent?.includes("链内主播时段对比"),
+    }));
+  }
+
+  if (item.mode !== "success") return null;
+
+  await page.waitForSelector('[role="listbox"] [role="option"]', { timeout: 8_000 });
+  const activatedChain = await page.evaluate(() => {
+    const option = document.querySelector('[role="listbox"] [role="option"]');
+    if (!option) return false;
+    option.click();
+    return true;
+  });
+  if (!activatedChain) throw new Error("could not activate comparison chain");
+  await page.waitForFunction(
+    () => document.body.textContent?.includes("单场数据 ·"),
+    { timeout: 8_000 }
+  );
+  const selectedChainCount = await page.$$eval(
+    '[role="listbox"] [role="option"][aria-selected="true"]',
+    (options) => options.length
+  );
+
+  const switchedToMatrix = await page.evaluate(() => {
+    const button = [...document.querySelectorAll("button")].find(
+      (node) => node.textContent?.trim() === "矩阵"
+    );
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  });
+  if (!switchedToMatrix) throw new Error("could not switch comparison chain view to matrix");
+  await page.waitForSelector('[aria-label="按日期和账号排列的连续直播链矩阵"]', { timeout: 8_000 });
+
+  const audit = await page.evaluate(() => ({
+    accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
+    matrixVisible: Boolean(document.querySelector('[aria-label="按日期和账号排列的连续直播链矩阵"]')),
+  }));
+  return { ...audit, selectedChainCount };
+}
+
 async function runVisualCase(browser, baseUrl, outputDir, item) {
   const page = await browser.newPage();
   const viewport = resolveAuditViewport(VIEWPORTS[item.viewport], item.zoom);
@@ -751,6 +837,7 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
     await waitForPageState(page, item);
     try {
       runtime.workbench = await exerciseDataSheetWorkbench(page, item);
+      runtime.comparison = await exerciseComparisonWorkspace(page, item);
       if (
         runtime.workbench?.weekAudit?.bodyScrollWidth >
         runtime.workbench?.weekAudit?.viewportWidth + 2
@@ -763,6 +850,27 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
         runtime.workbench?.weekAudit?.mobileDaySections !== 7
       ) {
         runtime.workbenchFailures.push("mobile week view did not render seven vertical day sections");
+      }
+      if (runtime.comparison && !runtime.comparison.accountSummaryVisible) {
+        runtime.workbenchFailures.push("comparison account summary did not appear after row activation");
+      }
+      if (runtime.comparison?.kind === "chains-empty") {
+        if (!runtime.comparison.chainEmptyVisible) {
+          runtime.workbenchFailures.push("comparison empty-chain scenario did not show the chain empty state");
+        }
+        if (runtime.comparison.chainListboxCount !== 0) {
+          runtime.workbenchFailures.push("comparison empty-chain scenario still rendered a chain listbox");
+        }
+        if (runtime.comparison.chainDetailsVisible) {
+          runtime.workbenchFailures.push("comparison empty-chain scenario retained stale chain details");
+        }
+      } else if (runtime.comparison) {
+        if (runtime.comparison.selectedChainCount !== 1) {
+          runtime.workbenchFailures.push("comparison chain selection did not produce exactly one selected chain");
+        }
+        if (!runtime.comparison.matrixVisible) {
+          runtime.workbenchFailures.push("comparison chain matrix did not appear after view switch");
+        }
       }
     } catch (error) {
       runtime.workbenchFailures.push(error.message);
@@ -972,7 +1080,9 @@ module.exports = {
   buildSuccessCases,
   buildDetailCases,
   buildStateCases,
+  buildComparisonChainsEmptyCases,
   buildSmokeCases,
+  buildCases,
   parseMode,
   resolveAuditViewport,
   allowHttpFailure,
