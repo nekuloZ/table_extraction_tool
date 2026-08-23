@@ -1,0 +1,114 @@
+import { useMemo } from "react";
+import DataTable from "./DataTable";
+import { formatMetric } from "../comparisonMetricSchema";
+
+function valueWithChange(metric, comparison, metricKey) {
+  const change = comparison?.metrics?.[metricKey];
+  const delta = Number(change?.delta);
+  const hasDelta = Number.isFinite(delta);
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <strong className="font-mono font-medium text-ed-ink">
+        {formatMetric(metric, metricKey)}
+      </strong>
+      <small className={hasDelta ? (delta >= 0 ? "text-ed-success" : "text-ed-danger") : "text-ed-muted"}>
+        {hasDelta ? `${delta >= 0 ? "↑" : "↓"} ${formatMetric({ ...metric, value: Math.abs(delta) }, metricKey)}` : "基准不可用"}
+      </small>
+    </span>
+  );
+}
+
+function metricPair(left, right, comparison, leftKey, rightKey) {
+  return (
+    <span className="grid min-w-0 grid-cols-2 gap-2 text-xs">
+      <span className="min-w-0"><small className="block text-ed-muted">{left.label}</small>{valueWithChange(left.metric, comparison, leftKey)}</span>
+      <span className="min-w-0"><small className="block text-ed-muted">{right.label}</small>{valueWithChange(right.metric, comparison, rightKey)}</span>
+    </span>
+  );
+}
+
+function metricSpec(source) {
+  return source === "qianchuan"
+    ? [
+      { key: "delivery", label: "消耗 / ROI", left: ["消耗", "qianchuanSpend"], right: ["整体 ROI", "qianchuanPaymentRoi"] },
+      { key: "orders", label: "成交 / 净成交订单", left: ["成交订单", "qianchuanTotalDealOrders"], right: ["净成交订单", "qianchuanNetDealOrders"] },
+      { key: "traffic", label: "曝光进入 / 观看成交", left: ["曝光观看率", "qianchuanExposureViewRate"], right: ["观看成交率", "qianchuanViewConversionRate"] },
+      { key: "quality", label: "退款金额 / 退款率", left: ["直播退款", "qianchuanLiveRefundAmount"], right: ["直播退款率", "qianchuanLiveRefundRate"] },
+      { key: "cost", label: "千次成本 / 净 ROI", left: ["千次成本", "qianchuanCostPerThousandExposure"], right: ["净 ROI", "qianchuanNetRevenueRoi"] },
+    ]
+    : [
+      { key: "business", label: "成交 / 净成交", left: ["成交", "liveRevenue"], right: ["净成交", "netRevenue"] },
+      { key: "orders", label: "成交人数 / 件数", left: ["人数", "dealPeople"], right: ["件数", "dealItems"] },
+      { key: "traffic", label: "曝光进入 / 观看成交", left: ["进入率", "exposureEntryRate"], right: ["成交率", "viewConversionRate"] },
+      { key: "quality", label: "退款金额 / 退款率", left: ["退款金额", "refundAmount"], right: ["退款率", "returnRate"] },
+      { key: "efficiency", label: "每小时成交 / 净成交", left: ["每小时成交", "hourlyGmv"], right: ["每小时净成交", "hourlyNetRevenue"] },
+    ];
+}
+
+export default function AccountComparisonTable({
+  source,
+  summary,
+  comparison,
+  selectedAccountId,
+  onSelectAccount,
+}) {
+  const comparisonByAccount = useMemo(() => new Map(
+    (comparison?.accountTotals || []).map((account) => [account.accountId, account])
+  ), [comparison]);
+  const rows = summary?.accountTotals || [];
+  const columns = useMemo(() => [
+    {
+      key: "accountName",
+      label: "账号",
+      width: 186,
+      fixed: true,
+      fixedLocked: true,
+      mono: false,
+      format: (value, row) => (
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <strong className="truncate">{value || "账号未确认"}</strong>
+          <small className="text-ed-muted">{row.chainCount || 0} 条直播链 · {row.accountId ? `ID ${row.accountId}` : "身份待确认"}</small>
+        </span>
+      ),
+    },
+    ...metricSpec(source).map((spec) => ({
+      key: spec.key,
+      label: spec.label,
+      width: 218,
+      truncate: false,
+      mono: false,
+      format: (_value, row) => {
+        const accountComparison = comparisonByAccount.get(row.accountId);
+        const [leftLabel, leftKey] = spec.left;
+        const [rightLabel, rightKey] = spec.right;
+        return metricPair(
+          { label: leftLabel, metric: row.metrics?.[leftKey] },
+          { label: rightLabel, metric: row.metrics?.[rightKey] },
+          accountComparison,
+          leftKey,
+          rightKey
+        );
+      },
+    })),
+  ], [comparisonByAccount, source]);
+
+  return (
+    <section className="comparison-panel" aria-labelledby="comparison-account-table-title">
+      <header className="comparison-panel-head">
+        <div>
+          <h2 id="comparison-account-table-title">账号经营对比</h2>
+          <p>一行一个账号；每格同时显示两项常用指标。选择账号后查看完整指标与场次证据。</p>
+        </div>
+        <span className="comparison-counter">{rows.length} 个账号</span>
+      </header>
+      <DataTable
+        columns={columns}
+        rows={rows}
+        getRowKey={(row) => row.accountId ?? `unresolved:${row.accountName}`}
+        onRowActivate={(row) => onSelectAccount?.(row.accountId)}
+        getRowClassName={(row) => row.accountId === selectedAccountId ? "bg-ed-surface-soft" : ""}
+        emptyText="当前范围没有账号汇总"
+      />
+    </section>
+  );
+}

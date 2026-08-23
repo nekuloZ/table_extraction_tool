@@ -45,6 +45,31 @@ function hasActualInput(sheet, state = occurrenceState(sheet)) {
   return state === "recorded";
 }
 
+function timeEvidenceForSheet({ occurrenceState: state, hasActualInput: hasActual, startAtMinute, endAtMinute }) {
+  if (!Number.isFinite(startAtMinute) || !Number.isFinite(endAtMinute) || endAtMinute <= startAtMinute) {
+    return { status: "unavailable", source: "" };
+  }
+  if (state === "recorded" && hasActual) {
+    return { status: "verified", source: "recorded_data_sheet" };
+  }
+  return { status: "pending", source: "" };
+}
+
+function timeEvidenceForChain(sheets) {
+  const evidence = sheets.map((sheet) => ({
+    status: sheet.timeEvidenceStatus,
+    source: sheet.timeEvidenceSource,
+  }));
+  if (evidence.length && evidence.every((item) => item.status === "verified")) {
+    const sources = [...new Set(evidence.map((item) => item.source).filter(Boolean))];
+    return { status: "verified", source: sources.join(",") };
+  }
+  if (evidence.some((item) => item.status === "pending")) {
+    return { status: "pending", source: "" };
+  }
+  return { status: "unavailable", source: "" };
+}
+
 function normalizeSheet(source, sheet) {
   const businessDate = normalizeDate(getField(sheet, "business_date", "businessDate"));
   const startMinute = Number(getField(sheet, "start_minute", "startMinute"));
@@ -56,6 +81,15 @@ function normalizeSheet(source, sheet) {
     getField(sheet, "actual_streamer_id", "actualStreamerId") ??
       getField(sheet, "streamer_id", "streamerId")
   );
+  const normalizedStartAtMinute = absoluteMinute(businessDate, startMinute);
+  const normalizedEndAtMinute = absoluteMinute(businessDate, endMinute);
+  const actualInput = hasActualInput(sheet, state);
+  const timeEvidence = timeEvidenceForSheet({
+    occurrenceState: state,
+    hasActualInput: actualInput,
+    startAtMinute: normalizedStartAtMinute,
+    endAtMinute: normalizedEndAtMinute,
+  });
 
   return {
     source,
@@ -68,6 +102,7 @@ function normalizeSheet(source, sheet) {
         getField(sheet, "room_name", "roomName") ||
         ""
     ),
+    accountId: toInteger(getField(sheet, "account_id", "accountId")),
     accountName: String(getField(sheet, "account_name", "accountName") || ""),
     hostName: String(
       getField(sheet, "actual_streamer_name_snapshot", "actualStreamerNameSnapshot") ||
@@ -77,10 +112,12 @@ function normalizeSheet(source, sheet) {
     streamerId,
     startMinute,
     endMinute,
-    startAtMinute: absoluteMinute(businessDate, startMinute),
-    endAtMinute: absoluteMinute(businessDate, endMinute),
+    startAtMinute: normalizedStartAtMinute,
+    endAtMinute: normalizedEndAtMinute,
     occurrenceState: state,
-    hasActualInput: hasActualInput(sheet, state),
+    hasActualInput: actualInput,
+    timeEvidenceStatus: timeEvidence.status,
+    timeEvidenceSource: timeEvidence.source,
     liveDataSheetId: toInteger(getField(sheet, "live_data_sheet_id", "liveDataSheetId")),
     status: String(getField(sheet, "status") || "pending"),
     metrics: readFinalSourceMetrics(source, sheet),
@@ -110,11 +147,14 @@ function sourceSheetOutput(sheet) {
     businessDate: sheet.businessDate,
     roomId: sheet.roomId,
     roomName: sheet.roomName,
+    accountId: sheet.accountId,
     accountName: sheet.accountName,
     hostName: sheet.hostName,
     streamerId: sheet.streamerId,
     startMinute: sheet.startMinute,
     endMinute: sheet.endMinute,
+    timeEvidenceStatus: sheet.timeEvidenceStatus,
+    timeEvidenceSource: sheet.timeEvidenceSource,
     topologyLiveSheetId: sheet.topologyLiveSheetId,
     predecessorLiveSheetId: sheet.predecessorLiveSheetId,
     occurrenceState: sheet.occurrenceState,
@@ -430,6 +470,7 @@ function outputChain(source, topologyChain, sheets) {
   const first = topologyChain.sheets[0];
   const last = topologyChain.sheets.at(-1);
   const included = sheets.filter((sheet) => coverageStatus(sheet) === "included");
+  const timeEvidence = timeEvidenceForChain(sheets);
   return {
     chainId: topologyChain.chainId,
     source,
@@ -437,6 +478,7 @@ function outputChain(source, topologyChain, sheets) {
     businessDate: first.businessDate,
     roomId: first.roomId,
     roomName: first.roomName,
+    accountId: first.accountId,
     accountName: first.accountName,
     startMinute: first.startMinute,
     endMinute: last.endMinute,
@@ -446,6 +488,8 @@ function outputChain(source, topologyChain, sheets) {
       included.map((sheet) => sheet.rawSheet)
     ).metrics,
     coverage: summarizeCoverage(sheets),
+    timeEvidenceStatus: timeEvidence.status,
+    timeEvidenceSource: timeEvidence.source,
     hostSessions: buildHostSessions(source, sheets),
   };
 }
@@ -470,9 +514,12 @@ function buildChainsForContext(source, topologySheets, sourceSheets) {
 }
 
 function addChain(accountMap, chain) {
-  const accountKey = `${chain.roomId ?? `name:${chain.roomName}`}\u0000${chain.accountName}`;
+  const accountKey = chain.accountId === null
+    ? `${chain.roomId ?? `name:${chain.roomName}`}\u0000name:${chain.accountName}`
+    : `id:${chain.accountId}`;
   if (!accountMap.has(accountKey)) {
     accountMap.set(accountKey, {
+      accountId: chain.accountId,
       accountName: chain.accountName,
       roomId: chain.roomId,
       roomName: chain.roomName,
@@ -541,6 +588,7 @@ function buildLiveChainTree({ source, sheets = [], topologySheets = sheets } = {
 
   const accounts = [...accountMap.values()]
     .map((account) => ({
+      accountId: account.accountId,
       accountName: account.accountName,
       roomId: account.roomId,
       roomName: account.roomName,
@@ -564,4 +612,6 @@ module.exports = {
   isActualTopologyCandidate,
   normalizeSheet,
   occurrenceState,
+  timeEvidenceForChain,
+  timeEvidenceForSheet,
 };

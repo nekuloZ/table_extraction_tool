@@ -95,6 +95,11 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /qianchuan_data_sheets_date_time_idx/i);
   assert.match(sql, /qianchuan_data_sheets_predecessor_idx/i);
   assert.match(sql, /qianchuan_data_sheets_schedule_entry_idx/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS comparison_accounts/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS comparison_account_aliases/i);
+  assert.match(sql, /PRIMARY KEY \(room_id, source, alias_key\)/i);
+  assert.match(sql, /ensure_live_comparison_account_alias/i);
+  assert.match(sql, /CREATE TRIGGER live_data_sheets_comparison_account_alias/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_material_capture_tasks/i);
   assert.match(sql, /token_hash TEXT NOT NULL UNIQUE/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_material_batches/i);
@@ -152,6 +157,7 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
     "sheet_input_versioning",
     "actual_data_sheet_foundation",
     "sheet_day_projection",
+    "comparison_accounts",
   ]);
   assert.equal(
     MIGRATIONS.length,

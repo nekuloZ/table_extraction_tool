@@ -88,15 +88,23 @@ function rowAccountName(row) {
   return String(row?.account_name ?? row?.accountName ?? "");
 }
 
+function rowAccountId(row) {
+  const value = Number(row?.account_id ?? row?.accountId);
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
 // 汇总只使用当前来源的原始数据单行，再让 metric contract 重算比率与每小时指标。
 // 不能把 chain 上已经派生的 ROI、比率或 hourly 指标再相加。
 function buildRangeSummary({ source, tree, sourceSheets }) {
   const accountTotals = (tree.accounts || []).map((account) => {
     const accountSheets = sourceSheets.filter(
-      (sheet) => rowAccountName(sheet) === account.accountName
+      (sheet) => account.accountId === null
+        ? rowAccountName(sheet) === account.accountName
+        : rowAccountId(sheet) === account.accountId
     );
     const aggregate = aggregateSourceMetrics(source, accountSheets);
     return {
+      accountId: account.accountId,
       accountName: account.accountName,
       roomId: account.roomId,
       roomName: account.roomName,
@@ -119,6 +127,90 @@ function buildRangeSummary({ source, tree, sourceSheets }) {
     },
     accountTotals,
   };
+}
+
+function metricComparison(currentMetrics = {}, baselineMetrics = {}) {
+  const keys = new Set([
+    ...Object.keys(currentMetrics || {}),
+    ...Object.keys(baselineMetrics || {}),
+  ]);
+  return Object.fromEntries([...keys].map((key) => {
+    const current = Number(currentMetrics?.[key]?.value);
+    const baseline = Number(baselineMetrics?.[key]?.value);
+    const hasCurrent = Number.isFinite(current);
+    const hasBaseline = Number.isFinite(baseline);
+    const delta = hasCurrent && hasBaseline ? current - baseline : null;
+    const changeRate = delta !== null && baseline !== 0 ? (delta / Math.abs(baseline)) * 100 : null;
+    return [key, {
+      currentValue: hasCurrent ? current : null,
+      baselineValue: hasBaseline ? baseline : null,
+      delta,
+      changeRate,
+    }];
+  }));
+}
+
+function buildComparison(current = {}, baseline = null) {
+  if (!baseline) return null;
+  const baselineAccounts = new Map(
+    (baseline.summary?.accountTotals || [])
+      .filter((account) => Number.isInteger(account.accountId))
+      .map((account) => [account.accountId, account])
+  );
+  return {
+    roomTotal: {
+      metrics: metricComparison(
+        current.summary?.roomTotal?.metrics,
+        baseline.summary?.roomTotal?.metrics
+      ),
+    },
+    accountTotals: (current.summary?.accountTotals || []).map((account) => {
+      const baselineAccount = baselineAccounts.get(account.accountId) || null;
+      return {
+        accountId: account.accountId,
+        accountName: account.accountName,
+        availability: baselineAccount ? "available" : "missing_baseline",
+        metrics: metricComparison(account.metrics, baselineAccount?.metrics),
+      };
+    }),
+  };
+}
+
+function comparisonAvailability(currentScope, baselineScope, requested) {
+  if (!requested) {
+    return { status: "unavailable", reason: "baseline_not_requested" };
+  }
+  if (!currentScope.sourceSheets.length) {
+    return { status: "unavailable", reason: "current_empty" };
+  }
+  if (!baselineScope.sourceSheets.length) {
+    return { status: "missing_baseline", reason: "baseline_empty" };
+  }
+  const currentIds = (currentScope.data.summary?.accountTotals || [])
+    .map((account) => account.accountId)
+    .filter(Number.isInteger);
+  const baselineIds = new Set((baselineScope.data.summary?.accountTotals || [])
+    .map((account) => account.accountId)
+    .filter(Number.isInteger));
+  if (!currentIds.length || currentIds.some((accountId) => !baselineIds.has(accountId))) {
+    return { status: "partial", reason: "account_baseline_incomplete" };
+  }
+  return { status: "available" };
+}
+
+function baselineRange(params = {}) {
+  const hasStart = params.baselineStartDate !== undefined && params.baselineStartDate !== null && params.baselineStartDate !== "";
+  const hasEnd = params.baselineEndDate !== undefined && params.baselineEndDate !== null && params.baselineEndDate !== "";
+  if (!hasStart && !hasEnd) return null;
+  if (!hasStart || !hasEnd) {
+    throw comparisonError("baselineStartDate 和 baselineEndDate 必须同时提供");
+  }
+  const startDate = normalizeDate(params.baselineStartDate, "baselineStartDate");
+  const endDate = normalizeDate(params.baselineEndDate, "baselineEndDate");
+  if (startDate > endDate) {
+    throw comparisonError("baselineStartDate 不能晚于 baselineEndDate");
+  }
+  return { startDate, endDate };
 }
 
 function requireComparisonRepository(repository, source) {
@@ -194,8 +286,24 @@ function createLiveComparisonChainsService({
   }
 
   async function query(params) {
-    const scope = await loadScope(params);
-    return scope.data;
+    const baseline = baselineRange(params);
+    const currentPromise = loadScope(params);
+    const baselinePromise = baseline
+      ? loadScope({
+        ...params,
+        startDate: baseline.startDate,
+        endDate: baseline.endDate,
+      })
+      : null;
+    const currentScope = await currentPromise;
+    const baselineScope = baselinePromise ? await baselinePromise : null;
+    const availability = comparisonAvailability(currentScope, baselineScope, Boolean(baseline));
+    return {
+      ...currentScope.data,
+      baseline: baselineScope?.data || null,
+      comparisonAvailability: availability,
+      comparison: buildComparison(currentScope.data, baselineScope?.data || null),
+    };
   }
 
   return {
@@ -210,6 +318,10 @@ function createLiveComparisonChainsService({
 module.exports = {
   createLiveComparisonChainsService,
   buildRangeSummary,
+  buildComparison,
+  comparisonAvailability,
+  metricComparison,
+  baselineRange,
   normalizeAccountName,
   normalizeStreamerId,
 };

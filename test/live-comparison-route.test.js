@@ -30,6 +30,32 @@ test("数据对比 chains API 接收来源、日期与稳定 roomId", async () =
     source: "live",
     startDate: "2026-08-01",
     endDate: "2026-08-03",
+    baselineStartDate: undefined,
+    baselineEndDate: undefined,
+    roomId: "2",
+    accountName: undefined,
+  }]);
+});
+
+test("数据对比 chains API 转发完整的当前与基准日期范围", async () => {
+  const calls = [];
+  const app = appWithChains({
+    async getChains(params) {
+      calls.push(params);
+      return { source: params.source, accounts: [] };
+    },
+  });
+
+  await request(app).get(
+    "/api/live-comparison/chains?source=qianchuan&startDate=2026-08-16&endDate=2026-08-22&baselineStartDate=2026-08-09&baselineEndDate=2026-08-15&roomId=2"
+  ).expect(200);
+
+  assert.deepEqual(calls, [{
+    source: "qianchuan",
+    startDate: "2026-08-16",
+    endDate: "2026-08-22",
+    baselineStartDate: "2026-08-09",
+    baselineEndDate: "2026-08-15",
     roomId: "2",
     accountName: undefined,
   }]);

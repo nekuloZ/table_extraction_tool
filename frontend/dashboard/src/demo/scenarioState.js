@@ -8,6 +8,7 @@ export const DEMO_SCENARIO_MODES = Object.freeze([
   "first-error",
   "stale-refresh-error",
   "partial",
+  "comparison-chains-empty",
 ]);
 
 export const DEMO_SCENARIO_TARGETS = Object.freeze([
@@ -131,6 +132,24 @@ function mapResultData(result, transformArray) {
 }
 
 function applyScenarioResult(result, effect) {
+  if (effect.isComparisonChainsEmpty) {
+    if (!result?.data || Array.isArray(result.data) || !Array.isArray(result.data.accounts)) {
+      return result;
+    }
+    return {
+      ...result,
+      data: {
+        ...result.data,
+        accounts: result.data.accounts.map((account) => ({
+          ...account,
+          dates: (account.dates || []).map((date) => ({
+            ...date,
+            chains: [],
+          })),
+        })),
+      },
+    };
+  }
   if (effect.isEmpty) {
     const empty = mapResultData(result, () => []);
     if (empty?.data?.roster && Array.isArray(empty.data.roster)) {
@@ -220,6 +239,7 @@ export function createDemoScenarioController({ search = "" } = {}) {
           shouldError: false,
           isEmpty: false,
           isPartial: false,
+          isComparisonChainsEmpty: false,
         };
       }
 
@@ -240,6 +260,8 @@ export function createDemoScenarioController({ search = "" } = {}) {
         isEmpty:
           state.mode === "system-empty" || state.mode === "filter-empty",
         isPartial: state.mode === "partial",
+        isComparisonChainsEmpty:
+          target === "comparison" && state.mode === "comparison-chains-empty",
       };
     },
 
