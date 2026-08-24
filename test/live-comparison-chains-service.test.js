@@ -244,7 +244,12 @@ test("范围 API 同时返回基准、稳定账号身份与后端计算的变化
         start_minute: 600,
         end_minute: 720,
         status: "completed",
-        final_metrics: { liveRevenue: { value: liveRevenue } },
+        final_metrics: {
+          liveRevenue: { value: liveRevenue },
+          refundAmount: { value: params.startDate === "2026-08-16" ? 30 : 24 },
+          exposureCount: { value: params.startDate === "2026-08-16" ? 3000 : 4000 },
+          qianchuanSpend: { value: params.startDate === "2026-08-16" ? 30 : 20 },
+        },
       }];
     },
   };
@@ -270,6 +275,12 @@ test("范围 API 同时返回基准、稳定账号身份与后端计算的变化
   assert.equal(result.baseline.accounts[0].accountId, 41);
   assert.equal(result.comparisonAvailability.status, "available");
   assert.equal(result.comparison.accountTotals[0].metrics.liveRevenue.delta, 180);
+  assert.equal(result.summary.roomTotal.metrics.paymentRoi.value, 10);
+  assert.equal(result.summary.roomTotal.metrics.netRevenueRoi.value, 9);
+  assert.equal(result.summary.roomTotal.metrics.costPerThousandExposure.value, 10);
+  assert.equal(result.comparison.roomTotal.metrics.paymentRoi.delta, 4);
+  assert.equal(result.comparison.roomTotal.metrics.netRevenueRoi.delta, 4.2);
+  assert.equal(result.comparison.roomTotal.metrics.costPerThousandExposure.delta, 5);
 });
 
 test("千川缺少基准时明确返回 missing_baseline，不伪造零变化", async () => {

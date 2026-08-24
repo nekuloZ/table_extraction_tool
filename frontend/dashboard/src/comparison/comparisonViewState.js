@@ -11,7 +11,14 @@ export function createComparisonViewState(value = {}) {
     : Number(rawAccountId);
   return {
     accountId: Number.isInteger(accountId) ? accountId : null,
-    groupId: typeof value.groupId === "string" && value.groupId ? value.groupId : "business",
+    accountMetricGroupId: typeof value.accountMetricGroupId === "string" && value.accountMetricGroupId
+      ? value.accountMetricGroupId
+      : "business",
+    chainMetricGroupId: typeof value.chainMetricGroupId === "string" && value.chainMetricGroupId
+      ? value.chainMetricGroupId
+      : typeof value.groupId === "string" && value.groupId
+        ? value.groupId
+        : "business",
     chainViewMode: ["auto", "timeline", "matrix"].includes(value.chainViewMode)
       ? value.chainViewMode
       : "auto",

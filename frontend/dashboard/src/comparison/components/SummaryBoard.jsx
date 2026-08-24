@@ -13,7 +13,7 @@ export default function SummaryBoard({
   );
 
   return (
-    <section className="space-y-3" aria-label={title}>
+    <section className="comparison-summary-board space-y-3" aria-label={title}>
       <header className="flex flex-col gap-1 md:flex-row md:items-end md:justify-between">
         <div>
           <h2 className="text-base font-semibold text-ed-ink md:text-lg">

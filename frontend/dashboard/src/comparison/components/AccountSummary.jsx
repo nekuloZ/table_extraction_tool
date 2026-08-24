@@ -10,7 +10,7 @@ function MetricTile({ label, children, className = "" }) {
   return (
     <div
       className={[
-        "flex min-h-[64px] flex-col justify-between rounded-lg bg-ed-metric-surface p-2",
+        "comparison-summary-metric-tile flex min-h-[64px] flex-col justify-between rounded-lg bg-ed-metric-surface p-2",
         className,
       ].join(" ")}
     >
@@ -37,11 +37,11 @@ export default function AccountSummary({
     <div
       data-variant={normalizedVariant}
       className={[
-        "overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-sm",
+        "comparison-summary-card overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-sm",
         layout.card,
       ].join(" ")}
     >
-      <div className="flex items-center justify-between gap-3 px-3 py-2">
+      <div className="comparison-summary-card-head flex items-center justify-between gap-3 px-3 py-2">
         <span
           className={[
             "font-semibold text-ed-ink",
@@ -52,7 +52,7 @@ export default function AccountSummary({
         </span>
         {captionInfo.visible ? (
           <span
-            className="truncate rounded-full bg-ed-surface-soft px-2 py-0.5 text-xs text-ed-muted"
+            className="comparison-summary-caption truncate rounded-full bg-ed-surface-soft px-2 py-0.5 text-xs text-ed-muted"
             title={captionInfo.title}
           >
             {captionInfo.value}
@@ -61,20 +61,20 @@ export default function AccountSummary({
       </div>
       <div
         className={[
-          "grid gap-1.5 p-1 pt-0",
+          "comparison-summary-card-body grid gap-1.5 p-1 pt-0",
           layout.content,
         ].join(" ")}
       >
         <div
           className={[
-            "flex flex-col justify-between rounded-lg bg-ed-surface-soft p-3",
+            "comparison-summary-primary flex flex-col justify-between rounded-lg bg-ed-surface-soft p-3",
             layout.primary,
           ].join(" ")}
         >
           <span className="text-xs text-ed-muted">{primaryLabel}</span>
           <div
             className={[
-              "mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-display font-semibold leading-none text-ed-ink md:flex-nowrap [&_.text-ed-muted]:font-sans [&_.text-ed-muted]:text-ed-muted",
+              "comparison-summary-primary-value mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-display font-semibold leading-none text-ed-ink md:flex-nowrap [&_.text-ed-muted]:font-sans [&_.text-ed-muted]:text-ed-muted",
               layout.value,
             ].join(" ")}
           >
@@ -84,7 +84,7 @@ export default function AccountSummary({
 
         <div
           className={[
-            "grid gap-1.5",
+            "comparison-summary-metrics grid gap-1.5",
             layout.metrics,
           ].join(" ")}
         >

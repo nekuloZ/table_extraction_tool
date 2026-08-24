@@ -26,20 +26,30 @@ test("直播对比只走来源隔离的 chains API，不再保留旧解释或主
   assert.doesNotMatch(api, /streamers\/.*sessions/);
 });
 
-test("方案 C 先显示范围与账号汇总，再让运营在全范围手动选择场次链与审计", () => {
+test("直播对比先展示范围与账号经营，再按需展开完整指标、场次链与审计", () => {
   const app = source("App.jsx");
+  const surface = source("components/ComparisonAnalysisSurface.jsx");
   const workspace = source("components/LiveComparisonWorkspace.jsx");
   const accountTable = source("components/AccountComparisonTable.jsx");
+  const fullMetricTable = source("components/AccountFullMetricTable.jsx");
   const selectionPanel = source("components/ChainSelectionPanel.jsx");
   const metricMatrix = source("components/ChainMetricMatrix.jsx");
   const evidencePanel = source("components/ChainEvidencePanel.jsx");
   const workspaceModel = source("workspaceModel.js");
   const schema = source("comparisonMetricSchema.js");
 
-  assert.match(app, /LiveComparisonWorkspace/);
+  assert.match(app, /ComparisonAnalysisSurface/);
   assert.doesNotMatch(app, /LiveChainTreeTable/);
-  assert.match(workspace, /AccountComparisonTable/);
-  assert.match(workspace, /AccountSummary/);
+  assert.match(surface, /createComparisonPresentation/);
+  assert.match(surface, /SummaryBoard/);
+  assert.match(surface, /AccountSummary/);
+  assert.match(surface, /AccountComparisonTable/);
+  assert.match(surface, /AccountFullMetricTable/);
+  assert.match(surface, /LiveComparisonWorkspace/);
+  assert.match(surface, /整体汇总/);
+  assert.match(surface, /周期表现/);
+  assert.match(surface, /选择与对比/);
+  assert.match(surface, /完整指标/);
   assert.match(workspace, /ChainSelectionPanel/);
   assert.match(workspace, /ChainMetricMatrix/);
   assert.match(workspace, /ChainEvidencePanel/);
@@ -49,6 +59,12 @@ test("方案 C 先显示范围与账号汇总，再让运营在全范围手动�
   assert.match(accountTable, /账号经营对比/);
   assert.match(accountTable, /DataTable/);
   assert.match(accountTable, /getRowKey/);
+  assert.match(accountTable, /消耗 \/ 千次曝光成本/);
+  assert.match(accountTable, /整体 ROI \/ 净 ROI/);
+  assert.doesNotMatch(accountTable, /每小时成交 \/ 净成交/);
+  assert.match(fullMetricTable, /完整指标/);
+  assert.match(fullMetricTable, /DataTable/);
+  assert.match(fullMetricTable, /comparison-account-metric-tabs/);
   assert.match(selectionPanel, /连续直播链/);
   assert.match(selectionPanel, /范围不超过 3 天时优先按真实时段展示/);
   assert.match(selectionPanel, /InlineChainMap/);
@@ -69,9 +85,8 @@ test("方案 C 先显示范围与账号汇总，再让运营在全范围手动�
   assert.match(evidencePanel, /本场累计值/);
   assert.match(workspaceModel, /resolveEffectiveChainSelection/);
   assert.match(workspaceModel, /createAuditContext/);
-  assert.match(workspace, /完整指标/);
   assert.doesNotMatch(workspace, /SummaryMatrix|comparison-summary-table/);
-  assert.match(workspace, /范围与账号汇总为主/);
+  assert.match(selectionPanel, /连续直播链/);
   assert.match(workspace, /focusChainId/);
   assert.match(schema, /经营结果/);
   assert.match(schema, /流量与转化/);

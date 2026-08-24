@@ -12,7 +12,7 @@ import {
   restoreComparisonViewState,
 } from "./comparisonViewState";
 import DateRangeFilter, { buildDateRangeParams } from "./components/DateRangeFilter";
-import { LiveComparisonWorkspace } from "./components/LiveComparisonWorkspace";
+import ComparisonAnalysisSurface from "./components/ComparisonAnalysisSurface";
 
 const DATA_SOURCES = [
   { id: "live", label: "直播数据", note: "按账号、日期和连续开播链核对直播来源。" },
@@ -289,7 +289,7 @@ export default function ComparisonApp() {
         </section>
       ) : null}
 
-      {isFirstLoad ? <LoadingState /> : hasData ? <LiveComparisonWorkspace data={state.data} viewState={viewState} onViewStateChange={handleViewStateChange} /> : !state.loading ? <EmptyState source={source} /> : null}
+      {isFirstLoad ? <LoadingState /> : hasData ? <ComparisonAnalysisSurface data={state.data} range={dateRange} baselineRange={baselineRange} viewState={viewState} onViewStateChange={handleViewStateChange} /> : !state.loading ? <EmptyState source={source} /> : null}
     </div>
   );
 }

@@ -10,8 +10,8 @@ const { ratioCalculation } = require("../calculation-semantics");
 
 const COMPARISON_SOURCES = Object.freeze(["live", "qianchuan"]);
 
-// 直播对比只消费直播数据单自己的基础值。千川消耗和 ROI 属于千川来源，
-// 即使历史 live_data_sheets 中仍存有同名字段，也不能进入直播对比。
+// 直播对比只消费直播数据单自己的字段。消耗和 ROI 在直播数据单内有原生记录时，
+// 仍属于直播来源；绝不通过千川数据单补值。
 const LIVE_ADDITIVE_KEYS = Object.freeze([
   "liveRevenue",
   "dealItems",
@@ -19,15 +19,9 @@ const LIVE_ADDITIVE_KEYS = Object.freeze([
   "refundAmount",
   "cumulativeViewers",
   "exposureCount",
+  "qianchuanSpend",
 ]);
 const LIVE_LATEST_KEYS = Object.freeze(["onlineViewers"]);
-const LIVE_SOURCE_EXCLUDED_KEYS = new Set([
-  "qianchuanSpend",
-  "paymentRoi",
-  "netRevenueRoi",
-  "costPerThousandExposure",
-  "hourlySpend",
-]);
 
 const QIANCHUAN_ADDITIVE_KEYS = Object.freeze([
   "qianchuanSpend",
@@ -109,9 +103,7 @@ function absoluteEndKey(sheet) {
 function sourceMetricKeys(source) {
   assertSource(source);
   if (source === "live") {
-    return Object.keys(LIVE_METRIC_REGISTRY.metricDefinitionMap).filter(
-      (key) => !LIVE_SOURCE_EXCLUDED_KEYS.has(key)
-    );
+    return Object.keys(LIVE_METRIC_REGISTRY.metricDefinitionMap);
   }
   return Object.keys(QIANCHUAN_METRIC_DEFINITION_MAP);
 }
@@ -187,6 +179,9 @@ function deriveLiveMetrics(base, durationMinutes) {
   set("returnRate", ratio(refundAmount, liveRevenue, 100));
   set("viewConversionRate", ratio(value("dealPeople"), value("cumulativeViewers"), 100));
   set("exposureEntryRate", ratio(value("cumulativeViewers"), value("exposureCount"), 100));
+  set("paymentRoi", ratio(liveRevenue, value("qianchuanSpend")));
+  set("netRevenueRoi", ratio(netRevenue, value("qianchuanSpend")));
+  set("costPerThousandExposure", ratio(value("qianchuanSpend"), value("exposureCount"), 1000));
 
   const hours = Number(durationMinutes) / 60;
   if (Number.isFinite(hours) && hours > 0) {
@@ -197,6 +192,7 @@ function deriveLiveMetrics(base, durationMinutes) {
       hourlyOrderPeople: "dealPeople",
       hourlyGmv: "liveRevenue",
       hourlyNetRevenue: "netRevenue",
+      hourlySpend: "qianchuanSpend",
     })) {
       const baseValue = baseKey === "netRevenue" ? netRevenue : value(baseKey);
       if (Number.isFinite(baseValue)) set(key, rounded(baseValue / hours));
