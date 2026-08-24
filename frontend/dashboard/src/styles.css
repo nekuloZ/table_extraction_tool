@@ -452,8 +452,12 @@ textarea {
 .comparison-summary-board > header p { color: var(--cmp-muted); }
 .comparison-summary-card { border-color: var(--cmp-line) !important; border-radius: 12px !important; background: var(--cmp-panel) !important; box-shadow: none !important; }
 .comparison-summary-card-head { min-height: 42px; padding: 11px 14px !important; border-bottom: 1px solid var(--cmp-line); }
-.comparison-summary-card-head > span:first-child { color: var(--cmp-ink) !important; font-size: 14px; }
+.comparison-summary-card-head > :first-child { margin: 0; color: var(--cmp-ink) !important; font-size: 14px; }
 .comparison-summary-caption { max-width: min(48%, 460px); border: 1px solid var(--cmp-line); background: var(--cmp-panel-2) !important; color: var(--cmp-muted) !important; font-size: 11px !important; }
+.comparison-summary-scope { display: flex; max-width: min(62%, 560px); flex-wrap: wrap; justify-content: flex-end; gap: 3px 10px; color: var(--cmp-muted); font-size: 11px; line-height: 1.45; text-align: right; }
+.comparison-summary-scope > span { display: inline-flex; min-width: 0; gap: 4px; }
+.comparison-summary-scope b { color: var(--cmp-soft); font-weight: 700; }
+.comparison-summary-scope > span[data-tone="muted"] { color: var(--cmp-muted); }
 .comparison-summary-card-body { gap: 1px !important; padding: 0 !important; }
 .comparison-summary-primary { min-height: 142px !important; padding: 16px 18px !important; border-radius: 0 !important; background: var(--cmp-panel) !important; }
 .comparison-summary-primary > span { color: var(--cmp-soft) !important; }
@@ -471,8 +475,17 @@ textarea {
 .comparison-summary-metric-tile .comparison-metric-pair-value b { overflow: visible; width: auto; font-family: "JetBrains Mono", "SF Mono", Consolas, monospace; font-size: 13px; font-weight: 700; letter-spacing: 0; line-height: 1.25; text-overflow: clip; white-space: normal; word-break: break-word; }
 .comparison-summary-metric-tile .comparison-metric-pair-value small { font-size: 10px; }
 .comparison-period-summary .comparison-summary-card { border-radius: 10px !important; }
-.comparison-period-summary .comparison-summary-primary { min-height: 116px !important; }
-.comparison-period-summary .comparison-metric-pair-value b { font-size: clamp(21px, 2.2vw, 31px); }
+.comparison-period-summary { scroll-margin-top: 16px; }
+.comparison-period-summary:focus-visible { outline: 2px solid var(--cmp-accent); outline-offset: 3px; }
+.comparison-period-summary .comparison-summary-card-head { min-height: 38px; padding: 8px 12px !important; }
+.comparison-period-summary .comparison-summary-card[data-primary-layout="matrix"] .comparison-summary-card-body { display: block !important; }
+.comparison-period-summary .comparison-summary-card[data-primary-layout="matrix"] .comparison-summary-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+.comparison-period-summary .comparison-summary-metric-tile { min-height: 64px !important; padding: 8px 12px !important; }
+.comparison-period-summary .comparison-summary-metric-tile > span { font-size: 11px !important; }
+.comparison-period-summary .comparison-summary-metric-tile .comparison-metric-pair-value b { font-size: 14px; }
+.comparison-period-summary .comparison-summary-primary-metric { grid-column: span 2; min-height: 78px !important; justify-content: flex-start !important; background: var(--cmp-panel-2) !important; }
+.comparison-period-summary .comparison-summary-primary-metric > div { margin-top: 4px !important; }
+.comparison-period-summary .comparison-summary-primary-metric .comparison-metric-pair-value b { overflow: visible; width: auto; font-family: "Noto Serif SC", "Songti SC", STSong, serif; font-size: 24px !important; font-weight: 700; letter-spacing: -0.035em; line-height: 1.1; white-space: nowrap; }
 
 .comparison-zone-heading { display: flex; align-items: end; justify-content: space-between; gap: 12px; padding-top: 2px; }
 .comparison-zone-heading h2 { margin: 2px 0 0; color: var(--cmp-ink); font-size: 17px; font-weight: 750; }
@@ -482,6 +495,11 @@ textarea {
 .comparison-panel-head { min-height: 66px; padding: 13px 14px; }
 .comparison-panel-head h2 { font-size: 15px; }
 .comparison-counter { border: 0; color: var(--cmp-muted); }
+.comparison-account-selection-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 7px 10px; }
+.comparison-account-selection-status { min-height: 18px; color: var(--cmp-success); font-size: 12px; font-weight: 650; }
+.comparison-account-period-action { min-height: 34px; border: 1px solid var(--cmp-line); border-radius: 5px; background: var(--cmp-panel); color: var(--cmp-ink); padding: 0 10px; font-size: 12px; font-weight: 700; }
+.comparison-account-period-action:hover { border-color: var(--cmp-accent); color: var(--cmp-accent); }
+.comparison-account-period-action:focus-visible { outline: 2px solid var(--cmp-accent); outline-offset: 2px; }
 .comparison-panel > .relative { border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
 .comparison-panel > .relative thead { background: var(--cmp-panel-2) !important; }
 .comparison-panel > .relative tr { border-color: var(--cmp-line) !important; }
@@ -503,6 +521,7 @@ textarea {
   .comparison-range-hint { grid-column: auto; }
   .comparison-summary-card-head { align-items: flex-start; flex-direction: column; }
   .comparison-summary-caption { max-width: 100%; }
+  .comparison-summary-scope { max-width: 100%; justify-content: flex-start; text-align: left; }
   .comparison-summary-primary { min-height: 118px !important; padding: 14px !important; }
   .comparison-summary-metric-tile { min-height: 68px !important; }
   .comparison-full-metrics-head { align-items: flex-start; flex-direction: column; }
@@ -511,6 +530,7 @@ textarea {
   .comparison-range-filter { flex-basis: 100%; }
   .comparison-picker-actions { justify-content: flex-start; }
   .comparison-picker-summary button { max-width: 100%; }
+  .comparison-account-selection-actions { align-items: flex-start; justify-content: flex-start; }
   .comparison-chain-option { grid-template-columns: 20px minmax(0, 1fr); }
   .comparison-chain-option > span:last-child { display: none; }
   .comparison-evidence { grid-template-columns: auto minmax(0, 1fr); }
@@ -519,6 +539,17 @@ textarea {
   .comparison-audit-grid,
   .comparison-audit-error,
   .comparison-audit-empty { grid-column: 1 / -1; }
+}
+
+@media (max-width: 767px) {
+  .comparison-period-summary .comparison-summary-metrics { grid-template-columns: minmax(0, 1fr) !important; }
+  .comparison-period-summary .comparison-summary-primary-metric { grid-column: auto; }
+  .comparison-period-summary .comparison-summary-scope { align-items: flex-start; flex-direction: column; gap: 3px; }
+  .comparison-account-period-action { min-height: 44px; padding: 0 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .comparison-period-summary { scroll-behavior: auto; }
 }
 
 /* 暗色主题只覆盖比较页 token，结构、间距和响应式规则与浅色主题保持一致。 */

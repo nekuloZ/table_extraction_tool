@@ -20,37 +20,61 @@ function MetricTile({ label, children, className = "" }) {
   );
 }
 
+function normalizeSummaryScope(scope) {
+  const parts = Array.isArray(scope?.parts) ? scope.parts.filter((part) => part?.label && part?.value) : [];
+  return {
+    parts,
+    ariaLabel: typeof scope?.ariaLabel === "string" ? scope.ariaLabel : undefined,
+  };
+}
+
 export default function AccountSummary({
   account,
   caption,
+  headingId,
   variant = "account",
   primaryLabel,
   primaryValue,
+  primaryInMetrics = false,
   metrics = [],
+  scope,
 }) {
   const normalizedVariant = normalizeSummaryVariant(variant);
   const layout = SUMMARY_VARIANT_STYLES[normalizedVariant];
   const safeMetrics = normalizeSummaryMetrics(metrics);
   const captionInfo = normalizeSummaryCaption(caption);
+  const scopeInfo = normalizeSummaryScope(scope);
+  const AccountHeading = headingId ? "h3" : "span";
 
   return (
     <div
       data-variant={normalizedVariant}
+      data-primary-layout={primaryInMetrics ? "matrix" : undefined}
       className={[
         "comparison-summary-card overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-sm",
         layout.card,
       ].join(" ")}
     >
       <div className="comparison-summary-card-head flex items-center justify-between gap-3 px-3 py-2">
-        <span
+        <AccountHeading
+          id={headingId}
           className={[
             "font-semibold text-ed-ink",
             layout.heading,
           ].join(" ")}
         >
           {account}
-        </span>
-        {captionInfo.visible ? (
+        </AccountHeading>
+        {scopeInfo.parts.length ? (
+          <span className="comparison-summary-scope" aria-label={scopeInfo.ariaLabel}>
+            {scopeInfo.parts.map((part, index) => (
+              <span key={`${part.label}:${index}`} data-tone={part.tone || ""}>
+                <b>{part.label}</b>
+                <span>{part.value}</span>
+              </span>
+            ))}
+          </span>
+        ) : captionInfo.visible ? (
           <span
             className="comparison-summary-caption truncate rounded-full bg-ed-surface-soft px-2 py-0.5 text-xs text-ed-muted"
             title={captionInfo.title}
@@ -65,22 +89,24 @@ export default function AccountSummary({
           layout.content,
         ].join(" ")}
       >
-        <div
-          className={[
-            "comparison-summary-primary flex flex-col justify-between rounded-lg bg-ed-surface-soft p-3",
-            layout.primary,
-          ].join(" ")}
-        >
-          <span className="text-xs text-ed-muted">{primaryLabel}</span>
+        {!primaryInMetrics && (
           <div
             className={[
-              "comparison-summary-primary-value mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-display font-semibold leading-none text-ed-ink md:flex-nowrap [&_.text-ed-muted]:font-sans [&_.text-ed-muted]:text-ed-muted",
-              layout.value,
+              "comparison-summary-primary flex flex-col justify-between rounded-lg bg-ed-surface-soft p-3",
+              layout.primary,
             ].join(" ")}
           >
-            {primaryValue}
+            <span className="text-xs text-ed-muted">{primaryLabel}</span>
+            <div
+              className={[
+                "comparison-summary-primary-value mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 font-display font-semibold leading-none text-ed-ink md:flex-nowrap [&_.text-ed-muted]:font-sans [&_.text-ed-muted]:text-ed-muted",
+                layout.value,
+              ].join(" ")}
+            >
+              {primaryValue}
+            </div>
           </div>
-        </div>
+        )}
 
         <div
           className={[

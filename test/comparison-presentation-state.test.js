@@ -54,3 +54,47 @@ test("presentation state 保留有效账号选择和来源可用的完整指标 
   assert.equal(presentation.accountMetricGroupId, "hourly");
   assert.deepEqual(presentation.accountMetricGroups.map((group) => group.id), ["business", "traffic", "efficiency", "hourly"]);
 });
+
+test("账号周期 scope 优先使用服务端 baseline，而不是兼容回退范围", async () => {
+  const { createComparisonPresentation } = await import(moduleUrl);
+  const presentation = createComparisonPresentation(
+    {
+      ...data,
+      baseline: { startDate: "2026-08-09", endDate: "2026-08-15" },
+    },
+    { accountId: 52 },
+    { startDate: "2026-08-08", endDate: "2026-08-14" }
+  );
+
+  assert.equal(presentation.account.scope.showChange, true);
+  assert.deepEqual(presentation.account.scope.parts, [
+    { label: "本期", value: "2026/08/16 — 2026/08/22 · 0 条直播链 · 实际直播时长待补录" },
+    { label: "对比", value: "2026/08/09 — 2026/08/15 · 前一等长周期" },
+  ]);
+});
+
+test("账号周期 scope 只在账号可比且服务端范围缺失时使用兼容回退", async () => {
+  const { createComparisonPresentation } = await import(moduleUrl);
+  const fallbackBaselineRange = { startDate: "2026-08-09", endDate: "2026-08-15" };
+  const fallbackPresentation = createComparisonPresentation(data, { accountId: 52 }, fallbackBaselineRange);
+  const missingBaselinePresentation = createComparisonPresentation(
+    {
+      ...data,
+      comparisonAvailability: { status: "partial", reason: "" },
+    },
+    { accountId: 41 },
+    fallbackBaselineRange
+  );
+
+  assert.equal(fallbackPresentation.account.scope.showChange, true);
+  assert.equal(
+    fallbackPresentation.account.scope.parts[1].value,
+    "2026/08/09 — 2026/08/15 · 前一等长周期"
+  );
+  assert.equal(missingBaselinePresentation.account.scope.showChange, false);
+  assert.equal(
+    missingBaselinePresentation.account.scope.parts[1].value,
+    "该账号无可比基准 · 仅展示本期"
+  );
+  assert.equal(missingBaselinePresentation.overall.scope.showChange, true);
+});

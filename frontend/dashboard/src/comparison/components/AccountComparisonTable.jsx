@@ -51,12 +51,16 @@ export default function AccountComparisonTable({
   summary,
   comparison,
   selectedAccountId,
+  selectionAnnouncement = "",
+  periodSummaryId,
   onSelectAccount,
+  onViewPeriod,
 }) {
   const comparisonByAccount = useMemo(() => new Map(
     (comparison?.accountTotals || []).map((account) => [account.accountId, account])
   ), [comparison]);
   const rows = summary?.accountTotals || [];
+  const selectedAccount = rows.find((row) => Number(row.accountId) === Number(selectedAccountId)) || null;
   const columns = useMemo(() => [
     {
       key: "accountName",
@@ -100,7 +104,22 @@ export default function AccountComparisonTable({
           <h2 id="comparison-account-table-title">账号经营对比</h2>
           <p>一行一个账号；每格同时显示两项常用指标。选择账号后查看完整指标与场次证据。</p>
         </div>
-        <span className="comparison-counter">{rows.length} 个账号</span>
+        <div className="comparison-account-selection-actions">
+          <span className="comparison-counter">{rows.length} 个账号</span>
+          <span className="comparison-account-selection-status" aria-live="polite" aria-atomic="true">
+            {selectionAnnouncement}
+          </span>
+          {selectedAccount && onViewPeriod ? (
+            <button
+              type="button"
+              className="comparison-account-period-action"
+              aria-controls={periodSummaryId}
+              onClick={onViewPeriod}
+            >
+              查看周期表现
+            </button>
+          ) : null}
+        </div>
       </header>
       <DataTable
         columns={columns}
