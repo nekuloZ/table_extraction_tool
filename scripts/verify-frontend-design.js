@@ -174,6 +174,26 @@ function buildComparisonChainsEmptyCases() {
   ];
 }
 
+function buildComparisonCustomPeriodCases() {
+  const comparisonCase = MODULE_CASES.find((item) => item.target === "comparison");
+  const customPeriodCase = {
+    ...comparisonCase,
+    id: "live-comparison-custom-period",
+    route: "/live-comparison?roomId=1&dateRangeType=custom&startDate=2026-08-16&endDate=2026-08-22",
+  };
+  return THEMES.flatMap((theme) =>
+    Object.keys(VIEWPORTS).map((viewport) =>
+      visualCase(customPeriodCase, {
+        kind: "comparison-custom-period",
+        mode: "success",
+        theme,
+        viewport,
+        zoom: 1,
+      })
+    )
+  );
+}
+
 function buildSmokeCases() {
   const variants = [
     { theme: "light", viewport: "desktop" },
@@ -190,6 +210,9 @@ function buildSmokeCases() {
       })
     )),
     ...buildComparisonChainsEmptyCases(),
+    ...buildComparisonCustomPeriodCases().filter(
+      (item) => item.theme === "light" && item.viewport === "desktop"
+    ),
   ];
 }
 
@@ -206,6 +229,7 @@ function buildCases(mode) {
       ...buildDetailCases(),
       ...buildStateCases(),
       ...buildComparisonChainsEmptyCases(),
+      ...buildComparisonCustomPeriodCases(),
     ];
   }
   return buildSmokeCases();
@@ -731,6 +755,14 @@ async function exerciseComparisonWorkspace(page, item) {
   }
 
   await page.waitForSelector('tr[data-row-key]', { timeout: 8_000 });
+  const initialAccount = await page.evaluate(() => ({
+    periodVisible: Boolean(document.querySelector(".comparison-period-summary .comparison-summary-card")),
+    fullMetricsVisible: Boolean(document.querySelector(".comparison-full-metrics")),
+    defaultAccountName: document.querySelector(".comparison-period-summary .comparison-summary-card-head > span")?.textContent?.trim() || "",
+  }));
+  if (!initialAccount.periodVisible || !initialAccount.fullMetricsVisible || !initialAccount.defaultAccountName) {
+    throw new Error("comparison did not show the default account period before row activation");
+  }
   const activatedAccount = await page.evaluate(() => {
     const row = document.querySelector('tr[data-row-key]');
     if (!row) return false;
@@ -747,6 +779,7 @@ async function exerciseComparisonWorkspace(page, item) {
     await page.waitForSelector(".comparison-account-empty", { timeout: 8_000 });
     return page.evaluate(() => ({
       kind: "chains-empty",
+      defaultAccountVisible: true,
       accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
       chainEmptyVisible: Boolean(document.querySelector(".comparison-account-empty")),
       chainListboxCount: document.querySelectorAll('[role="listbox"]').length,
@@ -757,6 +790,21 @@ async function exerciseComparisonWorkspace(page, item) {
 
   if (item.mode !== "success") return null;
 
+  const selectedAccountMetricTab = await page.evaluate(() => {
+    const buttons = [...document.querySelectorAll(".comparison-account-metric-tabs button")];
+    const next = buttons.find((button) => !button.classList.contains("is-active"));
+    if (!next) return "";
+    next.click();
+    return next.textContent?.trim() || "";
+  });
+  if (!selectedAccountMetricTab) throw new Error("could not switch account metric tab");
+  await page.waitForFunction(
+    (label) => [...document.querySelectorAll(".comparison-account-metric-tabs button")].some(
+      (button) => button.classList.contains("is-active") && button.textContent?.trim() === label
+    ),
+    { timeout: 8_000 },
+    selectedAccountMetricTab
+  );
   await page.waitForSelector('[role="listbox"] [role="option"]', { timeout: 8_000 });
   const activatedChain = await page.evaluate(() => {
     const option = document.querySelector('[role="listbox"] [role="option"]');
@@ -773,6 +821,17 @@ async function exerciseComparisonWorkspace(page, item) {
     '[role="listbox"] [role="option"][aria-selected="true"]',
     (options) => options.length
   );
+  const metricTabsRemainIsolated = await page.evaluate((accountLabel) => {
+    const chainButtons = [...document.querySelectorAll(".comparison-field-tabs button")];
+    const nextChainButton = chainButtons.find((button) => !button.classList.contains("is-active"));
+    if (!nextChainButton) return false;
+    nextChainButton.click();
+    const activeAccount = [...document.querySelectorAll(".comparison-account-metric-tabs button")].find(
+      (button) => button.classList.contains("is-active")
+    );
+    return activeAccount?.textContent?.trim() === accountLabel;
+  }, selectedAccountMetricTab);
+  if (!metricTabsRemainIsolated) throw new Error("account and chain metric tabs are not isolated");
 
   const switchedToMatrix = await page.evaluate(() => {
     const button = [...document.querySelectorAll("button")].find(
@@ -786,8 +845,12 @@ async function exerciseComparisonWorkspace(page, item) {
   await page.waitForSelector('[aria-label="按日期和账号排列的连续直播链矩阵"]', { timeout: 8_000 });
 
   const audit = await page.evaluate(() => ({
+    defaultAccountVisible: Boolean(document.querySelector(".comparison-period-summary .comparison-summary-card")),
     accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
     matrixVisible: Boolean(document.querySelector('[aria-label="按日期和账号排列的连续直播链矩阵"]')),
+    metricTabsRemainIsolated: [...document.querySelectorAll(".comparison-account-metric-tabs button")].some(
+      (button) => button.classList.contains("is-active") && button.textContent?.trim()
+    ),
   }));
   return { ...audit, selectedChainCount };
 }
@@ -854,6 +917,9 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
       if (runtime.comparison && !runtime.comparison.accountSummaryVisible) {
         runtime.workbenchFailures.push("comparison account summary did not appear after row activation");
       }
+      if (runtime.comparison && !runtime.comparison.defaultAccountVisible) {
+        runtime.workbenchFailures.push("comparison default account period did not appear before row activation");
+      }
       if (runtime.comparison?.kind === "chains-empty") {
         if (!runtime.comparison.chainEmptyVisible) {
           runtime.workbenchFailures.push("comparison empty-chain scenario did not show the chain empty state");
@@ -870,6 +936,9 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
         }
         if (!runtime.comparison.matrixVisible) {
           runtime.workbenchFailures.push("comparison chain matrix did not appear after view switch");
+        }
+        if (!runtime.comparison.metricTabsRemainIsolated) {
+          runtime.workbenchFailures.push("comparison account and chain metric tabs are not isolated");
         }
       }
     } catch (error) {
@@ -1081,6 +1150,7 @@ module.exports = {
   buildDetailCases,
   buildStateCases,
   buildComparisonChainsEmptyCases,
+  buildComparisonCustomPeriodCases,
   buildSmokeCases,
   buildCases,
   parseMode,

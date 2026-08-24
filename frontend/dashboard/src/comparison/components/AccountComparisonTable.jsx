@@ -41,7 +41,8 @@ function metricSpec(source) {
       { key: "orders", label: "成交人数 / 件数", left: ["人数", "dealPeople"], right: ["件数", "dealItems"] },
       { key: "traffic", label: "曝光进入 / 观看成交", left: ["进入率", "exposureEntryRate"], right: ["成交率", "viewConversionRate"] },
       { key: "quality", label: "退款金额 / 退款率", left: ["退款金额", "refundAmount"], right: ["退款率", "returnRate"] },
-      { key: "efficiency", label: "每小时成交 / 净成交", left: ["每小时成交", "hourlyGmv"], right: ["每小时净成交", "hourlyNetRevenue"] },
+      { key: "delivery", label: "消耗 / 千次曝光成本", left: ["消耗", "qianchuanSpend"], right: ["千次成本", "costPerThousandExposure"] },
+      { key: "roi", label: "整体 ROI / 净 ROI", left: ["整体 ROI", "paymentRoi"], right: ["净 ROI", "netRevenueRoi"] },
     ];
 }
 

@@ -21,13 +21,15 @@ test("视觉 runner 生成已确认的 smoke/full/详情/状态矩阵", () => {
   const successCases = runner.buildSuccessCases();
   const detailCases = runner.buildDetailCases();
   const stateCases = runner.buildStateCases();
+  const customPeriodCases = runner.buildComparisonCustomPeriodCases();
   const smokeCases = runner.buildSmokeCases();
   const fullCases = runner.buildCases("full");
 
   assert.equal(successCases.length, 72);
   assert.equal(detailCases.length, 12);
   assert.equal(stateCases.length, 36);
-  assert.equal(smokeCases.length, 25);
+  assert.equal(customPeriodCases.length, 4);
+  assert.equal(smokeCases.length, 26);
   assert.equal(new Set(successCases.map((item) => item.id)).size, 72);
   assert.deepEqual(
     [...new Set(stateCases.map((item) => item.mode))].sort(),
@@ -45,6 +47,11 @@ test("视觉 runner 生成已确认的 smoke/full/详情/状态矩阵", () => {
   );
   assert.equal(smokeCases.some(isComparisonChainsEmpty), true);
   assert.equal(fullCases.some(isComparisonChainsEmpty), true);
+  assert.equal(fullCases.some((item) => item.kind === "comparison-custom-period"), true);
+  assert.equal(
+    customPeriodCases.every((item) => item.route.includes("dateRangeType=custom")),
+    true
+  );
 });
 
 test("视觉 runner 只负责验证，并保证浏览器和预览服务 finally 清理", () => {
@@ -123,6 +130,8 @@ test("视觉审计定位首个有效内容，并忽略 demo 已知的占位资�
   );
   assert.equal(runner.allowHttpFailure("http://127.0.0.1/api/snapshots/10002"), false);
   assert.match(source, /exerciseDataSheetWorkbench/);
+  assert.match(source, /default account period before row activation/);
+  assert.match(source, /account and chain metric tabs are not isolated/);
   assert.match(source, /could not switch data sheet to week view/);
   assert.match(source, /mobile week view did not render seven vertical day sections/);
 });

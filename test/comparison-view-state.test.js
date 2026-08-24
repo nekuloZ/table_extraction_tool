@@ -40,3 +40,12 @@ test("comparison view state 使用有界 LRU，且不以展示名称作为上下
   assert.equal(cache.has("live|2|2026-08-01|2026-08-01"), false);
   assert.equal(comparisonViewContextKey({ source: "live", roomId: 2, startDate: "2026-08-16", endDate: "2026-08-22" }), "live|2|2026-08-16|2026-08-22");
 });
+
+test("comparison view state 将旧 groupId 迁移给链路 tab，并保持账号 tab 独立", async () => {
+  const { createComparisonViewState } = await import(moduleUrl);
+  const migrated = createComparisonViewState({ groupId: "traffic", accountMetricGroupId: "hourly" });
+
+  assert.equal(migrated.chainMetricGroupId, "traffic");
+  assert.equal(migrated.accountMetricGroupId, "hourly");
+  assert.equal(Object.hasOwn(migrated, "groupId"), false);
+});
