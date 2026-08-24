@@ -976,8 +976,18 @@ test("九个核心工作面共享语义主题且保留汇总与宽表职责", ()
     assert.doesNotMatch(source, /KpiCards/);
   }
 
-  assert.match(routeSources[5], /LiveComparisonWorkspace/);
+  const comparisonSurface = readSource(
+    "src",
+    "comparison",
+    "components",
+    "ComparisonAnalysisSurface.jsx"
+  );
+  assert.match(routeSources[5], /ComparisonAnalysisSurface/);
   assert.doesNotMatch(routeSources[5], /DataTable|SummaryBoard|AccountSummary/);
+  assert.match(comparisonSurface, /LiveComparisonWorkspace/);
+  assert.match(comparisonSurface, /SummaryBoard/);
+  assert.match(comparisonSurface, /AccountSummary/);
+  assert.doesNotMatch(comparisonSurface, /DataTable/);
   assert.doesNotMatch(routeSources[6], /ComparisonApp/);
   assert.match(routeSources[7], /DataTable/);
 
