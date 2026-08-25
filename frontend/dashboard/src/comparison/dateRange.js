@@ -52,3 +52,19 @@ export function resolveDateRange(params = {}) {
     endDate: params.endDate || params.startDate || date,
   };
 }
+
+// 所有对比范围都是纯日期闭区间；基准期紧邻当前范围且长度完全一致。
+export function resolveComparisonBaseline({ startDate, endDate } = {}) {
+  const start = String(startDate || "");
+  const end = String(endDate || "");
+  const startAt = Date.parse(`${start}T00:00:00Z`);
+  const endAt = Date.parse(`${end}T00:00:00Z`);
+  if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt < startAt) {
+    return null;
+  }
+  const days = Math.floor((endAt - startAt) / 86_400_000) + 1;
+  return {
+    startDate: addDays(start, -days),
+    endDate: addDays(end, -days),
+  };
+}

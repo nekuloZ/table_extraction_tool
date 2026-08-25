@@ -32,20 +32,45 @@ function metrics(values) {
   );
 }
 
-test("直播来源只消费直播 contract，不读取历史同单中的千川字段", () => {
-  const values = readFinalSourceMetrics(
-    "live",
+test("直播来源聚合直播数据单自身的消耗和 ROI，不读取千川数据单", () => {
+  const result = aggregateSourceMetrics("live", [
     sheet({
       final_metrics: metrics({
-        liveRevenue: 2000,
-        dealPeople: 10,
-        qianchuanSpend: 999,
+        liveRevenue: 1200,
+        refundAmount: 120,
+        dealPeople: 12,
+        exposureCount: 6000,
+        qianchuanSpend: 100,
       }),
-    })
-  );
+    }),
+    sheet({
+      id: 2,
+      start_minute: 720,
+      end_minute: 840,
+      final_metrics: metrics({
+        liveRevenue: 1800,
+        refundAmount: 180,
+        dealPeople: 18,
+        exposureCount: 9000,
+        qianchuanSpend: 200,
+      }),
+    }),
+  ]);
 
-  assert.equal(values.liveRevenue.value, 2000);
-  assert.equal(values.qianchuanSpend, undefined);
+  assert.equal(result.source, "live");
+  assert.equal(result.metrics.liveRevenue.value, 3000);
+  assert.equal(result.metrics.qianchuanSpend.value, 300);
+  assert.equal(result.metrics.netRevenue.value, 2700);
+  assert.equal(result.metrics.paymentRoi.value, 10);
+  assert.equal(result.metrics.netRevenueRoi.value, 9);
+  assert.equal(result.metrics.costPerThousandExposure.value, 20);
+  assert.equal(result.metrics.hourlySpend.value, 75);
+
+  const values = readFinalSourceMetrics(
+    "live",
+    sheet({ final_metrics: metrics({ qianchuanSpend: 999 }) })
+  );
+  assert.equal(values.qianchuanSpend.value, 999);
 });
 
 test("千川来源只消费千川 contract，并自动计算千次曝光成本", () => {

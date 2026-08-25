@@ -12,6 +12,8 @@ function createLiveComparisonRouter({ chainsService }) {
         source: req.query.source,
         startDate: req.query.startDate,
         endDate: req.query.endDate,
+        baselineStartDate: req.query.baselineStartDate,
+        baselineEndDate: req.query.baselineEndDate,
         roomId: req.query.roomId,
         accountName: req.query.accountName,
       });

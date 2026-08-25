@@ -161,12 +161,46 @@ function buildStateCases() {
   );
 }
 
+function buildComparisonChainsEmptyCases() {
+  const comparisonCase = MODULE_CASES.find((item) => item.target === "comparison");
+  return [
+    visualCase(comparisonCase, {
+      kind: "comparison-chains-empty",
+      mode: "comparison-chains-empty",
+      theme: "light",
+      viewport: "desktop",
+      zoom: 1,
+    }),
+  ];
+}
+
+function buildComparisonCustomPeriodCases() {
+  const comparisonCase = MODULE_CASES.find((item) => item.target === "comparison");
+  const customPeriodCase = {
+    ...comparisonCase,
+    id: "live-comparison-custom-period",
+    route: "/live-comparison?roomId=1&dateRangeType=custom&startDate=2026-08-16&endDate=2026-08-22",
+  };
+  return THEMES.flatMap((theme) =>
+    Object.keys(VIEWPORTS).map((viewport) =>
+      visualCase(customPeriodCase, {
+        kind: "comparison-custom-period",
+        mode: "success",
+        theme,
+        viewport,
+        zoom: 1,
+      })
+    )
+  );
+}
+
 function buildSmokeCases() {
   const variants = [
     { theme: "light", viewport: "desktop" },
     { theme: "dark", viewport: "mobile" },
   ];
-  return [...MODULE_CASES, ...DETAIL_CASES].flatMap((routeCase) =>
+  return [
+    ...[...MODULE_CASES, ...DETAIL_CASES].flatMap((routeCase) =>
     variants.map((variant) =>
       visualCase(routeCase, {
         kind: "daily-smoke",
@@ -174,8 +208,12 @@ function buildSmokeCases() {
         ...variant,
         zoom: 1,
       })
-    )
-  );
+    )),
+    ...buildComparisonChainsEmptyCases(),
+    ...buildComparisonCustomPeriodCases().filter(
+      (item) => item.theme === "light" && item.viewport === "desktop"
+    ),
+  ];
 }
 
 function parseMode(argv = process.argv.slice(2)) {
@@ -190,6 +228,8 @@ function buildCases(mode) {
       ...buildSuccessCases(),
       ...buildDetailCases(),
       ...buildStateCases(),
+      ...buildComparisonChainsEmptyCases(),
+      ...buildComparisonCustomPeriodCases(),
     ];
   }
   return buildSmokeCases();
@@ -706,6 +746,196 @@ async function exerciseDataSheetWorkbench(page, item) {
   return { weekAudit };
 }
 
+async function exerciseComparisonWorkspace(page, item) {
+  if (
+    item.target !== "comparison"
+    || !["success", "comparison-chains-empty"].includes(item.mode)
+  ) {
+    return null;
+  }
+
+  await page.waitForSelector('tr[data-row-key]', { timeout: 8_000 });
+  const initialAccount = await page.evaluate(() => ({
+    periodVisible: Boolean(document.querySelector(".comparison-period-summary .comparison-summary-card")),
+    fullMetricsVisible: Boolean(document.querySelector(".comparison-full-metrics")),
+    defaultAccountName: document.querySelector(".comparison-period-summary .comparison-summary-card-head > :first-child")?.textContent?.trim() || "",
+    announcement: document.querySelector(".comparison-account-selection-status")?.textContent?.trim() || "",
+    matrixPrimaryCount: document.querySelectorAll(".comparison-period-summary .comparison-summary-primary-metric").length,
+    legacyPrimaryCount: document.querySelectorAll(".comparison-period-summary .comparison-summary-primary").length,
+    matrixMetricCount: document.querySelectorAll(".comparison-period-summary .comparison-summary-metric-tile").length,
+  }));
+  if (!initialAccount.periodVisible || !initialAccount.fullMetricsVisible || !initialAccount.defaultAccountName || initialAccount.announcement
+    || initialAccount.matrixPrimaryCount !== 1 || initialAccount.legacyPrimaryCount !== 0 || initialAccount.matrixMetricCount < 7) {
+    throw new Error("comparison did not show the default account period before row activation");
+  }
+  const beforeAccountActivation = await page.evaluate(() => {
+    const panel = document.querySelector(".comparison-panel");
+    panel?.scrollIntoView({ block: "start", behavior: "instant" });
+    return document.querySelector(".comparison-period-summary")?.getBoundingClientRect().top ?? null;
+  });
+  const activatedAccount = await page.evaluate(() => {
+    const row = document.querySelector('tr[data-row-key]');
+    if (!row) return false;
+    row.click();
+    return true;
+  });
+  if (!activatedAccount) throw new Error("could not activate comparison account row");
+  await page.waitForFunction(
+    () => document.body.textContent?.includes("完整指标")
+      && document.querySelector(".comparison-account-selection-status")?.textContent?.includes("周期表现已更新"),
+    { timeout: 8_000 }
+  );
+  const afterAccountActivation = await page.evaluate(() => ({
+    periodTop: document.querySelector(".comparison-period-summary")?.getBoundingClientRect().top ?? null,
+    announcement: document.querySelector(".comparison-account-selection-status")?.textContent?.trim() || "",
+  }));
+  if (beforeAccountActivation === null || afterAccountActivation.periodTop === null
+    || Math.abs(afterAccountActivation.periodTop - beforeAccountActivation) > 2) {
+    throw new Error("comparison account activation changed page scroll before explicit period action");
+  }
+  const viewedPeriod = await page.evaluate(() => {
+    const button = [...document.querySelectorAll("button")].find(
+      (node) => node.textContent?.trim() === "查看周期表现"
+    );
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  });
+  if (!viewedPeriod) throw new Error("could not activate comparison period action");
+  await page.waitForFunction(
+    () => document.activeElement?.id === "comparison-period-summary",
+    { timeout: 8_000 }
+  );
+  await page.waitForFunction(
+    () => {
+      const target = document.querySelector("#comparison-period-summary");
+      const top = target?.getBoundingClientRect().top;
+      return document.activeElement === target && Number.isFinite(top) && top >= 0 && top <= 96;
+    },
+    { timeout: 8_000 }
+  );
+  const periodAction = await page.evaluate(() => ({
+    periodTop: document.querySelector("#comparison-period-summary")?.getBoundingClientRect().top ?? null,
+    focusedPeriod: document.activeElement?.id === "comparison-period-summary",
+  }));
+  if (!periodAction.focusedPeriod || periodAction.periodTop === null || periodAction.periodTop > 96) {
+    throw new Error("comparison period action did not scroll and focus the period summary");
+  }
+
+  if (item.kind === "comparison-custom-period") {
+    const params = new URL(item.route, "http://demo.local").searchParams;
+    const startDate = params.get("startDate");
+    const endDate = params.get("endDate");
+    const start = new Date(`${startDate}T00:00:00.000Z`);
+    const end = new Date(`${endDate}T00:00:00.000Z`);
+    const days = Math.floor((end - start) / 86_400_000) + 1;
+    const baselineStart = new Date(start);
+    const baselineEnd = new Date(end);
+    baselineStart.setUTCDate(baselineStart.getUTCDate() - days);
+    baselineEnd.setUTCDate(baselineEnd.getUTCDate() - days);
+    const format = (date) => date.toISOString().slice(0, 10).replace(/-/g, "/");
+    const expectedCurrent = `${format(start)} — ${format(end)}`;
+    const expectedBaseline = `${format(baselineStart)} — ${format(baselineEnd)}`;
+    const scopeText = await page.$eval(
+      ".comparison-period-summary .comparison-summary-scope",
+      (scope) => scope.textContent?.replace(/\s+/g, " ").trim() || ""
+    );
+    if (!scopeText.includes(expectedCurrent) || !scopeText.includes(expectedBaseline)) {
+      throw new Error("comparison custom period did not render the requested and equal-length baseline ranges");
+    }
+  }
+
+  if (item.mode === "comparison-chains-empty") {
+    await page.waitForSelector(".comparison-account-empty", { timeout: 8_000 });
+    return page.evaluate(() => {
+      document.querySelector(".comparison-page")?.scrollIntoView({ block: "start", behavior: "instant" });
+      return {
+      kind: "chains-empty",
+      defaultAccountVisible: true,
+      accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
+      accountActivationPreservedScroll: true,
+      periodActionFocused: true,
+      chainEmptyVisible: Boolean(document.querySelector(".comparison-account-empty")),
+      chainListboxCount: document.querySelectorAll('[role="listbox"]').length,
+      chainDetailsVisible: document.body.textContent?.includes("单场数据")
+        || document.body.textContent?.includes("链内主播时段对比"),
+      };
+    });
+  }
+
+  if (item.mode !== "success") return null;
+
+  const selectedAccountMetricTab = await page.evaluate(() => {
+    const buttons = [...document.querySelectorAll(".comparison-account-metric-tabs button")];
+    const next = buttons.find((button) => !button.classList.contains("is-active"));
+    if (!next) return "";
+    next.click();
+    return next.textContent?.trim() || "";
+  });
+  if (!selectedAccountMetricTab) throw new Error("could not switch account metric tab");
+  await page.waitForFunction(
+    (label) => [...document.querySelectorAll(".comparison-account-metric-tabs button")].some(
+      (button) => button.classList.contains("is-active") && button.textContent?.trim() === label
+    ),
+    { timeout: 8_000 },
+    selectedAccountMetricTab
+  );
+  await page.waitForSelector('[role="listbox"] [role="option"]', { timeout: 8_000 });
+  const activatedChain = await page.evaluate(() => {
+    const option = document.querySelector('[role="listbox"] [role="option"]');
+    if (!option) return false;
+    option.click();
+    return true;
+  });
+  if (!activatedChain) throw new Error("could not activate comparison chain");
+  await page.waitForFunction(
+    () => document.body.textContent?.includes("单场数据 ·"),
+    { timeout: 8_000 }
+  );
+  const selectedChainCount = await page.$$eval(
+    '[role="listbox"] [role="option"][aria-selected="true"]',
+    (options) => options.length
+  );
+  const metricTabsRemainIsolated = await page.evaluate((accountLabel) => {
+    const chainButtons = [...document.querySelectorAll(".comparison-field-tabs button")];
+    const nextChainButton = chainButtons.find((button) => !button.classList.contains("is-active"));
+    if (!nextChainButton) return false;
+    nextChainButton.click();
+    const activeAccount = [...document.querySelectorAll(".comparison-account-metric-tabs button")].find(
+      (button) => button.classList.contains("is-active")
+    );
+    return activeAccount?.textContent?.trim() === accountLabel;
+  }, selectedAccountMetricTab);
+  if (!metricTabsRemainIsolated) throw new Error("account and chain metric tabs are not isolated");
+
+  const switchedToMatrix = await page.evaluate(() => {
+    const button = [...document.querySelectorAll("button")].find(
+      (node) => node.textContent?.trim() === "矩阵"
+    );
+    if (!button || button.disabled) return false;
+    button.click();
+    return true;
+  });
+  if (!switchedToMatrix) throw new Error("could not switch comparison chain view to matrix");
+  await page.waitForSelector('[aria-label="按日期和账号排列的连续直播链矩阵"]', { timeout: 8_000 });
+
+  const audit = await page.evaluate(() => ({
+    defaultAccountVisible: Boolean(document.querySelector(".comparison-period-summary .comparison-summary-card")),
+    accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
+    matrixVisible: Boolean(document.querySelector('[aria-label="按日期和账号排列的连续直播链矩阵"]')),
+    metricTabsRemainIsolated: [...document.querySelectorAll(".comparison-account-metric-tabs button")].some(
+      (button) => button.classList.contains("is-active") && button.textContent?.trim()
+    ),
+  }));
+  await page.evaluate(() => document.querySelector(".comparison-page")?.scrollIntoView({ block: "start", behavior: "instant" }));
+  return {
+    ...audit,
+    selectedChainCount,
+    accountActivationPreservedScroll: true,
+    periodActionFocused: true,
+  };
+}
+
 async function runVisualCase(browser, baseUrl, outputDir, item) {
   const page = await browser.newPage();
   const viewport = resolveAuditViewport(VIEWPORTS[item.viewport], item.zoom);
@@ -751,6 +981,7 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
     await waitForPageState(page, item);
     try {
       runtime.workbench = await exerciseDataSheetWorkbench(page, item);
+      runtime.comparison = await exerciseComparisonWorkspace(page, item);
       if (
         runtime.workbench?.weekAudit?.bodyScrollWidth >
         runtime.workbench?.weekAudit?.viewportWidth + 2
@@ -763,6 +994,39 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
         runtime.workbench?.weekAudit?.mobileDaySections !== 7
       ) {
         runtime.workbenchFailures.push("mobile week view did not render seven vertical day sections");
+      }
+      if (runtime.comparison && !runtime.comparison.accountSummaryVisible) {
+        runtime.workbenchFailures.push("comparison account summary did not appear after row activation");
+      }
+      if (runtime.comparison && !runtime.comparison.accountActivationPreservedScroll) {
+        runtime.workbenchFailures.push("comparison account activation changed page scroll before explicit period action");
+      }
+      if (runtime.comparison && !runtime.comparison.periodActionFocused) {
+        runtime.workbenchFailures.push("comparison period action did not focus the period summary");
+      }
+      if (runtime.comparison && !runtime.comparison.defaultAccountVisible) {
+        runtime.workbenchFailures.push("comparison default account period did not appear before row activation");
+      }
+      if (runtime.comparison?.kind === "chains-empty") {
+        if (!runtime.comparison.chainEmptyVisible) {
+          runtime.workbenchFailures.push("comparison empty-chain scenario did not show the chain empty state");
+        }
+        if (runtime.comparison.chainListboxCount !== 0) {
+          runtime.workbenchFailures.push("comparison empty-chain scenario still rendered a chain listbox");
+        }
+        if (runtime.comparison.chainDetailsVisible) {
+          runtime.workbenchFailures.push("comparison empty-chain scenario retained stale chain details");
+        }
+      } else if (runtime.comparison) {
+        if (runtime.comparison.selectedChainCount !== 1) {
+          runtime.workbenchFailures.push("comparison chain selection did not produce exactly one selected chain");
+        }
+        if (!runtime.comparison.matrixVisible) {
+          runtime.workbenchFailures.push("comparison chain matrix did not appear after view switch");
+        }
+        if (!runtime.comparison.metricTabsRemainIsolated) {
+          runtime.workbenchFailures.push("comparison account and chain metric tabs are not isolated");
+        }
       }
     } catch (error) {
       runtime.workbenchFailures.push(error.message);
@@ -972,7 +1236,10 @@ module.exports = {
   buildSuccessCases,
   buildDetailCases,
   buildStateCases,
+  buildComparisonChainsEmptyCases,
+  buildComparisonCustomPeriodCases,
   buildSmokeCases,
+  buildCases,
   parseMode,
   resolveAuditViewport,
   allowHttpFailure,

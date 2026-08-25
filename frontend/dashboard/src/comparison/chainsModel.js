@@ -1,6 +1,7 @@
 export const COMPARISON_SOURCES = Object.freeze(["live", "qianchuan"]);
 
 function numberOrNull(value) {
+  if (value === null || value === undefined || value === "") return null;
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -30,6 +31,7 @@ function normalizeCoverage(coverage = {}) {
 
 function normalizeSummaryItem(item = {}) {
   return {
+    accountId: numberOrNull(item.accountId),
     accountName: item.accountName || "",
     roomId: numberOrNull(item.roomId),
     roomName: item.roomName || "",
@@ -48,17 +50,26 @@ function normalizeSheet(sheet = {}) {
     businessDate: sheet.businessDate || "",
     roomId: numberOrNull(sheet.roomId),
     roomName: sheet.roomName || "",
+    accountId: numberOrNull(sheet.accountId),
     accountName: sheet.accountName || "",
     hostName: sheet.hostName || "",
     streamerId: numberOrNull(sheet.streamerId),
     startMinute: numberOrNull(sheet.startMinute),
     endMinute: numberOrNull(sheet.endMinute),
+    timeEvidenceStatus: normalizeTimeEvidenceStatus(sheet.timeEvidenceStatus),
+    timeEvidenceSource: sheet.timeEvidenceSource || "",
     topologyLiveSheetId: numberOrNull(sheet.topologyLiveSheetId),
     predecessorLiveSheetId: numberOrNull(sheet.predecessorLiveSheetId),
     status: sheet.status || "pending",
     coverageStatus: sheet.coverageStatus || "pending",
     metrics: copyMetricMap(sheet.metrics),
   };
+}
+
+function normalizeTimeEvidenceStatus(value) {
+  return ["verified", "pending", "unavailable"].includes(value)
+    ? value
+    : "unavailable";
 }
 
 function normalizeHostSession(session = {}) {
@@ -82,9 +93,12 @@ function normalizeChain(chain = {}) {
     businessDate: chain.businessDate || "",
     roomId: numberOrNull(chain.roomId),
     roomName: chain.roomName || "",
+    accountId: numberOrNull(chain.accountId),
     accountName: chain.accountName || "",
     startMinute: numberOrNull(chain.startMinute),
     endMinute: numberOrNull(chain.endMinute),
+    timeEvidenceStatus: normalizeTimeEvidenceStatus(chain.timeEvidenceStatus),
+    timeEvidenceSource: chain.timeEvidenceSource || "",
     metrics: copyMetricMap(chain.metrics),
     coverage: normalizeCoverage(chain.coverage),
     segments: (chain.segments || []).map(normalizeSheet),
@@ -92,30 +106,80 @@ function normalizeChain(chain = {}) {
   };
 }
 
-export function normalizeComparisonChains(payload = {}) {
-  const source = COMPARISON_SOURCES.includes(payload.source)
-    ? payload.source
-    : "live";
+function normalizeAccounts(accounts = []) {
+  return accounts.map((account) => ({
+    accountId: numberOrNull(account.accountId),
+    accountName: account.accountName || "",
+    roomId: numberOrNull(account.roomId),
+    roomName: account.roomName || "",
+    dates: (account.dates || []).map((date) => ({
+      businessDate: date.businessDate || "",
+      chains: (date.chains || []).map(normalizeChain),
+    })),
+  }));
+}
+
+function normalizeScope(payload = {}, source) {
   return {
     source,
     startDate: payload.startDate || "",
     endDate: payload.endDate || "",
     roomId: numberOrNull(payload.roomId),
-    streamerId: numberOrNull(payload.streamerId),
     coverage: normalizeCoverage(payload.coverage),
     summary: {
       roomTotal: normalizeSummaryItem(payload.summary?.roomTotal),
       accountTotals: (payload.summary?.accountTotals || []).map(normalizeSummaryItem),
     },
-    accounts: (payload.accounts || []).map((account) => ({
+    accounts: normalizeAccounts(payload.accounts),
+  };
+}
+
+function normalizeMetricComparison(metric = {}) {
+  return {
+    currentValue: numberOrNull(metric.currentValue),
+    baselineValue: numberOrNull(metric.baselineValue),
+    delta: numberOrNull(metric.delta),
+    changeRate: numberOrNull(metric.changeRate),
+  };
+}
+
+function normalizeComparison(comparison = null) {
+  if (!comparison) return null;
+  return {
+    roomTotal: {
+      metrics: Object.fromEntries(Object.entries(comparison.roomTotal?.metrics || {}).map(([key, metric]) => [
+        key,
+        normalizeMetricComparison(metric),
+      ])),
+    },
+    accountTotals: (comparison.accountTotals || []).map((account) => ({
+      accountId: numberOrNull(account.accountId),
       accountName: account.accountName || "",
-      roomId: numberOrNull(account.roomId),
-      roomName: account.roomName || "",
-      dates: (account.dates || []).map((date) => ({
-        businessDate: date.businessDate || "",
-        chains: (date.chains || []).map(normalizeChain),
-      })),
+      availability: account.availability === "available" ? "available" : "missing_baseline",
+      metrics: Object.fromEntries(Object.entries(account.metrics || {}).map(([key, metric]) => [
+        key,
+        normalizeMetricComparison(metric),
+      ])),
     })),
+  };
+}
+
+export function normalizeComparisonChains(payload = {}) {
+  const source = COMPARISON_SOURCES.includes(payload.source)
+    ? payload.source
+    : "live";
+  const current = normalizeScope(payload, source);
+  return {
+    ...current,
+    streamerId: numberOrNull(payload.streamerId),
+    baseline: payload.baseline ? normalizeScope(payload.baseline, source) : null,
+    comparisonAvailability: {
+      status: ["available", "missing_baseline", "partial", "unavailable"].includes(payload.comparisonAvailability?.status)
+        ? payload.comparisonAvailability.status
+        : "unavailable",
+      reason: payload.comparisonAvailability?.reason || "",
+    },
+    comparison: normalizeComparison(payload.comparison),
   };
 }
 
