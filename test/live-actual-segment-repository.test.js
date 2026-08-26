@@ -59,6 +59,7 @@ test("修改实际时间由调用方事务传入 client 后排除自身检查重
   assert.equal(Object.hasOwn(result, "qianchuanSheet"), false);
   const overlap = calls.find((call) => call.text.includes("AND ($6::bigint IS NULL OR id <> $6)"));
   assert.deepEqual(overlap.params, [1, "大号", "2026-06-22", 1500, 1590, 8]);
+  assert.match(overlap.text, /occurrence_state <> 'not_started'/);
   assert.equal(calls.some((call) => call.text.includes("qianchuan_data_sheets")), false);
 });
 

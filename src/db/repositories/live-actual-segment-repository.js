@@ -243,6 +243,8 @@ async function assertNoActualSegmentOverlap(
       FROM live_data_sheets
       WHERE room_id = $1::smallint
         AND account_name = $2::text
+        -- 已取消排班的历史数据单仅用于审计，不能占用实际直播时段。
+        AND occurrence_state <> 'not_started'
         AND business_date >= ($3::date - INTERVAL '1 day')::date
         AND business_date <= ($3::date + INTERVAL '1 day')::date
         AND (business_date::timestamp + start_minute * INTERVAL '1 minute')

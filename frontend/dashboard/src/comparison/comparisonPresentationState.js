@@ -30,6 +30,72 @@ function asAccountId(value) {
   return Number.isInteger(candidate) ? candidate : null;
 }
 
+function validDate(value) {
+  const date = typeof value === "string" ? value : "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date;
+}
+
+function dateRangeOf(value) {
+  const startDate = value?.startDate;
+  const endDate = value?.endDate;
+  if (!validDate(startDate) || !validDate(endDate) || endDate < startDate) return null;
+  return { startDate, endDate };
+}
+
+export function formatComparisonDateRange(range) {
+  if (!range) return "周期待确认";
+  const start = range.startDate.replace(/-/g, "/");
+  const end = range.endDate.replace(/-/g, "/");
+  return start === end ? start : `${start} — ${end}`;
+}
+
+function formatDuration(minutes) {
+  if (!Number.isFinite(Number(minutes)) || Number(minutes) <= 0) {
+    return "实际直播时长待补录";
+  }
+  return `实际直播 ${(Number(minutes) / 60).toFixed(1)} 小时`;
+}
+
+function scopePart(label, range, detail = "") {
+  return {
+    label,
+    value: [formatComparisonDateRange(range), detail].filter(Boolean).join(" · "),
+  };
+}
+
+export function createComparisonScope({
+  startDate,
+  endDate,
+  availability,
+  baseline,
+  fallbackBaselineRange,
+  currentDetail = "",
+  unavailableText = "基准期不可用 · 展示本期值",
+}) {
+  const currentRange = dateRangeOf({ startDate, endDate });
+  const comparable = availability === "available" || availability === "partial";
+  const baselineRange = comparable
+    ? dateRangeOf(baseline) || dateRangeOf(fallbackBaselineRange)
+    : null;
+  const canShowComparison = comparable && baselineRange !== null;
+  const parts = [scopePart("本期", currentRange, currentDetail)];
+
+  if (canShowComparison) {
+    parts.push(scopePart("对比", baselineRange, "前一等长周期"));
+  } else {
+    parts.push({ label: "对比", value: unavailableText, tone: "muted" });
+  }
+
+  return {
+    status: canShowComparison ? availability : "missing_baseline",
+    showChange: canShowComparison,
+    parts,
+    ariaLabel: parts.map((part) => `${part.label} ${part.value}`).join("；"),
+  };
+}
+
 function accountTotalsOf(data) {
   return (data?.summary?.accountTotals || []).filter(
     (account) => asAccountId(account?.accountId) !== null
@@ -109,11 +175,21 @@ export function accountMetricRows(source, account, comparison, groupId) {
  * 页面展示模型只消费后端已聚合的数据和当前交互状态。
  * 它不重算指标，避免不同卡片出现不同口径。
  */
-export function createComparisonPresentation(data, viewState = {}) {
+export function createComparisonPresentation(data, viewState = {}, fallbackBaselineRange = null) {
   const source = data?.source === "qianchuan" ? "qianchuan" : "live";
   const accountSelection = resolveEffectiveAccount(data, viewState.accountId);
   const accountId = accountSelection.accountId;
   const accountGroups = metricGroupsForSource(source);
+  const accountComparison = accountId === null ? null : accountComparisonOf(data, accountId);
+  const accountMetricGroupId = resolveAccountMetricGroupId(source, viewState.accountMetricGroupId);
+  const overallAvailability = data?.comparisonAvailability?.status || "unavailable";
+  const accountAvailability = accountComparison?.availability === "available"
+    ? "available"
+    : "missing_baseline";
+  const account = accountSelection.account;
+  const accountDetail = account
+    ? `${account.chainCount || 0} 条直播链 · ${formatDuration(account.durationMinutes)}`
+    : "当前范围暂无账号汇总";
 
   return {
     source,
@@ -125,23 +201,48 @@ export function createComparisonPresentation(data, viewState = {}) {
       startDate: data?.startDate || "",
       endDate: data?.endDate || "",
       view: summaryView(source, data?.summary?.roomTotal, data?.comparison?.roomTotal),
+      scope: createComparisonScope({
+        startDate: data?.startDate,
+        endDate: data?.endDate,
+        availability: overallAvailability,
+        baseline: data?.baseline,
+        fallbackBaselineRange,
+        currentDetail: formatDuration(data?.summary?.roomTotal?.durationMinutes),
+      }),
     },
     account: {
       ...accountSelection,
-      comparison: accountId === null ? null : accountComparisonOf(data, accountId),
+      comparison: accountComparison,
+      scope: account
+        ? createComparisonScope({
+          startDate: data?.startDate,
+          endDate: data?.endDate,
+          availability: accountAvailability,
+          baseline: data?.baseline,
+          fallbackBaselineRange,
+          currentDetail: accountDetail,
+          unavailableText: "该账号无可比基准 · 仅展示本期",
+        })
+        : createComparisonScope({
+          startDate: data?.startDate,
+          endDate: data?.endDate,
+          availability: "missing_baseline",
+          currentDetail: accountDetail,
+          unavailableText: "当前范围暂无账号汇总",
+        }),
     },
     accountMetricGroups: accountGroups,
-    accountMetricGroupId: resolveAccountMetricGroupId(source, viewState.accountMetricGroupId),
+    accountMetricGroupId,
     accountMetricRows: accountMetricRows(
       source,
-      accountSelection.account,
-      accountId === null ? null : accountComparisonOf(data, accountId),
-      resolveAccountMetricGroupId(source, viewState.accountMetricGroupId)
+      account,
+      accountComparison,
+      accountMetricGroupId
     ),
     accountPeriod: summaryView(
       source,
-      accountSelection.account,
-      accountId === null ? null : accountComparisonOf(data, accountId)
+      account,
+      accountComparison
     ),
   };
 }

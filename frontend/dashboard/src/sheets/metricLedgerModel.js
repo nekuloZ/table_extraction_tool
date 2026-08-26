@@ -7,6 +7,43 @@ export function isCalculatedMetricField(field = {}) {
   return Boolean(field.calculated) || ["derived", "performance", "hourly", "calculated"].includes(field.group);
 }
 
+export function buildMetricAuditPresentation(audit = {}) {
+  const isContinuation = audit.sourceType === "continuation";
+  const isManualCalculation = audit.sourceType === "manual_calculated";
+  const continuationAudit = isContinuation ? audit : audit.continuationAudit || null;
+  const hasContinuationDeduction = Boolean(continuationAudit);
+  const calculatedValue = continuationAudit?.calculatedValue ?? audit.calculatedValue;
+
+  return {
+    isContinuation,
+    isManualCalculation,
+    hasContinuationDeduction,
+    sourceLabel: isContinuation
+      ? "本场累计值"
+      : isManualCalculation
+        ? "人工核算值"
+        : "OCR 原值",
+    sourceValue: isContinuation
+      ? audit.sourceValue
+      : isManualCalculation
+        ? audit.correctedValue
+        : audit.originalValue,
+    currentLabel: hasContinuationDeduction
+      ? "系统计算值"
+      : isManualCalculation
+        ? "当前值"
+        : "修正值",
+    currentValue: hasContinuationDeduction
+      ? calculatedValue
+      : isManualCalculation
+        ? audit.calculatedValue
+        : audit.correctedValue,
+    showCorrectedValue: !isContinuation && !isManualCalculation,
+    predecessorValue: continuationAudit?.predecessorValue ?? null,
+    calculatedValue,
+  };
+}
+
 function legacyGroups(fields, section) {
   if (section === "input") {
     return fields.length

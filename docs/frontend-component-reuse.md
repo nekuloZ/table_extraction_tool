@@ -96,14 +96,14 @@
 
 已有能力：
 
-- 兼容 `account`、`caption`、`primaryLabel`、`primaryValue`、`metrics` props。
+- 兼容 `account`、`caption`、`primaryLabel`、`primaryValue`、`metrics` props；可选 `scope` 只渲染调用方已派生的本期 / 对比文本，`headingId` 用于把卡片标题与外层可聚焦区域关联；`primaryInMetrics` 只供高密度账号周期卡将已有主指标 pair 放入 `metrics` 网格。
 - `variant` 支持 `overall`、`segment`、`session`、`device`、`account`，未知值回退 `account`。
 - 一级金额使用 `font-display`，调用方传入的 React node 原样承载；次级数字使用 `font-mono`。
 - 指标 tile 使用 `bg-ed-metric-surface`，不增加独立 border 或 shadow；指标顺序和 0 值由调用方数据原样决定。
 
 边界：
 
-- 组件只负责单个汇总分组的布局与展示，不计算或排序指标。
+- 组件只负责单个汇总分组的布局与展示，不解析日期、比较可用性或排序指标；`scope` 缺失时保留旧 `caption` 行为；`primaryInMetrics` 只改变呈现位置，不改变指标顺序、字段含义或比较值。
 - 复杂对比、排序、固定列、展开证据和异常定位交给 `DataTable`。
 - 不把多账号对比或明细宽表压成指标卡；需要逐列比较时直接使用 `DataTable`。
 

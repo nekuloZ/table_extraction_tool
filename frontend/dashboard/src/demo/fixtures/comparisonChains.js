@@ -4,6 +4,36 @@ function metric(label, kind, value) {
   return { label, kind, value };
 }
 
+function formatDate(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function parseDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return formatDate(date) === value ? date : null;
+}
+
+function addDays(date, days) {
+  const next = new Date(date);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next;
+}
+
+function resolveDemoRange({ startDate, endDate }) {
+  const fallback = new Date();
+  const start = parseDate(startDate) || fallback;
+  const end = parseDate(endDate) || start;
+  const safeEnd = end < start ? start : end;
+  const dayCount = Math.floor((safeEnd - start) / 86_400_000) + 1;
+  return {
+    startDate: formatDate(start),
+    endDate: formatDate(safeEnd),
+    baselineStartDate: formatDate(addDays(start, -dayCount)),
+    baselineEndDate: formatDate(addDays(safeEnd, -dayCount)),
+  };
+}
+
 function metricsFor(source, offset) {
   if (source === "qianchuan") {
     const gmv = 4200 + offset * 900;
@@ -155,10 +185,11 @@ function session(source, values) {
   };
 }
 
-export function buildDemoComparisonChains({ source, roomId, streamerId = null }) {
+export function buildDemoComparisonChains({ source, roomId, streamerId = null, startDate, endDate }) {
   const room = ROOMS.find((item) => Number(item.slotIndex) === Number(roomId)) || ROOMS[1];
   const accountId = room.slotIndex * 100 + 1;
-  const date = new Date().toISOString().slice(0, 10);
+  const range = resolveDemoRange({ startDate, endDate });
+  const date = range.endDate;
   const selected = STREAMERS.filter((item) => item.isActive);
   const first = selected.find((item) => !streamerId || Number(item.id) === Number(streamerId)) || selected[0];
   const second = streamerId ? null : selected.find((item) => item.id !== first.id) || null;
@@ -234,8 +265,8 @@ export function buildDemoComparisonChains({ source, roomId, streamerId = null })
     },
     baseline: {
       source,
-      startDate: date,
-      endDate: date,
+      startDate: range.baselineStartDate,
+      endDate: range.baselineEndDate,
       roomId: room.slotIndex,
       coverage: chain.coverage,
       summary: {
@@ -262,7 +293,7 @@ export function buildDemoStreamerComparisonOverview({
   startDate = null,
   endDate = null,
 }) {
-  const chainsData = buildDemoComparisonChains({ source, roomId });
+  const chainsData = buildDemoComparisonChains({ source, roomId, startDate, endDate });
   const chain = chainsData.accounts[0]?.dates[0]?.chains[0];
   const currentBusinessDate = chain?.businessDate || new Date().toISOString().slice(0, 10);
   const currentStartDate = startDate || currentBusinessDate;

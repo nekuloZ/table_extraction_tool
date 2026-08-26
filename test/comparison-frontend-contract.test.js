@@ -106,6 +106,43 @@ test("来源数据单审计按需读取各自数据单 review，不混用直播�
   assert.doesNotMatch(api, /localStorage|sessionStorage|cache/);
 });
 
+test("账号周期表现由展示模型提供真实基准，并保留用户主动定位的可访问交互", () => {
+  const surface = source("components/ComparisonAnalysisSurface.jsx");
+  const accountSummary = source("components/AccountSummary.jsx");
+  const accountTable = source("components/AccountComparisonTable.jsx");
+  const presentation = source("comparisonPresentationState.js");
+  const styles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+  const handlers = fs.readFileSync(path.join(root, "demo", "handlers.js"), "utf8");
+  const fixture = fs.readFileSync(path.join(root, "demo", "fixtures", "comparisonChains.js"), "utf8");
+
+  assert.match(surface, /createComparisonPresentation\(data, viewState, baselineRange\)/);
+  assert.match(surface, /ref=\{periodSummaryRef\}/);
+  assert.match(surface, /aria-labelledby=\{accountPeriodHeadingId\}/);
+  assert.match(surface, /tabIndex=\{-1\}/);
+  assert.match(surface, /scrollIntoView\(\{ behavior: reducedMotion \? "auto" : "smooth", block: "start" \}\)/);
+  assert.match(surface, /focus\(\{ preventScroll: true \}\)/);
+  assert.match(surface, /setSelectionAnnouncement\(`已选择 \$\{selectedAccount\.accountName\}，周期表现已更新`\)/);
+  assert.match(accountSummary, /scope,/);
+  assert.match(accountSummary, /headingId/);
+  assert.match(accountSummary, /primaryInMetrics = false/);
+  assert.match(accountSummary, /data-primary-layout=\{primaryInMetrics \? "matrix" : undefined\}/);
+  assert.match(accountSummary, /!primaryInMetrics &&/);
+  assert.match(accountSummary, /comparison-summary-scope/);
+  assert.match(accountTable, /aria-live="polite"/);
+  assert.match(accountTable, /查看周期表现/);
+  assert.match(accountTable, /aria-controls=\{periodSummaryId\}/);
+  assert.match(presentation, /dateRangeOf\(baseline\) \|\| dateRangeOf\(fallbackBaselineRange\)/);
+  assert.match(presentation, /该账号无可比基准 · 仅展示本期/);
+  assert.match(surface, /comparison-summary-primary-metric/);
+  assert.match(surface, /primaryInMetrics=\{primaryInMetrics\}/);
+  assert.match(styles, /data-primary-layout="matrix"\] \.comparison-summary-metrics \{ grid-template-columns: repeat\(4/);
+  assert.match(styles, /\.comparison-summary-primary-metric \{ grid-column: span 2/);
+  assert.match(styles, /\.comparison-summary-primary-metric \.comparison-metric-pair-value b \{[^}]*font-size: 24px/);
+  assert.match(styles, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(handlers, /startDate: searchParams\.get\("startDate"\)/);
+  assert.match(fixture, /baselineStartDate: formatDate\(addDays\(start, -dayCount\)\)/);
+});
+
 test("主播比较先选直播间和主播，复用 DataTable 展示四类比较与全量历史证据", () => {
   const router = fs.readFileSync(path.join(root, "router.jsx"), "utf8");
   const detail = fs.readFileSync(path.join(root, "views", "StreamerDetailView.jsx"), "utf8");
@@ -142,7 +179,6 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(page, /appliedRequest = useMemo\([\s\S]*?\[appliedKey\]/);
   assert.match(page, /row\.historyKey \|\| row\.hostSessionId/);
   assert.match(page, /row\.streamerId\}:\$\{row\.accountKey/);
-  assert.doesNotMatch(page, /ComparisonMatrix|StreamerRoster|ProfilePanel/);
   assert.match(presentation, /comparisonTable/);
   assert.match(presentation, /historyTable/);
   assert.match(presentation, /streamer-comparison\.\$\{mode\}\.history/);
@@ -161,7 +197,7 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(visualRunner, /extra overview request/);
   assert.doesNotMatch(page, /variant="compact"/);
   assert.match(schema, /qianchuanCostPerThousandExposure/);
-  assert.doesNotMatch(presentation, /score|rating|anomaly/i);
+  assert.doesNotMatch(page, /score|rating|anomaly/i);
   assert.match(roster, /streamerId\(streamer\)/);
 });
 

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatMetric } from "../comparisonMetricSchema";
 import { createComparisonPresentation } from "../comparisonPresentationState";
 import AccountComparisonTable from "./AccountComparisonTable";
@@ -51,35 +51,38 @@ function PairValue({ pair, showChange = false }) {
   );
 }
 
-function metricsFor(pairs, showChange) {
-  return pairs.map((pair) => ({
+function metricFor(pair, showChange, className = "") {
+  return {
     key: pair.key,
     label: `${pair.left.label} / ${pair.right.label}`,
     value: <PairValue pair={pair} showChange={showChange} />,
-  }));
+    className,
+  };
 }
 
-function baselineCaption(data, availability, baselineRange) {
-  if (availability?.status !== "available" && availability?.status !== "partial") {
-    return "基准期不可用 · 展示本期值";
-  }
-  const range = formatDateRange(
-    baselineRange?.startDate || data?.baseline?.startDate,
-    baselineRange?.endDate || data?.baseline?.endDate
-  );
-  return `对比 ${range} · 前一等长周期`;
+function metricsFor(pairs, showChange) {
+  return pairs.map((pair) => metricFor(pair, showChange));
 }
 
-function SummaryCard({ account, caption, period, showChange, variant = "overall" }) {
+function SummaryCard({ account, headingId, period, scope, showChange, variant = "overall" }) {
   const primary = period.primary;
+  const primaryInMetrics = variant === "account";
+  const metrics = primaryInMetrics
+    ? [
+      metricFor(primary, showChange, "comparison-summary-primary-metric"),
+      ...metricsFor(period.pairs, showChange),
+    ]
+    : metricsFor(period.pairs, showChange);
   return (
     <AccountSummary
       variant={variant}
       account={account}
-      caption={caption}
+      headingId={headingId}
+      scope={scope}
       primaryLabel={`${primary.left.label} / ${primary.right.label}`}
       primaryValue={<PairValue pair={primary} showChange={showChange} />}
-      metrics={metricsFor(period.pairs, showChange)}
+      primaryInMetrics={primaryInMetrics}
+      metrics={metrics}
     />
   );
 }
@@ -95,20 +98,45 @@ export default function ComparisonAnalysisSurface({
   viewState,
   onViewStateChange,
 }) {
+  const periodSummaryRef = useRef(null);
+  const [selectionAnnouncement, setSelectionAnnouncement] = useState("");
   const presentation = useMemo(
-    () => createComparisonPresentation(data, viewState),
-    [data, viewState]
+    () => createComparisonPresentation(data, viewState, baselineRange),
+    [baselineRange, data, viewState]
   );
   const displayRange = range || data;
   const rangeDays = daysInRange(displayRange?.startDate, displayRange?.endDate);
   const roomName = presentation.overall.summary?.roomName || "直播间未确认";
   const account = presentation.account.account;
-  const accountContext = account
-    ? `${account.chainCount || 0} 条直播链 · ${formatDuration(account.durationMinutes)}`
-    : "当前范围暂无账号汇总";
+  const accountPeriodHeadingId = "comparison-period-summary-title";
+  const accountPeriodSummaryId = "comparison-period-summary";
+  const scopeKey = [data?.source, data?.roomId, data?.startDate, data?.endDate].join(":");
+
+  useEffect(() => {
+    setSelectionAnnouncement("");
+  }, [scopeKey]);
 
   function updateViewState(patch) {
     onViewStateChange?.({ ...viewState, ...patch });
+  }
+
+  function selectAccount(accountId) {
+    const selectedAccount = presentation.accountTotals.find(
+      (item) => Number(item.accountId) === Number(accountId)
+    );
+    updateViewState({ accountId });
+    if (selectedAccount?.accountName) {
+      setSelectionAnnouncement(`已选择 ${selectedAccount.accountName}，周期表现已更新`);
+    }
+  }
+
+  function viewAccountPeriod() {
+    const target = periodSummaryRef.current;
+    if (!target) return;
+    const reducedMotion = typeof window !== "undefined"
+      && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    target.focus({ preventScroll: true });
   }
 
   return (
@@ -121,18 +149,25 @@ export default function ComparisonAnalysisSurface({
           overall={(
             <SummaryCard
               account="当前范围 · 整体汇总"
-              caption={baselineCaption(data, presentation.overall.availability, baselineRange)}
               period={presentation.overall.view}
-              showChange={presentation.overall.availability?.status === "available" || presentation.overall.availability?.status === "partial"}
+              scope={presentation.overall.scope}
+              showChange={presentation.overall.scope.showChange}
             />
           )}
         />
-        <section className="comparison-period-summary" aria-label="选中账号周期表现">
+        <section
+          ref={periodSummaryRef}
+          id={accountPeriodSummaryId}
+          className="comparison-period-summary"
+          aria-labelledby={accountPeriodHeadingId}
+          tabIndex={-1}
+        >
           <SummaryCard
             account={account ? `${account.accountName || "账号未确认"} · 周期表现` : "账号周期表现"}
-            caption={`${formatDateRange(displayRange?.startDate, displayRange?.endDate)} · ${accountContext}`}
+            headingId={accountPeriodHeadingId}
             period={presentation.accountPeriod}
-            showChange={presentation.account.comparison?.availability === "available"}
+            scope={presentation.account.scope}
+            showChange={presentation.account.scope.showChange}
             variant="account"
           />
         </section>
@@ -151,7 +186,10 @@ export default function ComparisonAnalysisSurface({
           source={data.source}
           comparison={data.comparison}
           selectedAccountId={presentation.account.accountId}
-          onSelectAccount={(accountId) => updateViewState({ accountId })}
+          selectionAnnouncement={selectionAnnouncement}
+          periodSummaryId={accountPeriodSummaryId}
+          onSelectAccount={selectAccount}
+          onViewPeriod={viewAccountPeriod}
         />
         <AccountFullMetricTable
           account={account}

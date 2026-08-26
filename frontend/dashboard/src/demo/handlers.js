@@ -731,7 +731,12 @@ function handleComparison(method, pathname, searchParams) {
   const source = searchParams.get("source") === "qianchuan" ? "qianchuan" : "live";
   const roomId = Number(searchParams.get("roomId"));
   if (pathname === "/api/live-comparison/chains") {
-    return ok(buildDemoComparisonChains({ source, roomId }));
+    return ok(buildDemoComparisonChains({
+      source,
+      roomId,
+      startDate: searchParams.get("startDate"),
+      endDate: searchParams.get("endDate"),
+    }));
   }
   if (pathname === "/api/streamer-comparison/overview") {
     const streamerIds = String(searchParams.get("streamerIds") || "")
