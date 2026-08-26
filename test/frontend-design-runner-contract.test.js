@@ -25,12 +25,13 @@ test("视觉 runner 生成已确认的 smoke/full/详情/状态矩阵", () => {
   const smokeCases = runner.buildSmokeCases();
   const fullCases = runner.buildCases("full");
 
-  assert.equal(successCases.length, 72);
+  assert.equal(successCases.length, 80);
   assert.equal(detailCases.length, 12);
   assert.equal(stateCases.length, 36);
   assert.equal(customPeriodCases.length, 4);
-  assert.equal(smokeCases.length, 26);
-  assert.equal(new Set(successCases.map((item) => item.id)).size, 72);
+  assert.equal(smokeCases.length, 28);
+  assert.equal(new Set(successCases.map((item) => item.id)).size, 80);
+  assert.equal(successCases.some((item) => item.id.includes("streamer-comparison-self")), true);
   assert.deepEqual(
     [...new Set(stateCases.map((item) => item.mode))].sort(),
     [
