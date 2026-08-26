@@ -1107,6 +1107,10 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
     } catch (error) {
       runtime.workbenchFailures.push(error.message);
     }
+    // Interaction checks may intentionally scroll into a detail surface. The
+    // visual audit and its screenshot always evaluate the route's entry state.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForFunction(() => window.scrollY === 0, { timeout: 2_000 });
     audit = await collectPageAudit(page);
 
     zoomAudit = await collectZoomAudit(page);

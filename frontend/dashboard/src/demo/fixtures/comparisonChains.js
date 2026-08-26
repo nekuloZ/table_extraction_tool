@@ -238,8 +238,10 @@ export function buildDemoComparisonChains({ source, roomId, streamerId = null, s
   };
   return {
     source,
-    startDate: date,
-    endDate: date,
+    // The demo exposes one representative chain on the end date, while the
+    // summary scope must preserve the requested period for comparison UI.
+    startDate: range.startDate,
+    endDate: range.endDate,
     roomId: room.slotIndex,
     streamerId: streamerId ? Number(streamerId) : null,
     coverage: chain.coverage,
