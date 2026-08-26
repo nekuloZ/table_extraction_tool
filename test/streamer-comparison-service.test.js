@@ -108,7 +108,7 @@ test("主播对比先构建完整接播链，再按 stable streamerId 聚合", a
 
   const result = await service.getOverview({
     source: "live", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
-    focusStreamerId: 9, streamerIds: [9],
+    focusStreamerId: 9, streamerIds: [8, 9],
   });
 
   assert.deepEqual(calls[0], {
@@ -118,7 +118,7 @@ test("主播对比先构建完整接播链，再按 stable streamerId 聚合", a
   assert.equal(calls.length, 1);
   assert.deepEqual(result.roster.map((item) => item.streamerId).sort((a, b) => a - b), [8, 9]);
   assert.equal(result.focusedProfile.metrics.liveRevenue.value, 200);
-  assert.equal(result.history.length, 1);
+  assert.equal(result.history.length, 2);
   assert.deepEqual(
     result.history[0].chain.hostSessions.map((session) => session.streamerId),
     [8, 9]
@@ -145,7 +145,7 @@ test("千川来源不回退直播字段，身份未确认不进入主播名册",
 
   const result = await service.getOverview({
     source: "qianchuan", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
-    focusStreamerId: 8,
+    focusStreamerId: 8, streamerIds: [8, 9],
   });
 
   assert.deepEqual(result.roster.map((item) => item.streamerId), [8]);
@@ -159,7 +159,7 @@ test("账号范围只传给实际数据单拓扑查询", async () => {
   const { service, calls } = createService({ liveSheets: [] });
   await service.getOverview({
     source: "live", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
-    accountName: "大号",
+    accountName: "大号", streamerIds: [8, 9],
   });
 
   assert.deepEqual(calls[0].params, {
@@ -241,6 +241,7 @@ test("W3-HIST-03：脱敏历史千川缺失样本保留主播链证据，但不�
     endDate: sample.historicalDate,
     roomId: 1,
     focusStreamerId: 30001,
+    streamerIds: [30001, 30002],
   });
 
   assert.equal(result.focusedProfile.coverage.missing_source, 1);
@@ -250,7 +251,7 @@ test("W3-HIST-03：脱敏历史千川缺失样本保留主播链证据，但不�
   assert.equal(result.history[0].chain.topologyStatus, "confirmed");
 });
 
-test("W3-STREAMER-SELECT-01：查看主播与对比名单彼此独立", async () => {
+test("W3-STREAMER-SELECT-01：查看主播与合法的对比名单可独立定位", async () => {
   const sample = historicalSample("W3-HIST-01");
   const service = createHistoricalService(sample);
 
@@ -259,12 +260,12 @@ test("W3-STREAMER-SELECT-01：查看主播与对比名单彼此独立", async ()
     startDate: sample.historicalDate,
     endDate: sample.historicalDate,
     roomId: 1,
-    focusStreamerId: 30001,
-    streamerIds: [30002],
+    focusStreamerId: 30002,
+    streamerIds: [30001, 30002],
   });
 
-  assert.equal(result.focusedProfile.streamerId, 30001);
-  assert.deepEqual(result.selectedProfiles.map((profile) => profile.streamerId), [30002]);
+  assert.equal(result.focusedProfile.streamerId, 30002);
+  assert.deepEqual(result.selectedProfiles.map((profile) => profile.streamerId), [30001, 30002]);
 });
 
 test("主播对比保留当前范围无场次的已选身份，并只返回有证据主播的历史", async () => {
@@ -419,4 +420,89 @@ test("主播自比限制 31 个自然日并对千川固定执行两期的四次�
   });
   assert.equal(fixture.calls.filter((call) => call.type === "live").length, 2);
   assert.equal(fixture.calls.filter((call) => call.type === "qianchuan").length, 2);
+});
+
+test("主播对比服务端严格要求 inter 为 2–4 位、self 为 1 位", async () => {
+  const { service } = createService({ liveSheets: [] });
+  await assert.rejects(
+    service.getOverview({
+      source: "live", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
+      streamerIds: [8],
+    }),
+    (error) => error?.status === 400 && /2–4/.test(error.message)
+  );
+  await assert.rejects(
+    service.getOverview({
+      mode: "self", source: "live", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
+      streamerIds: [8, 9],
+    }),
+    (error) => error?.status === 400 && /1 位主播/.test(error.message)
+  );
+});
+
+test("availability 只把 stable streamerId + included 证据计为已确认，并保留不可用原因", async () => {
+  const included = liveSheet({
+    id: 101, streamerId: 8, hostName: "刘洋", start: 600, end: 720,
+    metrics: { liveRevenue: { value: 100 } },
+  });
+  const needsReview = liveSheet({
+    id: 102, streamerId: 9, hostName: "陈诺", start: 720, end: 840,
+    metrics: {},
+  });
+  const { service } = createService({ liveSheets: [included, needsReview] });
+
+  const result = await service.getAvailability({
+    source: "live", mode: "inter", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
+  });
+
+  assert.deepEqual(result.availabilityByStreamerId[8].inter, {
+    status: "confirmed", confirmedSessionCount: 1, reason: null,
+  });
+  assert.deepEqual(result.availabilityByStreamerId[9].inter, {
+    status: "unavailable", confirmedSessionCount: null, reason: "needs_review",
+  });
+  assert.equal(result.availabilityByStreamerId[10], undefined);
+});
+
+test("主播自比 availability 同时返回两期，只有两期 confirmed 才可开始对比", async () => {
+  const baseline = liveSheet({
+    id: 101, streamerId: 8, hostName: "刘洋", start: 600, end: 720,
+    businessDate: "2026-08-16", metrics: { liveRevenue: { value: 100 } },
+  });
+  const current = liveSheet({
+    id: 102, streamerId: 8, hostName: "刘洋", start: 600, end: 720,
+    businessDate: "2026-08-17", metrics: { liveRevenue: { value: 120 } },
+  });
+  const { service } = createService({ liveSheets: [baseline, current] });
+
+  const result = await service.getAvailability({
+    source: "live", mode: "self", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
+  });
+
+  assert.equal(result.availabilityByStreamerId[8].self.current.status, "confirmed");
+  assert.equal(result.availabilityByStreamerId[8].self.baseline.status, "confirmed");
+  assert.equal(result.availabilityByStreamerId[8].self.comparisonEligible, true);
+  assert.deepEqual(result.scope.baselineRange, {
+    startDate: "2026-08-16", endDate: "2026-08-16", dayCount: 1,
+  });
+});
+
+test("历史场次返回显式 evidenceSegments，不把无来源段伪装为可打开数据单", async () => {
+  const first = liveSheet({
+    id: 101, streamerId: 8, hostName: "刘洋", start: 600, end: 720,
+    metrics: { liveRevenue: { value: 100 } },
+  });
+  const second = liveSheet({
+    id: 102, streamerId: 9, hostName: "陈诺", start: 720, end: 840,
+    metrics: { liveRevenue: { value: 200 } },
+  });
+  const { service } = createService({ liveSheets: [first, second] });
+  const result = await service.getOverview({
+    source: "live", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
+    streamerIds: [8, 9],
+  });
+  const segment = result.history[0].evidenceSegments[0];
+  assert.equal(segment.coverageStatus, "included");
+  assert.ok(Number.isInteger(segment.sourceSheetId));
+  assert.equal(segment.source, "live");
 });

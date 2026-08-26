@@ -112,6 +112,89 @@ function sourceRowsForSession(session, sourceRowsById) {
   return rows;
 }
 
+function isStableStreamerId(value) {
+  return Number.isInteger(value) && value > 0;
+}
+
+// “已确认场次”只代表身份和来源证据均可复核的场次。历史中仍保留
+// pending / missing_source 等行，但它们不能被计入可比较场次或可用性。
+function isConfirmedHostSession(session) {
+  return isStableStreamerId(session?.streamerId)
+    && (session?.sheets || []).some((sheet) => sheet?.coverageStatus === "included");
+}
+
+function unavailableReason(sessions = []) {
+  const coverage = sessions.reduce(
+    (total, session) => addCoverage(total, session?.sheets),
+    emptyCoverage()
+  );
+  if (coverage.missing_source) return "missing_source";
+  if (coverage.needs_review) return "needs_review";
+  if (coverage.pending) return "pending";
+  return "no_included_evidence";
+}
+
+function observedAvailability(accounts = []) {
+  const byStreamerId = new Map();
+  for (const session of flattenHostSessions(accounts)) {
+    if (!isStableStreamerId(session.streamerId)) continue;
+    if (!byStreamerId.has(session.streamerId)) byStreamerId.set(session.streamerId, []);
+    byStreamerId.get(session.streamerId).push(session);
+  }
+
+  return new Map([...byStreamerId].map(([streamerId, sessions]) => {
+    const confirmedSessionCount = sessions.filter(isConfirmedHostSession).length;
+    return [streamerId, confirmedSessionCount
+      ? {
+        status: "confirmed",
+        confirmedSessionCount,
+        reason: null,
+      }
+      : {
+        status: "unavailable",
+        confirmedSessionCount: null,
+        reason: unavailableReason(sessions),
+      }];
+  }));
+}
+
+function noObservedAvailability() {
+  return {
+    status: "none",
+    confirmedSessionCount: 0,
+    reason: null,
+  };
+}
+
+function availabilityResponseItem(streamerId, availability) {
+  return {
+    streamerId,
+    inter: availability,
+    self: null,
+  };
+}
+
+function scopeIdentityUnresolvedCount(scope) {
+  return Number(scope?.data?.coverage?.identity_unresolved || 0);
+}
+
+function evidenceSegment(sheet = {}) {
+  const sourceSheetId = Number(sheet.sourceSheetId);
+  return {
+    sourceSheetId: Number.isInteger(sourceSheetId) ? sourceSheetId : null,
+    scheduleEntryId: Number.isInteger(sheet.scheduleEntryId) ? sheet.scheduleEntryId : null,
+    coverageStatus: String(sheet.coverageStatus || "pending"),
+    source: String(sheet.source || ""),
+    businessDate: String(sheet.businessDate || ""),
+    roomId: Number.isInteger(sheet.roomId) ? sheet.roomId : null,
+    roomName: String(sheet.roomName || ""),
+    accountId: Number.isInteger(sheet.accountId) ? sheet.accountId : null,
+    accountName: String(sheet.accountName || ""),
+    startMinute: Number.isFinite(sheet.startMinute) ? sheet.startMinute : null,
+    endMinute: Number.isFinite(sheet.endMinute) ? sheet.endMinute : null,
+  };
+}
+
 function buildGroups({ source, accounts, sourceSheets }) {
   const sourceRowsById = new Map(
     (sourceSheets || [])
@@ -185,6 +268,7 @@ function rosterItem(profile) {
 }
 
 function historyItem(session, period = "current") {
+  const evidenceSegments = (session.sheets || []).map(evidenceSegment);
   return {
     historyKey: `${period}:${session.accountKey}:${session.hostSessionId}`,
     period,
@@ -200,13 +284,14 @@ function historyItem(session, period = "current") {
     startMinute: session.startMinute,
     endMinute: session.endMinute,
     durationMinutes: durationMinutes(session),
-    sourceSheetIds: (session.sheets || [])
-      .map((sheet) => sheet.sourceSheetId)
+    sourceSheetIds: evidenceSegments
+      .map((segment) => segment.sourceSheetId)
       .filter((id) => Number.isInteger(id)),
-    scheduleEntryIds: (session.sheets || [])
-      .map((sheet) => sheet.scheduleEntryId)
+    scheduleEntryIds: evidenceSegments
+      .map((segment) => segment.scheduleEntryId)
       .filter((id) => Number.isInteger(id)),
     coverage: addCoverage(emptyCoverage(), session.sheets),
+    evidenceSegments,
     metrics: session.metrics,
     chain: session.chain,
     sheets: session.sheets,
@@ -470,6 +555,25 @@ function accountNames(...scopes) {
   ).filter(Boolean))].sort((left, right) => left.localeCompare(right, "zh-CN"));
 }
 
+function assertSelectionForMode(mode, selectedIds) {
+  if (mode === "self" && selectedIds.length !== 1) {
+    throw comparisonError("主播自比必须选择 1 位主播");
+  }
+  if (mode === "inter" && (selectedIds.length < 2 || selectedIds.length > 4)) {
+    throw comparisonError("主播对比必须选择 2–4 位主播");
+  }
+}
+
+function availabilityScope({ source, mode, scope, currentRange, baselineRange = null }) {
+  return {
+    roomId: scope.data.roomId,
+    source,
+    mode,
+    currentRange,
+    baselineRange,
+  };
+}
+
 function createStreamerComparisonService({ chainsService } = {}) {
   if (!chainsService?.loadScope) {
     throw new Error("streamer comparison chainsService 未配置");
@@ -495,9 +599,7 @@ function createStreamerComparisonService({ chainsService } = {}) {
     const selectedIds = comparisonMode === "self" && !requestedIds.length && requestedFocusId
       ? [requestedFocusId]
       : requestedIds;
-    if (comparisonMode === "self" && selectedIds.length !== 1) {
-      throw comparisonError("主播自比必须选择 1 位主播");
-    }
+    assertSelectionForMode(comparisonMode, selectedIds);
 
     const scopeParams = {
       source,
@@ -673,7 +775,87 @@ function createStreamerComparisonService({ chainsService } = {}) {
     };
   }
 
-  return { getOverview };
+  async function getAvailability({
+    source,
+    startDate,
+    endDate,
+    roomId,
+    accountName = null,
+    mode = "inter",
+  } = {}) {
+    if (source !== "live" && source !== "qianchuan") {
+      throw comparisonError(`未知对比数据来源: ${source}`);
+    }
+    assertSource(source);
+    const comparisonMode = normalizeComparisonMode(mode);
+    const scopeParams = { source, startDate, endDate, roomId, accountName };
+
+    if (comparisonMode === "self") {
+      const ranges = equalPreviousCalendarRange({ startDate, endDate, maxDays: 31 });
+      const [currentScope, baselineScope] = await Promise.all([
+        chainsService.loadScope(scopeParams),
+        chainsService.loadScope({
+          ...scopeParams,
+          startDate: ranges.baselineRange.startDate,
+          endDate: ranges.baselineRange.endDate,
+        }),
+      ]);
+      const currentByStreamerId = observedAvailability(currentScope.data.accounts);
+      const baselineByStreamerId = observedAvailability(baselineScope.data.accounts);
+      const streamerIds = new Set([
+        ...currentByStreamerId.keys(),
+        ...baselineByStreamerId.keys(),
+      ]);
+      const availabilityByStreamerId = Object.fromEntries([...streamerIds].map((streamerId) => {
+        const current = currentByStreamerId.get(streamerId) || noObservedAvailability();
+        const baseline = baselineByStreamerId.get(streamerId) || noObservedAvailability();
+        return [streamerId, {
+          streamerId,
+          inter: null,
+          self: {
+            current,
+            baseline,
+            comparisonEligible: current.status === "confirmed"
+              && baseline.status === "confirmed"
+              && current.confirmedSessionCount > 0
+              && baseline.confirmedSessionCount > 0,
+          },
+        }];
+      }));
+      return {
+        scope: availabilityScope({
+          source,
+          mode: comparisonMode,
+          scope: currentScope,
+          currentRange: ranges.currentRange,
+          baselineRange: ranges.baselineRange,
+        }),
+        identityUnresolvedCount:
+          scopeIdentityUnresolvedCount(currentScope) + scopeIdentityUnresolvedCount(baselineScope),
+        availabilityByStreamerId,
+      };
+    }
+
+    const scope = await chainsService.loadScope(scopeParams);
+    const byStreamerId = observedAvailability(scope.data.accounts);
+    return {
+      scope: availabilityScope({
+        source,
+        mode: comparisonMode,
+        scope,
+        currentRange: { startDate, endDate },
+      }),
+      identityUnresolvedCount: scopeIdentityUnresolvedCount(scope),
+      availabilityByStreamerId: Object.fromEntries([...byStreamerId].map(
+        ([streamerId, availability]) => [
+          streamerId,
+          availabilityResponseItem(streamerId, availability),
+        ]
+      )),
+    };
+  }
+
+  return { getOverview, getAvailability };
 }
 
 module.exports = {
@@ -681,4 +863,6 @@ module.exports = {
   normalizeStreamerIds,
   buildGroups,
   buildBreakdowns,
+  isConfirmedHostSession,
+  observedAvailability,
 };

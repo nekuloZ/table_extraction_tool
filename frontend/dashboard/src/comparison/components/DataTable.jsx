@@ -240,6 +240,7 @@ export default function DataTable({
   onExpandedRowKeysChange,
   onAnomalyActivate,
   onRowActivate,
+  isRowActivatable,
 }) {
   const storageKey = storageKeyFor(tableId);
   const settingsEnabled = enableColumnSettings ?? Boolean(tableId);
@@ -560,6 +561,8 @@ export default function DataTable({
 
   function renderTableRow(entry) {
     const row = entry.row;
+    const canActivate = Boolean(onRowActivate)
+      && (typeof isRowActivatable !== "function" || isRowActivatable(row, entry));
     const rowClassName =
       typeof getRowClassName === "function" ? getRowClassName(row, entry) : "";
     return (
@@ -573,16 +576,18 @@ export default function DataTable({
         id={comparisonRowDomId(entry.rowKey)}
         data-row-key={String(entry.rowKey)}
         data-row-target={entry.depth > 0 ? "child" : "parent"}
-        tabIndex={onRowActivate ? 0 : -1}
-        onClick={() => onRowActivate?.(row, entry)}
+        tabIndex={canActivate ? 0 : -1}
+        onClick={() => {
+          if (canActivate) onRowActivate(row, entry);
+        }}
         onKeyDown={(event) => {
-          if (!onRowActivate || (event.key !== "Enter" && event.key !== " ")) return;
+          if (!canActivate || (event.key !== "Enter" && event.key !== " ")) return;
           event.preventDefault();
           onRowActivate(row, entry);
         }}
         className={[
           "group border-b border-ed-border last:border-b-0 hover:bg-ed-surface-soft/50",
-          onRowActivate ? "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus" : "",
+          canActivate ? "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus" : "",
           entry.depth > 0 ? "bg-ed-surface-soft/35 text-sm" : "",
           rowClassName,
         ].join(" ")}

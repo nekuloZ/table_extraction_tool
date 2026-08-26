@@ -37,6 +37,7 @@ import {
 } from "./fixtures/qianchuanPlans";
 import {
   buildDemoComparisonChains,
+  buildDemoStreamerAvailability,
   buildDemoStreamerComparisonOverview,
 } from "./fixtures/comparisonChains";
 import {
@@ -750,6 +751,15 @@ function handleComparison(method, pathname, searchParams) {
       endDate: searchParams.get("endDate"),
       focusStreamerId: searchParams.get("focusStreamerId"),
       streamerIds,
+      }));
+  }
+  if (pathname === "/api/streamer-comparison/availability") {
+    return ok(buildDemoStreamerAvailability({
+      source,
+      roomId,
+      mode: searchParams.get("mode") === "self" ? "self" : "inter",
+      startDate: searchParams.get("startDate"),
+      endDate: searchParams.get("endDate"),
     }));
   }
   return null;

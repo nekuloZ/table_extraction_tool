@@ -9,6 +9,8 @@ export const DEMO_SCENARIO_MODES = Object.freeze([
   "stale-refresh-error",
   "partial",
   "comparison-chains-empty",
+  "streamer-availability-race",
+  "streamer-availability-error",
 ]);
 
 export const DEMO_SCENARIO_TARGETS = Object.freeze([
@@ -98,8 +100,11 @@ export function resolveDemoTarget(path) {
 }
 
 function requestKey({ method = "GET", path }) {
-  const pathname = new URL(path, "http://localhost").pathname;
-  return `${method.toUpperCase()} ${pathname}`;
+  const url = new URL(path, "http://localhost");
+  const suffix = url.pathname === "/api/streamer-comparison/availability"
+    ? url.search
+    : "";
+  return `${method.toUpperCase()} ${url.pathname}${suffix}`;
 }
 
 function zeroSummary(summary) {
@@ -209,21 +214,28 @@ export function createDemoScenarioController({ search = "" } = {}) {
   const initialState = normalizeScenario(scenarioFromSearch(search));
   let state = initialState;
   const attempts = new Map();
+  const requests = [];
 
   return {
     getState() {
       return { ...state };
     },
 
+    getRequests() {
+      return requests.map((request) => ({ ...request }));
+    },
+
     setScenario(next = {}) {
       state = normalizeScenario({ ...state, ...next });
       attempts.clear();
+      requests.length = 0;
       return this.getState();
     },
 
     resetScenario() {
       state = initialState;
       attempts.clear();
+      requests.length = 0;
       return this.getState();
     },
 
@@ -246,23 +258,35 @@ export function createDemoScenarioController({ search = "" } = {}) {
       const key = requestKey({ method, path });
       const attempt = (attempts.get(key) || 0) + 1;
       attempts.set(key, attempt);
+      const pathname = new URL(path, "http://localhost").pathname;
+      const availabilityRace = state.mode === "streamer-availability-race"
+        && pathname === "/api/streamer-comparison/availability";
+      const liveAvailabilityRequest = new URL(path, "http://localhost").searchParams.get("source") === "live";
       const fallbackDelay =
         state.mode === "loading" ? Math.max(asDelay(delay, 250), 5_000) : delay;
 
-      return {
+      const effect = {
         target,
         mode: state.mode,
-        delay: asDelay(state.delay, asDelay(fallbackDelay, 250)),
+        delay: availabilityRace
+          ? (liveAvailabilityRequest ? 1_200 : 0)
+          : asDelay(state.delay, asDelay(fallbackDelay, 250)),
         attempt,
         shouldError:
           state.mode === "first-error" ||
-          (state.mode === "stale-refresh-error" && attempt > 1),
+          (state.mode === "stale-refresh-error" && attempt > 1)
+          || (state.mode === "streamer-availability-error"
+            && pathname === "/api/streamer-comparison/availability"
+            && attempt === 1),
         isEmpty:
           state.mode === "system-empty" || state.mode === "filter-empty",
         isPartial: state.mode === "partial",
         isComparisonChainsEmpty:
           target === "comparison" && state.mode === "comparison-chains-empty",
       };
+      requests.push({ method: method.toUpperCase(), path, target, mode: state.mode, attempt });
+      if (requests.length > 200) requests.shift();
+      return effect;
     },
 
     applyResult(result, effect) {

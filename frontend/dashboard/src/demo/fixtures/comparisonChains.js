@@ -358,6 +358,34 @@ export function buildDemoStreamerComparisonOverview({
       metrics,
       sourceSheetIds: hostSession.sheets.map((sheet) => sheet.sourceSheetId),
       scheduleEntryIds: hostSession.sheets.map((sheet) => sheet.scheduleEntryId),
+      evidenceSegments: [
+        ...hostSession.sheets.map((sheet) => ({
+          sourceSheetId: sheet.sourceSheetId,
+          scheduleEntryId: sheet.scheduleEntryId,
+          coverageStatus: sheet.coverageStatus,
+          source: sheet.source,
+          businessDate,
+          roomId: chain.roomId,
+          roomName: chain.roomName,
+          accountId: chain.accountId,
+          accountName: chain.accountName,
+          startMinute: sheet.startMinute,
+          endMinute: sheet.endMinute,
+        })),
+        ...(profile.demoOffset === 1 ? [{
+          sourceSheetId: null,
+          scheduleEntryId: null,
+          coverageStatus: "missing_source",
+          source,
+          businessDate,
+          roomId: chain.roomId,
+          roomName: chain.roomName,
+          accountId: chain.accountId,
+          accountName: chain.accountName,
+          startMinute: hostSession.startMinute,
+          endMinute: hostSession.endMinute,
+        }] : []),
+      ],
       coverage: { ...coverage, included: hostSession.sheets.length },
       chain: {
         chainId: chain.chainId,
@@ -449,5 +477,98 @@ export function buildDemoStreamerComparisonOverview({
         : { count: 0, reasons: { missing_start_time: 0 } },
     },
     history,
+  };
+}
+
+function confirmedAvailability(count) {
+  return { status: "confirmed", confirmedSessionCount: count, reason: null };
+}
+
+function unavailableAvailability(reason) {
+  return { status: "unavailable", confirmedSessionCount: null, reason };
+}
+
+function demoRoomCandidates(room) {
+  return STREAMERS.filter((streamer) => streamer.isActive && (
+    !streamer.roomNames?.length || streamer.roomNames.includes(room.name)
+  ));
+}
+
+export function buildDemoStreamerAvailability({
+  source,
+  roomId,
+  mode = "inter",
+  startDate,
+  endDate,
+}) {
+  const room = ROOMS.find((item) => Number(item.slotIndex) === Number(roomId)) || ROOMS[1];
+  const range = resolveDemoRange({ startDate, endDate });
+  const candidates = demoRoomCandidates(room);
+  const first = candidates[0];
+  const second = candidates[1];
+  const availabilityByStreamerId = {};
+
+  if (mode === "self") {
+    if (first) {
+      availabilityByStreamerId[first.id] = {
+        streamerId: first.id,
+        inter: null,
+        self: {
+          current: confirmedAvailability(2),
+          baseline: confirmedAvailability(2),
+          comparisonEligible: true,
+        },
+      };
+    }
+    if (second) {
+      availabilityByStreamerId[second.id] = {
+        streamerId: second.id,
+        inter: null,
+        self: {
+          current: confirmedAvailability(1),
+          baseline: { status: "none", confirmedSessionCount: 0, reason: null },
+          comparisonEligible: false,
+        },
+      };
+    }
+    return {
+      scope: {
+        roomId: room.slotIndex,
+        source,
+        mode,
+        currentRange: { startDate: range.startDate, endDate: range.endDate },
+        baselineRange: { startDate: range.baselineStartDate, endDate: range.baselineEndDate },
+      },
+      identityUnresolvedCount: 0,
+      availabilityByStreamerId,
+    };
+  }
+
+  if (first) {
+    availabilityByStreamerId[first.id] = {
+      streamerId: first.id,
+      inter: confirmedAvailability(2),
+      self: null,
+    };
+  }
+  if (second) {
+    availabilityByStreamerId[second.id] = {
+      streamerId: second.id,
+      inter: source === "qianchuan"
+        ? unavailableAvailability("missing_source")
+        : confirmedAvailability(1),
+      self: null,
+    };
+  }
+  return {
+    scope: {
+      roomId: room.slotIndex,
+      source,
+      mode,
+      currentRange: { startDate: range.startDate, endDate: range.endDate },
+      baselineRange: null,
+    },
+    identityUnresolvedCount: 0,
+    availabilityByStreamerId,
   };
 }

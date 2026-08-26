@@ -194,7 +194,7 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(visualRunner, /exerciseStreamerComparison/);
   assert.match(visualRunner, /streamer-comparison-self/);
   assert.match(visualRunner, /streamerOverviewRequests/);
-  assert.match(visualRunner, /extra overview request/);
+  assert.match(visualRunner, /extra overview or availability request/);
   assert.doesNotMatch(page, /variant="compact"/);
   assert.match(schema, /qianchuanCostPerThousandExposure/);
   assert.doesNotMatch(page, /score|rating|anomaly/i);

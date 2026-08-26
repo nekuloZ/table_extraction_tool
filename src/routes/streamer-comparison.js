@@ -24,6 +24,25 @@ function createStreamerComparisonRouter({ service } = {}) {
     }
   });
 
+  router.get("/availability", async (req, res, next) => {
+    try {
+      if (!service?.getAvailability) {
+        return res.status(503).json({ error: "streamer comparison 服务未配置" });
+      }
+      const data = await service.getAvailability({
+        source: req.query.source,
+        startDate: req.query.startDate,
+        endDate: req.query.endDate,
+        roomId: req.query.roomId,
+        accountName: req.query.accountName,
+        mode: req.query.mode,
+      });
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   return router;
 }
 

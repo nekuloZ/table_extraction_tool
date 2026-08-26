@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, RefreshCw, X } from "lucide-react";
+import { Dialog } from "@headlessui/react";
+import { ArrowLeft, Check, RefreshCw, RotateCcw, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/api";
 import DataTable from "@/comparison/components/DataTable";
@@ -16,6 +17,7 @@ import {
   roomStreamerCandidates,
   selectedIdsFromSearch,
 } from "./presentation";
+import { useStreamerAvailability } from "./useStreamerAvailability";
 
 const DATA_SOURCES = [
   { id: "live", label: "直播数据" },
@@ -23,7 +25,7 @@ const DATA_SOURCES = [
 ];
 const MODES = [
   { id: "inter", label: "主播对比", hint: "同一直播间内，选择 2–4 位主播横向比较。" },
-  { id: "self", label: "主播自比", hint: "选择 1 位主播，按账号、场次、时段回看个人表现。" },
+  { id: "self", label: "主播自比", hint: "选择 1 位主播，与紧邻的等长上一周期比较。" },
 ];
 const DIMENSIONS = [
   { id: "overview", label: "主播总览", selfLabel: "个人总览" },
@@ -63,12 +65,40 @@ function selectionMinimum(mode) {
   return mode === "self" ? 1 : 2;
 }
 
-function isUsableDraft(draft) {
-  return Boolean(
-    draft.roomId
-      && draft.streamerIds.length >= selectionMinimum(draft.mode)
-      && draft.streamerIds.length <= selectionLimit(draft.mode)
-  );
+function selectionIsValid(draft) {
+  return draft.streamerIds.length >= selectionMinimum(draft.mode)
+    && draft.streamerIds.length <= selectionLimit(draft.mode);
+}
+
+function resolveDraftRange(range) {
+  try {
+    return resolveDateRange(range);
+  } catch {
+    return { startDate: "", endDate: "" };
+  }
+}
+
+function calendarDayCount(startDate, endDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(startDate || ""))
+    || !/^\d{4}-\d{2}-\d{2}$/.test(String(endDate || ""))) return null;
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  return Math.floor((end - start) / 86_400_000) + 1;
+}
+
+function rangeError(draft, range) {
+  if (!range.startDate || !range.endDate) return "请设置完整的日期范围。";
+  if (draft.mode === "self" && calendarDayCount(range.startDate, range.endDate) > 31) {
+    return "主播自比当前范围最多 31 个自然日。";
+  }
+  return "";
+}
+
+function availabilityKeyFor(draft, range) {
+  return draft.roomId && range.startDate && range.endDate
+    ? [draft.roomId, draft.source, draft.mode, range.startDate, range.endDate].join(":")
+    : "";
 }
 
 function sameDraft(left, right) {
@@ -84,16 +114,12 @@ function sameDraft(left, right) {
 
 function formatUpdatedAt(timestamp) {
   if (!timestamp) return "";
-  return new Intl.DateTimeFormat("zh-CN", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(timestamp);
+  return new Intl.DateTimeFormat("zh-CN", { hour: "2-digit", minute: "2-digit" }).format(timestamp);
 }
 
 function selfComparisonNotice(comparison) {
   if (!comparison) return "";
-  const status = comparison.availability?.status;
-  if (status === "available") return "两期均有已确认场次，可读取差值与相对变化。";
+  if (comparison.availability?.status === "available") return "两期均有已确认场次，可读取差值与相对变化。";
   if (comparison.availability?.reason === "current_empty") return "当前范围无已确认场次，已保留上一周期证据，不计算差值。";
   if (comparison.availability?.reason === "baseline_empty") return "上一周期无已确认场次，保留当前范围证据，不计算差值。";
   return "两期均无已确认场次，调整范围后再试。";
@@ -108,38 +134,103 @@ function LoadingState() {
   );
 }
 
-function draftSelectionNames(candidates, streamerIds) {
-  const byId = new Map(
-    candidates.map((candidate) => [positiveInteger(candidate.id), candidate.name])
-  );
-  return streamerIds.map((streamerId) => ({
-    id: streamerId,
-    name: byId.get(streamerId) || `主播 #${streamerId}`,
-  }));
-}
-
-function ModeSwitch({ mode, onChange }) {
+function SegmentedRadio({ label, options, value, onChange, activeClassName = "bg-ed-ink text-ed-background" }) {
+  const onKeyDown = (event) => {
+    const index = options.findIndex((item) => item.id === value);
+    if (index < 0 || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const direction = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
+    const nextIndex = event.key === "Home" ? 0
+      : event.key === "End" ? options.length - 1
+        : (index + direction + options.length) % options.length;
+    const next = options[nextIndex];
+    onChange(next.id);
+    requestAnimationFrame(() => event.currentTarget.parentElement
+      ?.querySelector(`[data-segmented-radio="${next.id}"]`)?.focus());
+  };
   return (
-    <div className="inline-flex shrink-0 gap-1 rounded-md border border-ed-border bg-ed-surface p-1" role="tablist" aria-label="比较方式">
-      {MODES.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          role="tab"
-          aria-selected={mode === item.id}
-          onClick={() => onChange(item.id)}
-          className={mode === item.id
-            ? "rounded-sm bg-ed-ink px-3 py-1.5 text-sm font-semibold text-ed-background"
-            : "rounded-sm px-3 py-1.5 text-sm font-semibold text-ed-ink-soft hover:bg-ed-surface-soft"}
-        >
-          {item.label}
-        </button>
-      ))}
+    <div className="inline-flex gap-1 rounded-md border border-ed-border bg-ed-surface p-1" role="radiogroup" aria-label={label}>
+      {options.map((item) => {
+        const active = value === item.id;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="radio"
+            data-segmented-radio={item.id}
+            aria-checked={active}
+            tabIndex={active ? 0 : -1}
+            onClick={() => onChange(item.id)}
+            onKeyDown={onKeyDown}
+            className={active
+              ? `rounded-sm px-3 py-1.5 text-sm font-semibold ${activeClassName}`
+              : "rounded-sm px-3 py-1.5 text-sm font-semibold text-ed-ink-soft hover:bg-ed-surface-soft"}
+          >
+            {item.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-function RosterPicker({ candidates, mode, selectedIds, missingSelectedIds, onToggle }) {
+function availabilityForCandidate({ candidateId, mode, state, data, scopeReady }) {
+  if (!scopeReady) return { tone: "muted", text: "待设置来源与范围" };
+  if (state === "loading") return { tone: "muted", text: "正在核对已确认场次…" };
+  if (state === "error") return { tone: "danger", text: "场次可用性读取失败" };
+  if (state !== "success") return { tone: "muted", text: "等待核对场次" };
+  const observed = data?.availabilityByStreamerId?.[candidateId];
+  if (mode === "inter") {
+    const value = observed?.inter || { status: "none", confirmedSessionCount: 0 };
+    if (value.status === "confirmed") return { tone: "success", text: `已确认 ${value.confirmedSessionCount} 场` };
+    if (value.status === "none") return { tone: "warning", text: "当前范围无已确认场次" };
+    return { tone: "warning", text: `证据待补录：${value.reason || "暂不可比较"}` };
+  }
+  const value = observed?.self;
+  if (!value) return { tone: "warning", text: "当前与上一周期均无已确认场次" };
+  if (value.comparisonEligible) {
+    return { tone: "success", text: `当前 ${value.current.confirmedSessionCount} 场 · 上期 ${value.baseline.confirmedSessionCount} 场` };
+  }
+  const current = value.current?.status === "confirmed" ? `当前 ${value.current.confirmedSessionCount} 场` : "当前不可比";
+  const baseline = value.baseline?.status === "confirmed" ? `上期 ${value.baseline.confirmedSessionCount} 场` : "上期不可比";
+  return { tone: "warning", text: `${current} · ${baseline}` };
+}
+
+function availabilityEligibility({ draft, rangeMessage, availability, expectedAvailabilityKey }) {
+  if (!draft.roomId) return { eligible: false, reason: "请先选择直播间。" };
+  if (rangeMessage) return { eligible: false, reason: rangeMessage };
+  if (!selectionIsValid(draft)) {
+    return {
+      eligible: false,
+      reason: draft.mode === "self" ? "主播自比需要选择 1 位主播。" : "主播对比需要选择 2–4 位主播。",
+    };
+  }
+  if (availability.key !== expectedAvailabilityKey || availability.status === "loading") return { eligible: false, reason: "正在核对已确认场次…" };
+  if (availability.status === "error") return { eligible: false, reason: "场次可用性读取失败，请重试。" };
+  if (availability.status !== "success") return { eligible: false, reason: "待设置来源与范围。" };
+
+  const observed = availability.data?.availabilityByStreamerId || {};
+  if (draft.mode === "inter") {
+    const invalid = draft.streamerIds.find((id) => {
+      const item = observed[id]?.inter;
+      return item?.status !== "confirmed" || !(item?.confirmedSessionCount > 0);
+    });
+    return invalid
+      ? { eligible: false, reason: "所选主播需各有至少 1 场已确认数据，补齐后再开始对比。" }
+      : { eligible: true, reason: "已确认场次齐全，可开始对比。" };
+  }
+  const item = observed[draft.streamerIds[0]]?.self;
+  return item?.comparisonEligible
+    ? { eligible: true, reason: "当前范围与上一周期均有已确认场次。" }
+    : { eligible: false, reason: "主播自比需要当前范围与上一周期均有已确认场次。" };
+}
+
+function draftSelectionNames(candidates, streamerIds) {
+  const byId = new Map(candidates.map((candidate) => [positiveInteger(candidate.id), candidate.name]));
+  return streamerIds.map((streamerId) => ({ id: streamerId, name: byId.get(streamerId) || `主播 #${streamerId}` }));
+}
+
+function RosterPicker({ candidates, mode, selectedIds, availability, scopeReady, availabilityIsCurrent, onToggle, onRetry }) {
   const limit = selectionLimit(mode);
   const selection = draftSelectionNames(candidates, selectedIds);
   return (
@@ -147,11 +238,12 @@ function RosterPicker({ candidates, mode, selectedIds, missingSelectedIds, onTog
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ed-border px-3 py-3">
         <div>
           <h2 id="streamer-roster-heading" className="font-semibold text-ed-ink">主播名册</h2>
-          <p className="mt-0.5 text-xs text-ed-muted">
-            {mode === "self" ? "从当前直播间选择 1 位主播。" : "从当前直播间选择 2–4 位主播。"}
-          </p>
+          <p className="mt-0.5 text-xs text-ed-muted">完整名册独立显示；{mode === "self" ? "选择 1 位主播自比。" : "最多选择 4 位主播进行比较。"}</p>
         </div>
-        <span className="font-mono text-xs text-ed-muted">已选 {selectedIds.length} / {limit}</span>
+        <div className="flex items-center gap-2">
+          {availability.status === "error" ? <button type="button" onClick={onRetry} className="text-xs font-semibold text-ed-primary hover:underline">重试可用性</button> : null}
+          <span className="font-mono text-xs text-ed-muted">已选 {selectedIds.length} / {limit}</span>
+        </div>
       </header>
       {selection.length ? (
         <div className="flex flex-wrap gap-2 border-b border-ed-border bg-ed-surface-soft px-3 py-2">
@@ -166,7 +258,7 @@ function RosterPicker({ candidates, mode, selectedIds, missingSelectedIds, onTog
         </div>
       ) : null}
       {!candidates.length ? (
-        <p className="px-3 py-8 text-center text-sm text-ed-muted">先选择直播间以载入主播名册。</p>
+        <p className="px-3 py-8 text-center text-sm text-ed-muted">先选择直播间以载入当前主播名册。</p>
       ) : (
         <ul className="grid divide-y divide-ed-border sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4">
           {candidates.map((candidate) => {
@@ -174,7 +266,20 @@ function RosterPicker({ candidates, mode, selectedIds, missingSelectedIds, onTog
             if (!id) return null;
             const selected = selectedIds.includes(id);
             const disabled = !selected && selectedIds.length >= limit;
-            const noData = selected && missingSelectedIds.includes(id);
+            const availabilityText = availabilityForCandidate({
+              candidateId: id,
+              mode,
+              state: availabilityIsCurrent ? availability.status : "loading",
+              data: availabilityIsCurrent ? availability.data : null,
+              scopeReady,
+            });
+            const toneClass = availabilityText.tone === "success"
+              ? "text-ed-success"
+              : availabilityText.tone === "danger"
+                ? "text-ed-danger"
+                : availabilityText.tone === "warning"
+                  ? "text-ed-warning"
+                  : "text-ed-muted";
             return (
               <li key={id} className="min-w-0">
                 <button
@@ -193,7 +298,7 @@ function RosterPicker({ candidates, mode, selectedIds, missingSelectedIds, onTog
                   </span>
                   <span className="min-w-0">
                     <strong className="block truncate text-sm text-ed-ink">{candidate.name}</strong>
-                    {noData ? <small className="block text-[11px] text-ed-warning">当前范围无场次</small> : null}
+                    <small className={`block truncate text-[11px] ${toneClass}`}>{availabilityText.text}</small>
                   </span>
                 </button>
               </li>
@@ -205,7 +310,7 @@ function RosterPicker({ candidates, mode, selectedIds, missingSelectedIds, onTog
   );
 }
 
-function TableSection({ title, description, rows, columns, tableId, emptyText, getRowKey, onRowActivate }) {
+function TableSection({ title, description, rows, columns, tableId, emptyText, getRowKey, onRowActivate, isRowActivatable }) {
   return (
     <section className="border border-ed-border bg-ed-surface" aria-labelledby={`${tableId}-heading`}>
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-ed-border px-3 py-3">
@@ -215,7 +320,7 @@ function TableSection({ title, description, rows, columns, tableId, emptyText, g
         </div>
         <span className="rounded-md bg-ed-surface-soft px-2 py-1 font-mono text-xs text-ed-muted">{rows.length} 行</span>
       </header>
-      <DataTable tableId={tableId} columns={columns} rows={rows} getRowKey={getRowKey} onRowActivate={onRowActivate} emptyText={emptyText} maxHeight="620px" />
+      <DataTable tableId={tableId} columns={columns} rows={rows} getRowKey={getRowKey} onRowActivate={onRowActivate} isRowActivatable={isRowActivatable} emptyText={emptyText} maxHeight="620px" />
     </section>
   );
 }
@@ -227,16 +332,87 @@ function rowKeyForDimension(dimension) {
   return (row) => row.streamerId;
 }
 
+function openableEvidenceSegments(row) {
+  return (row?.evidenceSegments || []).filter((segment) =>
+    segment?.coverageStatus === "included" && Number.isInteger(segment?.sourceSheetId)
+  );
+}
+
+function canActivateHistory(row) {
+  return openableEvidenceSegments(row).length > 0;
+}
+
+function evidenceLabel(segment) {
+  const source = segment.source === "qianchuan" ? "千川数据" : "直播数据";
+  const time = Number.isFinite(segment.startMinute) && Number.isFinite(segment.endMinute)
+    ? ` · ${String(Math.floor(segment.startMinute / 60)).padStart(2, "0")}:${String(segment.startMinute % 60).padStart(2, "0")}–${String(Math.floor(segment.endMinute / 60)).padStart(2, "0")}:${String(segment.endMinute % 60).padStart(2, "0")}`
+    : "";
+  const sheet = Number.isInteger(segment.sourceSheetId) ? `数据单 #${segment.sourceSheetId}` : "无可打开数据单";
+  return `${source} · ${segment.coverageStatus} · ${sheet}${segment.accountName ? ` · ${segment.accountName}` : ""}${time}`;
+}
+
+function sheetTarget(segment) {
+  return segment.source === "qianchuan" ? "/qianchuan-data" : "/live-data";
+}
+
+function EvidenceChooser({ state, onClose, onNavigate }) {
+  const row = state?.row;
+  const segments = row?.evidenceSegments || [];
+  return (
+    <Dialog open={Boolean(row)} onClose={onClose} className="relative z-50">
+      <div className="fixed inset-0 bg-ed-ink/45" aria-hidden="true" />
+      <div className="fixed inset-0 overflow-y-auto p-4 sm:p-8">
+        <div className="flex min-h-full items-center justify-center">
+          <Dialog.Panel className="w-full max-w-2xl border border-ed-border bg-ed-surface shadow-xl">
+            <header className="flex items-start justify-between gap-3 border-b border-ed-border px-4 py-3">
+              <div>
+                <Dialog.Title className="font-semibold text-ed-ink">选择要核查的数据单</Dialog.Title>
+                <p className="mt-1 text-xs text-ed-muted">该历史场次包含多段或不完整证据；请选择一张已确认的数据单进入详情。</p>
+              </div>
+              <button type="button" onClick={onClose} aria-label="关闭数据单选择" className="rounded-md p-1 text-ed-ink-soft hover:bg-ed-surface-soft"><X className="h-4 w-4" /></button>
+            </header>
+            <ul className="divide-y divide-ed-border p-2">
+              {segments.map((segment, index) => {
+                const openable = segment.coverageStatus === "included" && Number.isInteger(segment.sourceSheetId);
+                return (
+                  <li key={`${segment.sourceSheetId || "none"}:${index}`}>
+                    <button
+                      type="button"
+                      disabled={!openable}
+                      onClick={() => onNavigate(segment)}
+                      className="w-full px-3 py-3 text-left text-sm text-ed-ink hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted"
+                    >
+                      <span className="block font-semibold">{evidenceLabel(segment)}</span>
+                      <small className="mt-1 block text-xs text-ed-muted">{openable ? "打开此数据单核查" : "该段证据未完成，暂不能打开"}</small>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </Dialog.Panel>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 export default function StreamerComparisonPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const requestIdRef = useRef(0);
+  const resultSummaryRef = useRef(null);
+  const focusResultAfterApplyRef = useRef(false);
+  const draftRevisionRef = useRef(0);
+  const [evidenceChooser, setEvidenceChooser] = useState(null);
+  const [roomUndo, setRoomUndo] = useState(null);
   const search = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const applied = useMemo(() => draftFromSearch(search), [search]);
   const appliedDimension = comparisonDimension(search);
   const returnTo = String(search.get("returnTo") || "").startsWith("/streamers") ? String(search.get("returnTo")) : "";
-  const appliedDateRange = useMemo(() => resolveDateRange(applied.range), [applied.range]);
+  const appliedDateRange = useMemo(() => resolveDraftRange(applied.range), [applied.range]);
   const appliedKey = [applied.source, applied.roomId || "", applied.mode, appliedDateRange.startDate, appliedDateRange.endDate, applied.streamerIds.join(",")].join(":");
+  // dimension 只改变展示 tab，不应让同一已应用条件重新读取 overview。
+  const appliedSnapshot = useMemo(() => applied, [appliedKey]);
   const [draft, setDraft] = useState(applied);
   const [draftError, setDraftError] = useState("");
   const [rooms, setRooms] = useState([]);
@@ -247,7 +423,8 @@ export default function StreamerComparisonPage() {
   useEffect(() => {
     setDraft(applied);
     setDraftError("");
-  }, [applied]);
+    setRoomUndo(null);
+  }, [appliedKey]);
 
   const updateSearch = useCallback((patch) => {
     const next = new URLSearchParams(location.search);
@@ -274,7 +451,7 @@ export default function StreamerComparisonPage() {
     loadContext();
   }, [loadContext]);
 
-  const canLoadApplied = isUsableDraft(applied);
+  const canLoadApplied = Boolean(applied.roomId && selectionIsValid(applied) && !rangeError(applied, appliedDateRange));
   const appliedRequest = useMemo(() => ({
     source: applied.source,
     mode: applied.mode,
@@ -290,16 +467,14 @@ export default function StreamerComparisonPage() {
     requestIdRef.current = requestId;
     setState((current) => ({ ...current, requestKey: appliedKey, loading: true, error: "" }));
     try {
-      const response = await fetchStreamerComparisonOverview({
-        ...appliedRequest,
-      });
+      const response = await fetchStreamerComparisonOverview(appliedRequest);
       if (requestId !== requestIdRef.current) return;
-      setState({ requestKey: appliedKey, dataKey: appliedKey, snapshot: applied, data: response.data || response, loading: false, error: "", updatedAt: Date.now() });
+      setState({ requestKey: appliedKey, dataKey: appliedKey, snapshot: appliedSnapshot, data: response.data || response, loading: false, error: "", updatedAt: Date.now() });
     } catch (error) {
       if (requestId !== requestIdRef.current) return;
       setState((current) => ({ ...current, requestKey: appliedKey, loading: false, error: error.message || "读取主播对比失败" }));
     }
-  }, [appliedKey, appliedRequest, canLoadApplied]);
+  }, [appliedKey, appliedRequest, appliedSnapshot, canLoadApplied]);
 
   useEffect(() => {
     if (!canLoadApplied) {
@@ -309,6 +484,26 @@ export default function StreamerComparisonPage() {
     loadOverview();
   }, [canLoadApplied, loadOverview]);
 
+  useEffect(() => {
+    if (!focusResultAfterApplyRef.current || state.loading || !state.data || !state.snapshot) return;
+    focusResultAfterApplyRef.current = false;
+    requestAnimationFrame(() => resultSummaryRef.current?.focus());
+  }, [state.data, state.loading, state.snapshot]);
+
+  const draftDateRange = useMemo(() => resolveDraftRange(draft.range), [draft.range]);
+  const draftRangeError = rangeError(draft, draftDateRange);
+  const scopeReady = Boolean(draft.roomId && !draftRangeError);
+  const availability = useStreamerAvailability({
+    roomId: scopeReady ? draft.roomId : null,
+    source: draft.source,
+    mode: draft.mode,
+    startDate: scopeReady ? draftDateRange.startDate : "",
+    endDate: scopeReady ? draftDateRange.endDate : "",
+  });
+  const expectedAvailabilityKey = availabilityKeyFor(draft, draftDateRange);
+  const availabilityIsCurrent = availability.key === expectedAvailabilityKey;
+  const eligibility = availabilityEligibility({ draft, rangeMessage: draftRangeError, availability, expectedAvailabilityKey });
+
   const draftRoom = rooms.find((room) => roomIdOf(room) === draft.roomId) || null;
   const draftCandidates = useMemo(() => roomStreamerCandidates(streamers, draftRoom), [draftRoom, streamers]);
   const draftChanged = !sameDraft(draft, applied);
@@ -317,70 +512,83 @@ export default function StreamerComparisonPage() {
   const resultMode = resultDraft.mode;
   const resultRoom = rooms.find((room) => roomIdOf(room) === resultDraft.roomId) || null;
   const resultCandidates = useMemo(() => roomStreamerCandidates(streamers, resultRoom), [resultRoom, streamers]);
+  const resultCandidateIds = new Set(resultCandidates.map((candidate) => positiveInteger(candidate.id)).filter(Boolean));
+  const resultNotCurrentIds = resultDraft.streamerIds.filter((id) => !resultCandidateIds.has(id));
   const hasCurrentData = Boolean(state.data && state.dataKey === appliedKey);
+  const hasResultData = Boolean(state.data && state.snapshot);
   const isFirstLoad = state.loading && !state.data;
   const missingSelectedIds = hasCurrentData ? state.data?.missingSelectedStreamerIds || [] : [];
   const currentEmptySelectedIds = hasCurrentData ? state.data?.currentEmptySelectedStreamerIds || [] : [];
   const selfComparison = hasCurrentData && resultMode === "self" ? state.data?.comparison : null;
-  const table = useMemo(() => comparisonTable({
-    mode: resultMode,
-    dimension: appliedDimension,
-    source: resultSource,
-    data: state.data,
-    candidates: resultCandidates,
-    selectedIds: resultDraft.streamerIds,
-  }), [appliedDimension, resultCandidates, resultDraft.streamerIds, resultMode, resultSource, state.data]);
+  const table = useMemo(() => comparisonTable({ mode: resultMode, dimension: appliedDimension, source: resultSource, data: state.data, candidates: resultCandidates, selectedIds: resultDraft.streamerIds }), [appliedDimension, resultCandidates, resultDraft.streamerIds, resultMode, resultSource, state.data]);
   const history = useMemo(() => historyTable({ mode: resultMode, source: resultSource, data: state.data }), [resultMode, resultSource, state.data]);
 
-  const handleModeChange = (mode) => {
-    setDraft((current) => ({ ...current, mode, streamerIds: mode === "self" ? current.streamerIds.slice(0, 1) : current.streamerIds }));
+  const replaceDraft = (next) => {
+    draftRevisionRef.current += 1;
+    setRoomUndo(null);
+    setDraft(next);
     setDraftError("");
   };
+  const handleModeChange = (mode) => replaceDraft({ ...draft, mode, streamerIds: mode === "self" ? draft.streamerIds.slice(0, 1) : draft.streamerIds });
   const handleRoomChange = (value) => {
-    setDraft((current) => ({ ...current, roomId: positiveInteger(value), streamerIds: [] }));
+    const roomId = positiveInteger(value);
+    const nextRoom = rooms.find((room) => roomIdOf(room) === roomId) || null;
+    const allowedIds = new Set(roomStreamerCandidates(streamers, nextRoom).map((candidate) => positiveInteger(candidate.id)).filter(Boolean));
+    const nextIds = draft.streamerIds.filter((id) => allowedIds.has(id));
+    const removedCount = draft.streamerIds.length - nextIds.length;
+    const next = { ...draft, roomId, streamerIds: nextIds };
+    draftRevisionRef.current += 1;
+    setDraft(next);
+    setDraftError("");
+    setRoomUndo(removedCount ? { previousDraft: draft, revision: draftRevisionRef.current, removedCount } : null);
+  };
+  const undoRoomChange = () => {
+    if (!roomUndo || roomUndo.revision !== draftRevisionRef.current) return;
+    draftRevisionRef.current += 1;
+    setDraft(roomUndo.previousDraft);
+    setRoomUndo(null);
     setDraftError("");
   };
   const toggleStreamer = (streamerId) => {
-    setDraft((current) => {
-      if (current.streamerIds.includes(streamerId)) return { ...current, streamerIds: current.streamerIds.filter((id) => id !== streamerId) };
-      if (current.mode === "self") return { ...current, streamerIds: [streamerId] };
-      if (current.streamerIds.length >= selectionLimit(current.mode)) return current;
-      return { ...current, streamerIds: [...current.streamerIds, streamerId] };
-    });
-    setDraftError("");
+    if (draft.streamerIds.includes(streamerId)) return replaceDraft({ ...draft, streamerIds: draft.streamerIds.filter((id) => id !== streamerId) });
+    if (draft.mode === "self") return replaceDraft({ ...draft, streamerIds: [streamerId] });
+    if (draft.streamerIds.length < selectionLimit(draft.mode)) replaceDraft({ ...draft, streamerIds: [...draft.streamerIds, streamerId] });
   };
   const applyComparison = () => {
-    if (!isUsableDraft(draft)) {
-      setDraftError(draft.mode === "self" ? "主播自比需要先选择直播间和 1 位主播。" : "主播对比需要先选择直播间和 2–4 位主播。");
+    if (!eligibility.eligible) {
+      setDraftError(eligibility.reason);
       return;
     }
-    updateSearch({
-      roomId: draft.roomId,
-      source: draft.source,
-      mode: draft.mode,
-      streamerIds: draft.streamerIds.join(","),
-      focusStreamerId: draft.streamerIds[0],
-      accountName: null,
-      dateRangeType: draft.range.dateRangeType,
-      date: draft.range.date,
-      startDate: draft.range.startDate,
-      endDate: draft.range.endDate,
-    });
+    focusResultAfterApplyRef.current = true;
+    updateSearch({ roomId: draft.roomId, source: draft.source, mode: draft.mode, streamerIds: draft.streamerIds.join(","), focusStreamerId: draft.streamerIds[0], accountName: null, dateRangeType: draft.range.dateRangeType, date: draft.range.date, startDate: draft.range.startDate, endDate: draft.range.endDate });
+  };
+  const navigateEvidence = (segment) => {
+    if (!Number.isInteger(segment?.sourceSheetId)) return;
+    setEvidenceChooser(null);
+    navigate(`${sheetTarget(segment)}?date=${encodeURIComponent(segment.businessDate)}&sheetId=${segment.sourceSheetId}`);
+  };
+  const closeEvidenceChooser = () => {
+    const trigger = evidenceChooser?.trigger;
+    setEvidenceChooser(null);
+    requestAnimationFrame(() => trigger?.focus?.());
   };
   const openHistorySheet = (row) => {
-    const sheetId = row.sourceSheetIds?.[0];
-    if (!Number.isInteger(sheetId)) return;
-    const target = resultSource === "qianchuan" ? "/qianchuan-data" : "/live-data";
-    navigate(`${target}?date=${encodeURIComponent(row.businessDate)}&sheetId=${sheetId}`);
+    const segments = row?.evidenceSegments || [];
+    const openable = openableEvidenceSegments(row);
+    if (!openable.length) return;
+    if (segments.length === 1 && openable.length === 1) return navigateEvidence(openable[0]);
+    setEvidenceChooser({ row, trigger: document.activeElement });
   };
 
   const activeMode = MODES.find((item) => item.id === draft.mode) || MODES[0];
-  const appliedDescription = canLoadApplied
+  const appliedDescription = hasResultData
     ? `${resultRoom?.name || `直播间 ${resultDraft.roomId}`} · ${resultMode === "self" ? "1 位主播自比" : `${resultDraft.streamerIds.length} 位主播`} · ${resultSource === "live" ? "直播数据" : "千川数据"}`
     : "尚未开始对比";
+  const showMobileCta = eligibility.eligible && (!hasResultData || draftChanged);
+  const actionLabel = hasResultData ? "更新对比" : "开始对比";
 
   return (
-    <div className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-4 pb-8">
+    <div className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-4 pb-24 md:pb-8">
       <header className="flex flex-col justify-between gap-3 border-b border-ed-border pb-4 xl:flex-row xl:items-end">
         <div>
           <p className="text-xs font-semibold text-ed-muted">分析 · 主播表现</p>
@@ -388,12 +596,12 @@ export default function StreamerComparisonPage() {
             <h1 className="text-2xl font-semibold text-ed-ink">主播比较</h1>
             {returnTo ? <button type="button" onClick={() => navigate(returnTo)} className="inline-flex items-center gap-1 text-xs font-semibold text-ed-ink-soft hover:text-ed-ink"><ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />返回主播管理</button> : null}
           </div>
-          <p className="mt-1 text-sm text-ed-ink-soft">直播间代表品；先选择主播，再按账号、场次或固定 2 小时时段查看历史证据。</p>
+          <p className="mt-1 text-sm text-ed-ink-soft">直播间代表品；按主播进入比较，账号、场次和固定 2 小时时段均为结果分析维度。</p>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-xs text-ed-muted">{state.updatedAt ? `更新于 ${formatUpdatedAt(state.updatedAt)}` : ""}</span>
+          <span className="text-xs text-ed-muted">{state.updatedAt ? `结果更新于 ${formatUpdatedAt(state.updatedAt)}` : ""}</span>
           <button type="button" onClick={loadOverview} disabled={state.loading || !canLoadApplied} className="inline-flex h-9 items-center gap-2 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:text-ed-muted">
-            <RefreshCw className={`h-4 w-4 ${state.loading ? "animate-spin" : ""}`} aria-hidden="true" />刷新
+            <RefreshCw className={`h-4 w-4 ${state.loading ? "animate-spin" : ""}`} aria-hidden="true" />刷新结果
           </button>
         </div>
       </header>
@@ -402,7 +610,7 @@ export default function StreamerComparisonPage() {
         <header className="flex flex-wrap items-start justify-between gap-3 border-b border-ed-border px-3 py-3">
           <div>
             <h2 id="comparison-setup-heading" className="font-semibold text-ed-ink">比较条件</h2>
-            <p className="mt-0.5 text-xs text-ed-muted">调整条件不会自动查询；确认后才更新结果和链接。</p>
+            <ol className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ed-muted"><li>1. 直播间</li><li>2. 比较方式与主播</li><li>3. 来源与范围</li><li>4. 开始或更新</li></ol>
           </div>
           {draftChanged ? <span className="rounded-md border border-ed-warning/40 bg-ed-warning-soft px-2 py-1 text-xs text-ed-warning">条件待应用</span> : null}
         </header>
@@ -412,53 +620,49 @@ export default function StreamerComparisonPage() {
               <label className="text-sm font-semibold text-ed-ink" htmlFor="streamer-comparison-room">直播间（品）</label>
               <select id="streamer-comparison-room" value={draft.roomId || ""} onChange={(event) => handleRoomChange(event.target.value)} className="h-10 min-w-[180px] flex-1 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink outline-none focus:border-ed-primary" disabled={!rooms.length}>
                 <option value="">选择直播间</option>
-                {rooms.map((room) => {
-                  const id = roomIdOf(room);
-                  return id ? <option key={id} value={id}>{room.name || `直播间 ${id}`}</option> : null;
-                })}
+                {rooms.map((room) => { const id = roomIdOf(room); return id ? <option key={id} value={id}>{room.name || `直播间 ${id}`}</option> : null; })}
               </select>
             </div>
-            <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-ed-ink">比较方式</span><ModeSwitch mode={draft.mode} onChange={handleModeChange} /></div>
+            <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-ed-ink">比较方式</span><SegmentedRadio label="比较方式" options={MODES} value={draft.mode} onChange={handleModeChange} /></div>
             <p className="text-xs text-ed-muted">{activeMode.hint}</p>
           </div>
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-ed-ink">数据来源</span>
-              <div className="inline-flex gap-1 rounded-md border border-ed-border bg-ed-surface p-1" role="tablist" aria-label="数据来源">
-                {DATA_SOURCES.map((item) => <button key={item.id} type="button" role="tab" aria-selected={draft.source === item.id} onClick={() => setDraft((current) => ({ ...current, source: item.id }))} className={draft.source === item.id ? "rounded-sm bg-ed-primary px-3 py-1.5 text-sm font-semibold text-ed-background" : "rounded-sm px-3 py-1.5 text-sm font-semibold text-ed-ink-soft hover:bg-ed-surface-soft"}>{item.label}</button>)}
-              </div>
-            </div>
-            <DateRangeFilter params={draft.range} onChange={(range) => setDraft((current) => ({ ...current, range }))} allowedTypeIds={COMPARISON_RANGE_TYPE_IDS} visibleTypeIds={COMPARISON_VISIBLE_RANGE_TYPE_IDS} />
+            <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-ed-ink">数据来源</span><SegmentedRadio label="数据来源" options={DATA_SOURCES} value={draft.source} onChange={(source) => replaceDraft({ ...draft, source })} activeClassName="bg-ed-primary text-ed-background" /></div>
+            <DateRangeFilter params={draft.range} onChange={(range) => replaceDraft({ ...draft, range })} allowedTypeIds={COMPARISON_RANGE_TYPE_IDS} visibleTypeIds={COMPARISON_VISIBLE_RANGE_TYPE_IDS} />
+            {draftRangeError ? <p role="alert" className="text-xs font-semibold text-ed-danger">{draftRangeError}</p> : null}
           </div>
         </div>
       </section>
 
-      <RosterPicker candidates={draftCandidates} mode={draft.mode} selectedIds={draft.streamerIds} missingSelectedIds={missingSelectedIds} onToggle={toggleStreamer} />
+      {roomUndo ? <section className="flex flex-wrap items-center justify-between gap-3 border border-ed-info/40 bg-ed-info-soft px-3 py-2 text-sm text-ed-info"><span>已清空 {roomUndo.removedCount} 位不属于新直播间的主播。</span><button type="button" onClick={undoRoomChange} className="inline-flex items-center gap-1 font-semibold underline"><RotateCcw className="h-3.5 w-3.5" />撤销</button></section> : null}
+
+      <RosterPicker candidates={draftCandidates} mode={draft.mode} selectedIds={draft.streamerIds} availability={availability} scopeReady={scopeReady} availabilityIsCurrent={availabilityIsCurrent} onToggle={toggleStreamer} onRetry={availability.retry} />
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-ed-border pb-3">
-        <p className="text-sm text-ed-ink-soft">{draftError || (draftChanged ? "条件已调整，点击按钮后重新计算。" : "效率与规模分别展示，不计算综合排名。")}</p>
-        <button type="button" onClick={applyComparison} disabled={!isUsableDraft(draft) || (!draftChanged && canLoadApplied)} className="h-10 rounded-md bg-ed-primary px-4 text-sm font-semibold text-ed-background hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45">
-          {canLoadApplied ? "更新对比" : "开始对比"}
-        </button>
+        <p className="text-sm text-ed-ink-soft">{draftError || eligibility.reason || (draftChanged ? "条件已调整，点击按钮后重新计算。" : "效率与规模分别展示，不计算综合排名。")}</p>
+        <button type="button" onClick={applyComparison} disabled={!eligibility.eligible || (!draftChanged && hasResultData)} className="hidden h-10 rounded-md bg-ed-primary px-4 text-sm font-semibold text-ed-background hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 md:block">{actionLabel}</button>
       </div>
 
+      {showMobileCta ? <div className="fixed inset-x-0 bottom-0 z-40 border-t border-ed-border bg-ed-surface/95 p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur md:hidden"><button type="button" onClick={applyComparison} className="h-11 w-full rounded-md bg-ed-primary px-4 text-sm font-semibold text-ed-background">{actionLabel}</button></div> : null}
+
       {contextError ? <section role="alert" className="flex items-center justify-between gap-3 border border-ed-danger/40 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger"><span>直播间或主播名册读取失败：{contextError}</span><button type="button" onClick={loadContext} className="font-semibold underline">重试</button></section> : null}
-      {state.error ? <section role="alert" className="flex items-center justify-between gap-3 border border-ed-danger/40 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger"><span>{state.error}{state.data ? "，保留上次成功数据。" : ""}</span><button type="button" onClick={loadOverview} className="font-semibold underline">重试</button></section> : null}
-      {state.loading && state.data ? <section className="border border-ed-info/40 bg-ed-info-soft px-3 py-2 text-sm text-ed-info">正在更新对比，表内暂保留上一版已成功结果。</section> : null}
+      {state.error ? <section role="alert" className="flex items-center justify-between gap-3 border border-ed-danger/40 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger"><span>{state.error}{hasResultData ? "，保留上次成功结果。" : ""}</span><button type="button" onClick={loadOverview} className="font-semibold underline">重试</button></section> : null}
+      {state.loading && hasResultData ? <section className="border border-ed-info/40 bg-ed-info-soft px-3 py-2 text-sm text-ed-info">正在更新对比，表内暂保留上一版已成功结果。</section> : null}
       {hasCurrentData && state.data?.identityUnresolvedCount ? <section className="border border-ed-warning/40 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">身份未确认 {state.data.identityUnresolvedCount} 场：不参与主播比较，可到直播对比核查完整链证据。</section> : null}
       {hasCurrentData && missingSelectedIds.length ? <section className="border border-ed-warning/40 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">已保留 {missingSelectedIds.length} 位已选主播；他们在当前范围无已确认场次，不以 0 值参与平均或排序。</section> : null}
       {hasCurrentData && !missingSelectedIds.length && currentEmptySelectedIds.length ? <section className="border border-ed-warning/40 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">当前范围无已确认场次；已保留上一周期历史证据，所有差值均标记为不可计算。</section> : null}
       {selfComparison ? <section className="border border-ed-info/40 bg-ed-info-soft px-3 py-2 text-sm text-ed-info">当前范围 {selfComparison.currentRange?.startDate} 至 {selfComparison.currentRange?.endDate}（{selfComparison.currentRange?.dayCount} 天） · 对比上一周期 {selfComparison.baselineRange?.startDate} 至 {selfComparison.baselineRange?.endDate}。{selfComparisonNotice(selfComparison)}</section> : null}
 
-      {isFirstLoad ? <LoadingState /> : !canLoadApplied && !state.data ? (
-        <section className="border border-dashed border-ed-border bg-ed-surface px-4 py-12 text-center"><h2 className="font-semibold text-ed-ink">先选直播间，再开始主播比较</h2><p className="mt-1 text-sm text-ed-muted">主播对比至少选择 2 位；主播自比选择 1 位。账号、场次和时段都是分析维度，不是前置筛选。</p></section>
-      ) : state.data ? (
+      {isFirstLoad ? <LoadingState /> : !canLoadApplied && !hasResultData ? (
+        <section className="border border-dashed border-ed-border bg-ed-surface px-4 py-12 text-center"><h2 className="font-semibold text-ed-ink">从直播间开始配置主播比较</h2><p className="mt-1 text-sm text-ed-muted">主播对比至少选择 2 位；主播自比选择 1 位。账号、场次和时段只在结果中切换。</p></section>
+      ) : hasResultData ? (
         <div className="space-y-4">
-          <section className="border border-ed-border bg-ed-surface" aria-label="分析维度">
+          <section className="border border-ed-border bg-ed-surface" aria-label="分析维度" ref={resultSummaryRef} tabIndex="-1">
             <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ed-border px-3 py-3">
               <div><h2 className="font-semibold text-ed-ink">已应用：{appliedDescription}</h2><p className="mt-0.5 text-xs text-ed-muted">主表保留全部字段；使用“列设置”可固定、隐藏和调整字段顺序。</p></div>
               <span className="rounded-md bg-ed-surface-soft px-2 py-1 text-xs text-ed-muted">历史证据 {history.rows.length} 场</span>
             </header>
+            {resultNotCurrentIds.length ? <p className="border-b border-ed-warning/30 bg-ed-warning-soft px-3 py-2 text-xs text-ed-warning">该结果按原直播间与原选择生成；其中 {resultNotCurrentIds.length} 位主播已不在当前可选名册，结果仍保留作历史核查。</p> : null}
             <div className="flex flex-wrap gap-1 px-3 py-2" role="tablist" aria-label="分析维度">
               {DIMENSIONS.map((item) => {
                 const active = appliedDimension === item.id;
@@ -467,12 +671,13 @@ export default function StreamerComparisonPage() {
               })}
             </div>
           </section>
-          <TableSection {...table} getRowKey={rowKeyForDimension(appliedDimension)} onRowActivate={appliedDimension === "session" ? openHistorySheet : undefined} />
-          {appliedDimension !== "session" ? <TableSection title="历史场次数据" description={resultMode === "self" ? "当前范围与上一周期的每一场已确认直播均保留为独立证据；可点击进入数据单复核。" : "已选主播的每一场已确认直播；保留完整直播链、数据单来源和全部指标，可点击进入数据单复核。"} rows={history.rows} columns={history.columns} tableId={history.tableId} emptyText="当前选择在此范围没有已确认历史场次" getRowKey={(row) => row.historyKey || row.hostSessionId} onRowActivate={openHistorySheet} /> : null}
+          <TableSection {...table} getRowKey={rowKeyForDimension(appliedDimension)} onRowActivate={appliedDimension === "session" ? openHistorySheet : undefined} isRowActivatable={appliedDimension === "session" ? canActivateHistory : undefined} />
+          {appliedDimension !== "session" ? <TableSection title="历史场次数据" description={resultMode === "self" ? "当前范围与上一周期的每一场历史证据均独立保留；只有已确认的数据单可打开核查。" : "已选主播的历史场次保留直播链与数据单证据；不完整证据不会伪装为可打开数据。"} rows={history.rows} columns={history.columns} tableId={history.tableId} emptyText="当前选择在此范围没有历史场次" getRowKey={(row) => row.historyKey || row.hostSessionId} onRowActivate={openHistorySheet} isRowActivatable={canActivateHistory} /> : null}
         </div>
       ) : (
         <section className="border border-dashed border-ed-border bg-ed-surface px-4 py-12 text-center"><h2 className="font-semibold text-ed-ink">当前范围没有可比较数据</h2><p className="mt-1 text-sm text-ed-muted">千川来源缺失不会回退到直播数据；可调整来源或日期范围后再次开始对比。</p></section>
       )}
+      <EvidenceChooser state={evidenceChooser} onClose={closeEvidenceChooser} onNavigate={navigateEvidence} />
     </div>
   );
 }

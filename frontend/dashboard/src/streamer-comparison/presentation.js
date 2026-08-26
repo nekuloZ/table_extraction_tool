@@ -3,7 +3,7 @@ import {
   formatMetric,
   metricFieldsForSource,
 } from "@/comparison/comparisonMetricSchema";
-import { filterStreamersForRoom } from "@/lib/streamers";
+import { filterStreamersForRoomId } from "@/lib/streamers";
 
 export function positiveInteger(value) {
   const number = Number(value);
@@ -51,8 +51,7 @@ export function formatDuration(minutes) {
 }
 
 export function roomStreamerCandidates(streamers, room) {
-  if (!room?.name) return [];
-  return filterStreamersForRoom(streamers, room.name);
+  return room ? filterStreamersForRoomId(streamers, room) : [];
 }
 
 function candidateById(candidates) {
@@ -154,7 +153,7 @@ function historyRows(history = []) {
   return history.map((item) => ({
     ...item,
     chainLabel: chainLabel(item.chain),
-    sheetCount: item.sourceSheetIds?.length || 0,
+    sheetCount: item.evidenceSegments?.length || item.sourceSheetIds?.length || 0,
   }));
 }
 
@@ -176,7 +175,7 @@ function summaryColumns(mode, source) {
     ...(identity ? [identity] : []),
     {
       key: "sessionCount",
-      label: "有效场次",
+      label: "历史场次",
       width: mode === "self" ? 198 : 104,
       align: "right",
       format: (value, row) => row.noData
@@ -217,7 +216,7 @@ function accountColumns(mode, source) {
     ...(mode === "self" ? [{ key: "alignmentStatus", label: "账号对齐", width: 168, format: alignmentLabel }] : []),
     {
       key: "sessionCount",
-      label: "有效场次",
+      label: "历史场次",
       width: mode === "self" ? 198 : 104,
       align: "right",
       format: (value, row) => mode === "self"
@@ -244,7 +243,7 @@ function slotColumns(mode, source) {
     { key: "slot", label: "开播时段", width: 136, fixed: true, fixedLocked: true },
     {
       key: "sessionCount",
-      label: "有效场次",
+      label: "历史场次",
       width: mode === "self" ? 198 : 104,
       align: "right",
       format: (value, row) => mode === "self"

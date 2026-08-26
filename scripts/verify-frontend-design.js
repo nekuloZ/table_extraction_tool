@@ -199,6 +199,19 @@ function buildComparisonCustomPeriodCases() {
   );
 }
 
+function buildStreamerAvailabilityCases() {
+  const streamerCase = MODULE_CASES.find((item) => item.id === "streamer-comparison");
+  return ["streamer-availability-race", "streamer-availability-error"].map((mode) =>
+    visualCase(streamerCase, {
+      kind: "streamer-availability",
+      mode,
+      theme: "light",
+      viewport: "desktop",
+      zoom: 1,
+    })
+  );
+}
+
 function buildSmokeCases() {
   const variants = [
     { theme: "light", viewport: "desktop" },
@@ -218,6 +231,7 @@ function buildSmokeCases() {
     ...buildComparisonCustomPeriodCases().filter(
       (item) => item.theme === "light" && item.viewport === "desktop"
     ),
+    ...buildStreamerAvailabilityCases(),
   ];
 }
 
@@ -235,6 +249,7 @@ function buildCases(mode) {
       ...buildStateCases(),
       ...buildComparisonChainsEmptyCases(),
       ...buildComparisonCustomPeriodCases(),
+      ...buildStreamerAvailabilityCases(),
     ];
   }
   return buildSmokeCases();
@@ -941,10 +956,62 @@ async function exerciseComparisonWorkspace(page, item) {
   };
 }
 
+async function demoStreamerRequests(page) {
+  return page.evaluate(() => window.__LIVE_WORKBENCH_DEMO__?.getRequests?.() || []);
+}
+
+async function exerciseStreamerAvailability(page, item) {
+  const sourceSelector = '[role="radiogroup"][aria-label="数据来源"] [role="radio"]';
+  if (item.mode === "streamer-availability-race") {
+    await new Promise((resolve) => setTimeout(resolve, 420));
+    await page.evaluate((selector) => {
+      [...document.querySelectorAll(selector)].find((node) => node.textContent?.trim() === "千川数据")?.click();
+    }, sourceSelector);
+    await page.waitForFunction((selector) => [...document.querySelectorAll(selector)].some(
+      (node) => node.textContent?.trim() === "千川数据" && node.getAttribute("aria-checked") === "true"
+    ), { timeout: 8_000 }, sourceSelector);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    const audit = await page.evaluate(() => ({
+      qianchuanActive: [...document.querySelectorAll('[role="radiogroup"][aria-label="数据来源"] [role="radio"]')]
+        .some((node) => node.textContent?.trim() === "千川数据" && node.getAttribute("aria-checked") === "true"),
+      unavailableVisible: document.body.textContent?.includes("证据待补录：missing_source") || false,
+    }));
+    const requests = await demoStreamerRequests(page);
+    const availabilityRequests = requests.filter((request) => request.path.includes("/api/streamer-comparison/availability"));
+    if (!audit.qianchuanActive || !audit.unavailableVisible || availabilityRequests.length < 2) {
+      throw new Error("streamer availability race did not retain the newest scope");
+    }
+    return { kind: "availability-race", availabilityRequestCount: availabilityRequests.length, ...audit };
+  }
+
+  await page.waitForFunction(() => [...document.querySelectorAll("button")].some(
+    (node) => node.textContent?.trim() === "重试可用性"
+  ), { timeout: 8_000 });
+  await page.evaluate(() => [...document.querySelectorAll("button")].find(
+    (node) => node.textContent?.trim() === "重试可用性"
+  )?.click());
+  await page.waitForFunction(() => document.body.textContent?.includes("已确认 2 场"), { timeout: 8_000 });
+  const requests = await demoStreamerRequests(page);
+  return {
+    kind: "availability-retry",
+    availabilityRequestCount: requests.filter((request) => request.path.includes("/api/streamer-comparison/availability")).length,
+  };
+}
+
 async function exerciseStreamerComparison(page, item, outputDir, overviewRequests) {
-  if (item.target !== "streamer-comparison" || item.mode !== "success") return null;
+  if (item.target !== "streamer-comparison") return null;
+  if (item.mode === "streamer-availability-race" || item.mode === "streamer-availability-error") {
+    return exerciseStreamerAvailability(page, item);
+  }
+  if (item.mode !== "success") return null;
   await page.waitForSelector('section[aria-label="分析维度"]', { timeout: 8_000 });
-  const initialRequestCount = overviewRequests.length;
+  const availabilitySuccessText = item.id.includes("self") ? "当前 2 场 · 上期 2 场" : "已确认 2 场";
+  await page.waitForFunction((expected) => document.body.textContent?.includes(expected), { timeout: 8_000 }, availabilitySuccessText);
+  const initialRequests = await demoStreamerRequests(page);
+  const initialRequestCount = initialRequests.filter((request) => request.path.includes("/api/streamer-comparison/overview")).length;
+  const initialAvailabilityRequestCount = initialRequests.filter((request) => request.path.includes("/api/streamer-comparison/availability")).length;
+  const radioCount = await page.$$eval('[role="radiogroup"] [role="radio"]', (radios) => radios.length);
+  if (radioCount < 4) throw new Error("streamer comparison mode and source must expose radio semantics");
   const overviewLabel = await page.evaluate(() =>
     ["主播总览", "个人总览"].find((label) =>
       [...document.querySelectorAll('[role="tab"]')].some(
@@ -981,15 +1048,53 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
     });
     screenshots.push(screenshot.replace(/\\/g, "/"));
   }
-  if (overviewRequests.length !== initialRequestCount) {
+  const afterDimensions = await demoStreamerRequests(page);
+  const finalRequestCount = afterDimensions.filter((request) => request.path.includes("/api/streamer-comparison/overview")).length;
+  const finalAvailabilityRequestCount = afterDimensions.filter((request) => request.path.includes("/api/streamer-comparison/availability")).length;
+  if (finalRequestCount !== initialRequestCount || finalAvailabilityRequestCount !== initialAvailabilityRequestCount) {
     throw new Error(
-      `streamer comparison dimension switch issued ${overviewRequests.length - initialRequestCount} extra overview request(s)`
+      "streamer comparison dimension switch issued an extra overview or availability request"
     );
   }
+  let chooserAudit = null;
+  let focusReturned = null;
+  if (!item.id.includes("self")) {
+    const historyAudit = await page.evaluate(() => {
+      const tabs = [...document.querySelectorAll('section[aria-label="分析维度"] [role="tab"]')];
+      tabs.find((node) => node.textContent?.trim() === "按场次")?.click();
+      return true;
+    });
+    if (!historyAudit) throw new Error("could not switch to streamer session history");
+    await page.waitForSelector('tr[data-row-key]', { timeout: 8_000 });
+    const rows = await page.$$('tr[data-row-key]');
+    if (rows.length < 2) throw new Error("streamer history demo is missing direct and mixed evidence rows");
+    await rows[1].click();
+    await page.waitForSelector('[role="dialog"]', { timeout: 8_000 });
+    chooserAudit = await page.evaluate(() => ({
+      disabledCount: document.querySelectorAll('[role="dialog"] button:disabled').length,
+      enabledCount: [...document.querySelectorAll('[role="dialog"] button')].filter((button) => !button.disabled).length,
+    }));
+    if (chooserAudit.disabledCount < 1 || chooserAudit.enabledCount < 2) {
+      throw new Error("mixed history evidence chooser did not preserve complete and incomplete segments");
+    }
+    await page.evaluate(() => document.querySelector('[aria-label="关闭数据单选择"]')?.click());
+    await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 8_000 });
+    focusReturned = await page.evaluate(() => document.activeElement?.matches('tr[data-row-key]') || false);
+    if (!focusReturned) throw new Error("history evidence chooser did not restore row focus");
+  }
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.querySelector("h1")?.scrollIntoView({ block: "start" });
+  });
   return {
     dimensions,
     initialRequestCount,
-    finalRequestCount: overviewRequests.length,
+    finalRequestCount,
+    initialAvailabilityRequestCount,
+    finalAvailabilityRequestCount,
+    radioCount,
+    chooserAudit,
+    focusReturned,
     screenshots,
   };
 }
