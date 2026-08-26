@@ -740,6 +740,9 @@ function handleComparison(method, pathname, searchParams) {
     return ok(buildDemoStreamerComparisonOverview({
       source,
       roomId,
+      mode: searchParams.get("mode") === "self" ? "self" : "inter",
+      startDate: searchParams.get("startDate"),
+      endDate: searchParams.get("endDate"),
       focusStreamerId: searchParams.get("focusStreamerId"),
       streamerIds,
     }));

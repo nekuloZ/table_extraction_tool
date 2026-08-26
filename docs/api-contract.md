@@ -289,9 +289,11 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/live-comparison/chains?source&startDate&endDate&roomId&accountName?` | 只读返回指定来源的连续直播链、范围总计、账号总计与数据单证据；`accountName` 是可选精确范围条件。 |
-| GET | `/api/streamer-comparison/overview?source&startDate&endDate&roomId&accountName?&focusStreamerId?&streamerIds?` | 只读返回主播名册、1–4 位主播的来源专属档案、聚焦主播的历史接班场次与完整直播链证据。 |
+| GET | `/api/streamer-comparison/overview?source&mode=inter|self&startDate&endDate&roomId&accountName?&focusStreamerId?&streamerIds?` | 只读返回主播名册、档案、按账号/固定 2 小时时段聚合与完整历史证据。`inter` 比较最多 4 位主播；`self` 只比较 1 位主播与服务端计算的等长上一周期。 |
 
-两接口都只接受稳定 `roomId` 和 `streamerId`；不能以 `hostName` 作为身份或聚合参数。`streamerIds` 是最多四个逗号分隔的正整数，`focusStreamerId` 必须在当前范围的已确认名册中。非法日期、范围外身份或超过四人返回明确 4xx。
+两接口都只接受稳定 `roomId` 和 `streamerId`；不能以 `hostName` 作为身份或聚合参数。`streamerIds` 是最多四个逗号分隔的正整数；`mode=self` 恰好需要一位主播，服务端严格校验 `startDate/endDate` 为真实日期、当前范围不超过 31 个自然日，并返回 `comparison.currentRange`、`comparison.baselineRange` 与 `comparison.availability`。主播比较界面先按直播间读取配置名册，再选择主播；名册中的已选主播即使两个期间均无已确认场次，也在 `missingSelectedStreamerIds` 返回，不以零值参与聚合、平均或排序。若仅当前期无场次，`currentEmptySelectedStreamerIds` 与 `availability.reason=current_empty` 会保留上一周期证据。`focusStreamerId` 可用于兼容主播详情深链；若它同时属于 `streamerIds`，即使当前范围无场次也不报错。`accountName` 保留为接口兼容的精确范围条件，新的主播比较界面将账号作为分析维度而不是前置筛选。非法日期、无效来源、模式不合法、超过四人或自比人数不为一返回明确 4xx。
+
+自比返回的 `selectedProfiles[]`、`breakdowns.accounts[]` 与 `breakdowns.slots[]` 均包含 `metrics`（当前）、`baselineMetrics`（上一周期）、`comparisonMetrics`（服务端差值/相对变化）和 `availability`。账号行另返回稳定 `accountKey` 与 `alignmentStatus`：`account_id`、`fallback_room_name`、`identity_incomplete` 或 `identity_conflict`。历史行返回 `period=current|baseline` 与稳定 `historyKey=period + accountKey + hostSessionId`；`breakdowns.slotExcluded` 按两期给出缺少可靠开播时间而未进入固定 2 小时分段的数量与原因。
 
 `source=live|qianchuan` 决定唯一指标来源。千川缺单返回 `missing_source` / `待补录`，绝不回退直播指标；连续链仍统一以直播数据单的有效 `predecessorSheetId` 事实构建。两接口均为只读，不产生评分、异常解释、分享或数据单写入。
 

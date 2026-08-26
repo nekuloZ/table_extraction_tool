@@ -106,10 +106,13 @@ test("来源数据单审计按需读取各自数据单 review，不混用直播�
   assert.doesNotMatch(api, /localStorage|sessionStorage|cache/);
 });
 
-test("主播对比独立复用 DataTable 与 Schema，主播详情仅保留 stable streamerId 深链", () => {
+test("主播比较先选直播间和主播，复用 DataTable 展示四类比较与全量历史证据", () => {
   const router = fs.readFileSync(path.join(root, "router.jsx"), "utf8");
   const detail = fs.readFileSync(path.join(root, "views", "StreamerDetailView.jsx"), "utf8");
   const page = fs.readFileSync(path.join(root, "streamer-comparison", "StreamerComparisonPage.jsx"), "utf8");
+  const presentation = fs.readFileSync(path.join(root, "streamer-comparison", "presentation.js"), "utf8");
+  const api = fs.readFileSync(path.join(root, "streamer-comparison", "api.js"), "utf8");
+  const visualRunner = fs.readFileSync(path.join(__dirname, "..", "scripts", "verify-frontend-design.js"), "utf8");
   const schema = fs.readFileSync(path.join(comparisonRoot, "comparisonMetricSchema.js"), "utf8");
   const roster = fs.readFileSync(path.join(root, "streamers", "components", "StreamerRosterList.jsx"), "utf8");
 
@@ -121,20 +124,44 @@ test("主播对比独立复用 DataTable 与 Schema，主播详情仅保留 stab
   assert.doesNotMatch(detail, /ComparisonApp/);
   assert.doesNotMatch(detail, /loadHostDetailData|hostName/);
   assert.match(page, /DataTable/);
-  assert.match(page, /comparisonMetricSchema/);
-  assert.match(page, /streamer-comparison\.history/);
-  assert.match(page, /主播档案/);
-  assert.match(page, /主播表现/);
-  assert.match(page, /历史场次指标/);
-  assert.match(page, /点击主播查看数据；右侧 \+ 加入对比/);
-  assert.match(page, /const handleFocus = \(streamerId\) => \{\s*updateSearch\(\{ focusStreamerId: streamerId \}\);\s*\};/);
-  assert.match(page, /dealPeople/);
-  assert.match(page, /dealItems/);
-  assert.match(page, /exposureEntryRate/);
-  assert.match(page, /qianchuanPaymentRoi/);
+  assert.match(page, /主播对比/);
+  assert.match(page, /主播自比/);
+  assert.match(page, /直播间（品）/);
+  assert.match(page, /主播名册/);
+  assert.match(page, /开始对比/);
+  assert.match(page, /更新对比/);
+  assert.match(page, /主播总览/);
+  assert.match(page, /按账号/);
+  assert.match(page, /按场次/);
+  assert.match(page, /按时段/);
+  assert.match(page, /历史场次数据/);
+  assert.match(page, /allowedTypeIds=\{COMPARISON_RANGE_TYPE_IDS\}/);
+  assert.match(page, /accountName: null/);
+  assert.match(page, /表内暂保留上一版已成功结果/);
+  assert.match(page, /const appliedRequest = useMemo/);
+  assert.match(page, /appliedRequest = useMemo\([\s\S]*?\[appliedKey\]/);
+  assert.match(page, /row\.historyKey \|\| row\.hostSessionId/);
+  assert.match(page, /row\.streamerId\}:\$\{row\.accountKey/);
+  assert.doesNotMatch(page, /ComparisonMatrix|StreamerRoster|ProfilePanel/);
+  assert.match(presentation, /comparisonTable/);
+  assert.match(presentation, /historyTable/);
+  assert.match(presentation, /streamer-comparison\.\$\{mode\}\.history/);
+  assert.match(presentation, /metricFieldsForSource/);
+  assert.match(presentation, /当前范围无场次/);
+  assert.match(presentation, /breakdowns\?\.accounts/);
+  assert.match(presentation, /breakdowns\?\.slots/);
+  assert.match(presentation, /固定 2 小时时段/);
+  assert.match(presentation, /comparisonMetrics/);
+  assert.match(presentation, /百分点/);
+  assert.match(presentation, /identity_conflict/);
+  assert.match(api, /mode/);
+  assert.match(visualRunner, /exerciseStreamerComparison/);
+  assert.match(visualRunner, /streamer-comparison-self/);
+  assert.match(visualRunner, /streamerOverviewRequests/);
+  assert.match(visualRunner, /extra overview request/);
   assert.doesNotMatch(page, /variant="compact"/);
   assert.match(schema, /qianchuanCostPerThousandExposure/);
-  assert.doesNotMatch(page, /score|rating|anomaly/i);
+  assert.doesNotMatch(presentation, /score|rating|anomaly/i);
   assert.match(roster, /streamerId\(streamer\)/);
 });
 

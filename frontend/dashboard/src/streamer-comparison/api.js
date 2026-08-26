@@ -9,6 +9,7 @@ function required(value, name) {
 
 export function fetchStreamerComparisonOverview({
   source,
+  mode = "inter",
   startDate,
   endDate,
   roomId,
@@ -18,6 +19,7 @@ export function fetchStreamerComparisonOverview({
 }) {
   const query = new URLSearchParams({
     source: required(source, "source"),
+    mode: required(mode, "mode"),
     startDate: required(startDate, "startDate"),
     endDate: required(endDate, "endDate"),
     roomId: required(roomId, "roomId"),

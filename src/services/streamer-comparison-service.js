@@ -3,6 +3,8 @@ const {
   assertSource,
 } = require("../domain/comparison/source-metric-contracts");
 const {
+  equalPreviousCalendarRange,
+  metricComparison,
   normalizeStreamerId,
 } = require("./live-comparison-chains-service");
 
@@ -65,28 +67,32 @@ function flattenHostSessions(accounts = []) {
   return accounts.flatMap((account) =>
     (account.dates || []).flatMap((date) =>
       (date.chains || []).flatMap((chain) =>
-        (chain.hostSessions || []).map((session) => ({
-          ...session,
-          accountName: account.accountName,
-          roomId: account.roomId,
-          roomName: account.roomName,
-          businessDate: date.businessDate,
-          chain: {
-            chainId: chain.chainId,
-            topologyStatus: chain.topologyStatus,
-            startMinute: chain.startMinute,
-            endMinute: chain.endMinute,
-            hostSessions: (chain.hostSessions || []).map((host) => ({
-              hostSessionId: host.hostSessionId,
-              streamerId: host.streamerId,
-              hostName: host.hostName,
-              identityStatus: host.identityStatus,
-              startMinute: host.startMinute,
-              endMinute: host.endMinute,
-              sheetCount: (host.sheets || []).length,
-            })),
-          },
-        }))
+        (chain.hostSessions || []).map((session) => {
+          const identity = accountIdentity(account);
+          return {
+            ...session,
+            ...identity,
+            accountName: account.accountName,
+            roomId: account.roomId,
+            roomName: account.roomName,
+            businessDate: date.businessDate,
+            chain: {
+              chainId: chain.chainId,
+              topologyStatus: chain.topologyStatus,
+              startMinute: chain.startMinute,
+              endMinute: chain.endMinute,
+              hostSessions: (chain.hostSessions || []).map((host) => ({
+                hostSessionId: host.hostSessionId,
+                streamerId: host.streamerId,
+                hostName: host.hostName,
+                identityStatus: host.identityStatus,
+                startMinute: host.startMinute,
+                endMinute: host.endMinute,
+                sheetCount: (host.sheets || []).length,
+              })),
+            },
+          };
+        })
       )
     )
   );
@@ -178,12 +184,16 @@ function rosterItem(profile) {
   };
 }
 
-function historyItem(session) {
+function historyItem(session, period = "current") {
   return {
+    historyKey: `${period}:${session.accountKey}:${session.hostSessionId}`,
+    period,
     hostSessionId: session.hostSessionId,
     streamerId: session.streamerId,
     hostName: session.hostName,
     businessDate: session.businessDate,
+    accountId: session.accountId,
+    accountKey: session.accountKey,
     accountName: session.accountName,
     roomId: session.roomId,
     roomName: session.roomName,
@@ -203,6 +213,263 @@ function historyItem(session) {
   };
 }
 
+function normalizeComparisonMode(value) {
+  if (value === undefined || value === null || value === "") return "inter";
+  if (value === "inter" || value === "self") return value;
+  throw comparisonError("mode 必须是 inter 或 self");
+}
+
+function accountIdentity({ accountId, roomId, roomName, accountName } = {}) {
+  const candidateAccountId = Number(accountId);
+  const stableAccountId = Number.isInteger(candidateAccountId) && candidateAccountId > 0
+    ? candidateAccountId
+    : null;
+  const candidateRoomId = Number(roomId);
+  const roomKey = Number.isInteger(candidateRoomId) && candidateRoomId > 0
+    ? `room:${candidateRoomId}`
+    : `room-name:${String(roomName || "")}`;
+  const normalizedName = String(accountName || "未标注账号");
+  const accountFallbackKey = `${roomKey}:name:${normalizedName}`;
+  return {
+    accountId: stableAccountId,
+    accountKey: stableAccountId === null
+      ? accountFallbackKey
+      : `${roomKey}:account:${stableAccountId}`,
+    accountFallbackKey,
+    accountIdentityKind: stableAccountId === null ? "fallback_room_name" : "account_id",
+  };
+}
+
+function appendBreakdownSession(group, session, sourceRowsById) {
+  group.sessions.push(session);
+  for (const row of sourceRowsForSession(session, sourceRowsById)) {
+    const id = Number(row?.id);
+    if (!Number.isInteger(id) || group.sourceRowIds.has(id)) continue;
+    group.sourceRowIds.add(id);
+    group.sourceRows.push(row);
+  }
+}
+
+function breakdownItem(source, group) {
+  const aggregate = aggregateSourceMetrics(source, group.sourceRows);
+  return {
+    ...group.identity,
+    sessionCount: group.sessions.length,
+    durationMinutes: aggregate.durationMinutes,
+    coverage: group.sessions.reduce(
+      (total, session) => addCoverage(total, session.sheets),
+      emptyCoverage()
+    ),
+    metrics: aggregate.metrics,
+  };
+}
+
+function buildBreakdowns({ source, accounts, sourceSheets, streamerIds }) {
+  const sourceRowsById = new Map(
+    (sourceSheets || [])
+      .map((sheet) => [Number(sheet?.id), sheet])
+      .filter(([id]) => Number.isInteger(id))
+  );
+  const selectedIds = new Set(streamerIds || []);
+  const accountGroups = new Map();
+  const slotGroups = new Map();
+  const slotExcluded = {
+    count: 0,
+    reasons: { missing_start_time: 0 },
+  };
+
+  for (const session of flattenHostSessions(accounts)) {
+    if (!selectedIds.has(session.streamerId)) continue;
+    const streamerId = session.streamerId;
+    const name = session.hostName || `主播 #${streamerId}`;
+    const accountName = session.accountName || "未标注账号";
+    const accountGroupKey = `${streamerId}:${session.accountKey}`;
+    if (!accountGroups.has(accountGroupKey)) {
+      accountGroups.set(accountGroupKey, {
+        identity: {
+          streamerId,
+          name,
+          accountId: session.accountId,
+          accountName,
+          accountKey: session.accountKey,
+          accountFallbackKey: session.accountFallbackKey,
+          alignmentStatus: session.accountIdentityKind,
+        },
+        sessions: [],
+        sourceRows: [],
+        sourceRowIds: new Set(),
+      });
+    }
+    appendBreakdownSession(accountGroups.get(accountGroupKey), session, sourceRowsById);
+
+    const startMinute = Number(session.startMinute);
+    if (!Number.isFinite(startMinute)) {
+      slotExcluded.count += 1;
+      slotExcluded.reasons.missing_start_time += 1;
+      continue;
+    }
+    const slotStartMinute = Math.floor(startMinute / 120) * 120;
+    const slotKey = `${streamerId}:${slotStartMinute}`;
+    if (!slotGroups.has(slotKey)) {
+      slotGroups.set(slotKey, {
+        identity: {
+          streamerId,
+          name,
+          slotStartMinute,
+          slotEndMinute: slotStartMinute + 120,
+        },
+        sessions: [],
+        sourceRows: [],
+        sourceRowIds: new Set(),
+      });
+    }
+    appendBreakdownSession(slotGroups.get(slotKey), session, sourceRowsById);
+  }
+
+  const sortByIdentity = (left, right) =>
+    left.name.localeCompare(right.name, "zh-CN") ||
+    left.streamerId - right.streamerId ||
+    String(left.accountName || "").localeCompare(String(right.accountName || ""), "zh-CN") ||
+    Number(left.slotStartMinute || 0) - Number(right.slotStartMinute || 0);
+  return {
+    accounts: [...accountGroups.values()]
+      .map((group) => breakdownItem(source, group))
+      .sort(sortByIdentity),
+    slots: [...slotGroups.values()]
+      .map((group) => breakdownItem(source, group))
+      .sort(sortByIdentity),
+    slotExcluded,
+  };
+}
+
+function profileMap(profiles = []) {
+  return new Map(profiles.map((profile) => [profile.streamerId, profile]));
+}
+
+function periodAvailability(current, baseline) {
+  if (current && baseline) return { status: "available" };
+  if (current) return { status: "missing_baseline", reason: "baseline_empty" };
+  if (baseline) return { status: "unavailable", reason: "current_empty" };
+  return { status: "unavailable", reason: "no_evidence" };
+}
+
+function comparePeriodItem(current, baseline, overrides = {}) {
+  const reference = current || baseline || {};
+  return {
+    ...reference,
+    ...overrides,
+    sessionCount: current?.sessionCount ?? null,
+    baselineSessionCount: baseline?.sessionCount ?? null,
+    durationMinutes: current?.durationMinutes ?? null,
+    baselineDurationMinutes: baseline?.durationMinutes ?? null,
+    coverage: {
+      current: current?.coverage || emptyCoverage(),
+      baseline: baseline?.coverage || emptyCoverage(),
+    },
+    metrics: current?.metrics || {},
+    baselineMetrics: baseline?.metrics || {},
+    comparisonMetrics: metricComparison(current?.metrics || {}, baseline?.metrics || {}),
+    availability: periodAvailability(current, baseline),
+  };
+}
+
+function accountFallbackKey(item) {
+  return item?.accountFallbackKey || accountIdentity(item).accountFallbackKey;
+}
+
+function unmatchedAccountAlignment(item, oppositeItems = []) {
+  const sameFallback = oppositeItems.filter(
+    (candidate) => accountFallbackKey(candidate) === accountFallbackKey(item)
+  );
+  if (!sameFallback.length) return item.accountIdentityKind || item.alignmentStatus || "account_id";
+  const hasAccountId = Number.isInteger(item.accountId);
+  if (hasAccountId && sameFallback.some((candidate) => Number.isInteger(candidate.accountId))) {
+    return "identity_conflict";
+  }
+  return "identity_incomplete";
+}
+
+function alignAccountBreakdowns(currentItems = [], baselineItems = []) {
+  const unusedBaseline = new Set(baselineItems);
+  const rows = [];
+
+  for (const current of currentItems) {
+    let baseline = null;
+    for (const candidate of unusedBaseline) {
+      const sameAccountId = Number.isInteger(current.accountId)
+        && current.accountId === candidate.accountId;
+      const sameFallbackWithoutIds = current.accountId === null
+        && candidate.accountId === null
+        && accountFallbackKey(current) === accountFallbackKey(candidate);
+      if (sameAccountId || sameFallbackWithoutIds) {
+        baseline = candidate;
+        break;
+      }
+    }
+    if (baseline) {
+      unusedBaseline.delete(baseline);
+      rows.push(comparePeriodItem(current, baseline, {
+        alignmentStatus: current.accountId === null ? "fallback_room_name" : "account_id",
+      }));
+      continue;
+    }
+    rows.push(comparePeriodItem(current, null, {
+      alignmentStatus: unmatchedAccountAlignment(current, baselineItems),
+    }));
+  }
+
+  for (const baseline of unusedBaseline) {
+    rows.push(comparePeriodItem(null, baseline, {
+      alignmentStatus: unmatchedAccountAlignment(baseline, currentItems),
+    }));
+  }
+
+  return rows.sort((left, right) =>
+    String(left.name || "").localeCompare(String(right.name || ""), "zh-CN") ||
+    Number(left.streamerId || 0) - Number(right.streamerId || 0) ||
+    String(left.accountName || "").localeCompare(String(right.accountName || ""), "zh-CN") ||
+    String(left.accountKey || "").localeCompare(String(right.accountKey || ""), "zh-CN")
+  );
+}
+
+function alignSlotBreakdowns(currentItems = [], baselineItems = []) {
+  const currentByKey = new Map(
+    currentItems.map((item) => [`${item.streamerId}:${item.slotStartMinute}`, item])
+  );
+  const baselineByKey = new Map(
+    baselineItems.map((item) => [`${item.streamerId}:${item.slotStartMinute}`, item])
+  );
+  const keys = new Set([...currentByKey.keys(), ...baselineByKey.keys()]);
+  return [...keys].map((key) => comparePeriodItem(
+    currentByKey.get(key) || null,
+    baselineByKey.get(key) || null,
+    { alignmentStatus: "slot_start" }
+  )).sort((left, right) =>
+    String(left.name || "").localeCompare(String(right.name || ""), "zh-CN") ||
+    Number(left.streamerId || 0) - Number(right.streamerId || 0) ||
+    Number(left.slotStartMinute || 0) - Number(right.slotStartMinute || 0)
+  );
+}
+
+function historyForProfiles(profiles = [], period) {
+  return profiles.flatMap((profile) => profile.sessions || []).map((session) => historyItem(session, period));
+}
+
+function scopeSummary(scope) {
+  return {
+    startDate: scope.data.startDate,
+    endDate: scope.data.endDate,
+    roomId: scope.data.roomId,
+    accountName: scope.data.accountName,
+  };
+}
+
+function accountNames(...scopes) {
+  return [...new Set(scopes.flatMap((scope) =>
+    (scope?.data?.accounts || []).map((account) => String(account.accountName || "").trim())
+  ).filter(Boolean))].sort((left, right) => left.localeCompare(right, "zh-CN"));
+}
+
 function createStreamerComparisonService({ chainsService } = {}) {
   if (!chainsService?.loadScope) {
     throw new Error("streamer comparison chainsService 未配置");
@@ -216,20 +483,144 @@ function createStreamerComparisonService({ chainsService } = {}) {
     accountName = null,
     focusStreamerId = null,
     streamerIds = [],
+    mode = "inter",
   } = {}) {
     if (source !== "live" && source !== "qianchuan") {
       throw comparisonError(`未知对比数据来源: ${source}`);
     }
     assertSource(source);
+    const comparisonMode = normalizeComparisonMode(mode);
     const requestedFocusId = normalizeStreamerId(focusStreamerId);
     const requestedIds = normalizeStreamerIds(streamerIds);
-    const scope = await chainsService.loadScope({
+    const selectedIds = comparisonMode === "self" && !requestedIds.length && requestedFocusId
+      ? [requestedFocusId]
+      : requestedIds;
+    if (comparisonMode === "self" && selectedIds.length !== 1) {
+      throw comparisonError("主播自比必须选择 1 位主播");
+    }
+
+    const scopeParams = {
       source,
       startDate,
       endDate,
       roomId,
       accountName,
-    });
+    };
+    if (comparisonMode === "self") {
+      const ranges = equalPreviousCalendarRange({ startDate, endDate, maxDays: 31 });
+      const [currentScope, baselineScope] = await Promise.all([
+        chainsService.loadScope(scopeParams),
+        chainsService.loadScope({
+          ...scopeParams,
+          startDate: ranges.baselineRange.startDate,
+          endDate: ranges.baselineRange.endDate,
+        }),
+      ]);
+      const currentProfiles = buildGroups({
+        source,
+        accounts: currentScope.data.accounts,
+        sourceSheets: currentScope.sourceSheets,
+      }).profiles;
+      const baselineProfiles = buildGroups({
+        source,
+        accounts: baselineScope.data.accounts,
+        sourceSheets: baselineScope.sourceSheets,
+      }).profiles;
+      const currentById = profileMap(currentProfiles);
+      const baselineById = profileMap(baselineProfiles);
+      const selectedProfiles = selectedIds
+        .map((streamerId) => {
+          const current = currentById.get(streamerId) || null;
+          const baseline = baselineById.get(streamerId) || null;
+          return current || baseline
+            ? comparePeriodItem(current, baseline, { streamerId })
+            : null;
+        })
+        .filter(Boolean);
+      const currentSelectedProfiles = selectedIds
+        .map((streamerId) => currentById.get(streamerId))
+        .filter(Boolean);
+      const baselineSelectedProfiles = selectedIds
+        .map((streamerId) => baselineById.get(streamerId))
+        .filter(Boolean);
+      const currentBreakdowns = buildBreakdowns({
+        source,
+        accounts: currentScope.data.accounts,
+        sourceSheets: currentScope.sourceSheets,
+        streamerIds: selectedIds,
+      });
+      const baselineBreakdowns = buildBreakdowns({
+        source,
+        accounts: baselineScope.data.accounts,
+        sourceSheets: baselineScope.sourceSheets,
+        streamerIds: selectedIds,
+      });
+      const history = [
+        ...historyForProfiles(currentSelectedProfiles, "current"),
+        ...historyForProfiles(baselineSelectedProfiles, "baseline"),
+      ].sort((left, right) =>
+        absoluteSessionEnd(right.businessDate, right.endMinute) -
+        absoluteSessionEnd(left.businessDate, left.endMinute) ||
+        left.period.localeCompare(right.period)
+      );
+      const rosterIds = new Set([...currentById.keys(), ...baselineById.keys()]);
+      const selectedProfile = selectedProfiles[0] || null;
+
+      return {
+        mode: comparisonMode,
+        source,
+        scope: scopeSummary(currentScope),
+        coverage: currentScope.data.coverage,
+        periodCoverage: {
+          current: currentScope.data.coverage,
+          baseline: baselineScope.data.coverage,
+        },
+        identityUnresolvedCount:
+          (currentScope.data.coverage?.identity_unresolved || 0) +
+          (baselineScope.data.coverage?.identity_unresolved || 0),
+        accounts: accountNames(currentScope, baselineScope),
+        roster: [...rosterIds]
+          .map((streamerId) => rosterItem(comparePeriodItem(
+            currentById.get(streamerId) || null,
+            baselineById.get(streamerId) || null,
+            { streamerId }
+          )))
+          .sort((left, right) =>
+            left.name.localeCompare(right.name, "zh-CN") || left.streamerId - right.streamerId
+          ),
+        selectedProfiles,
+        missingSelectedStreamerIds: selectedIds.filter(
+          (streamerId) => !currentById.has(streamerId) && !baselineById.has(streamerId)
+        ),
+        currentEmptySelectedStreamerIds: selectedIds.filter(
+          (streamerId) => !currentById.has(streamerId)
+        ),
+        focusedProfile: selectedProfile,
+        comparison: {
+          kind: "previous_period",
+          currentRange: ranges.currentRange,
+          baselineRange: ranges.baselineRange,
+          availability: selectedProfile?.availability || periodAvailability(null, null),
+        },
+        breakdowns: {
+          accounts: alignAccountBreakdowns(
+            currentBreakdowns.accounts,
+            baselineBreakdowns.accounts
+          ),
+          slots: alignSlotBreakdowns(
+            currentBreakdowns.slots,
+            baselineBreakdowns.slots
+          ),
+          slotExcluded: {
+            current: currentBreakdowns.slotExcluded,
+            baseline: baselineBreakdowns.slotExcluded,
+          },
+        },
+        history,
+      };
+    }
+
+    const scope = await chainsService.loadScope(scopeParams);
     const { profiles } = buildGroups({
       source,
       accounts: scope.data.accounts,
@@ -238,42 +629,46 @@ function createStreamerComparisonService({ chainsService } = {}) {
     const byId = new Map(profiles.map((profile) => [profile.streamerId, profile]));
     const focusId = requestedFocusId ?? profiles[0]?.streamerId ?? null;
 
-    if (focusId !== null && !byId.has(focusId)) {
+    if (focusId !== null && !byId.has(focusId) && !requestedIds.includes(focusId)) {
       throw comparisonError("focusStreamerId 不在当前筛选范围内");
     }
-    for (const streamerId of requestedIds) {
-      if (!byId.has(streamerId)) {
-        throw comparisonError("streamerIds 包含当前筛选范围外的主播");
-      }
-    }
 
-    const selectedIds = [...requestedIds];
+    const selectedIdsForInter = [...selectedIds];
     const focusedProfile = focusId === null ? null : byId.get(focusId);
-    const history = (focusedProfile?.sessions || [])
+    const selectedProfiles = selectedIdsForInter
+      .map((streamerId) => byId.get(streamerId))
+      .filter(Boolean);
+    const historyProfiles = selectedProfiles.length
+      ? selectedProfiles
+      : focusedProfile
+        ? [focusedProfile]
+        : [];
+    const history = historyProfiles
+      .flatMap((profile) => profile.sessions || [])
       .map(historyItem)
       .sort((left, right) =>
         absoluteSessionEnd(right.businessDate, right.endMinute) -
         absoluteSessionEnd(left.businessDate, left.endMinute)
       );
+    const breakdowns = buildBreakdowns({
+      source,
+      accounts: scope.data.accounts,
+      sourceSheets: scope.sourceSheets,
+      streamerIds: historyProfiles.map((profile) => profile.streamerId),
+    });
 
     return {
+      mode: comparisonMode,
       source,
-      scope: {
-        startDate: scope.data.startDate,
-        endDate: scope.data.endDate,
-        roomId: scope.data.roomId,
-        accountName: scope.data.accountName,
-      },
+      scope: scopeSummary(scope),
       coverage: scope.data.coverage,
       identityUnresolvedCount: scope.data.coverage?.identity_unresolved || 0,
-      accounts: [...new Set(
-        (scope.data.accounts || [])
-          .map((account) => String(account.accountName || "").trim())
-          .filter(Boolean)
-      )].sort((left, right) => left.localeCompare(right, "zh-CN")),
+      accounts: accountNames(scope),
       roster: profiles.map(rosterItem),
-      selectedProfiles: selectedIds.map((streamerId) => byId.get(streamerId)),
+      selectedProfiles,
+      missingSelectedStreamerIds: selectedIdsForInter.filter((streamerId) => !byId.has(streamerId)),
       focusedProfile: focusedProfile || null,
+      breakdowns,
       history,
     };
   }
@@ -285,4 +680,5 @@ module.exports = {
   createStreamerComparisonService,
   normalizeStreamerIds,
   buildGroups,
+  buildBreakdowns,
 };

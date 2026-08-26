@@ -16,6 +16,7 @@ function createStreamerComparisonRouter({ service } = {}) {
         accountName: req.query.accountName,
         focusStreamerId: req.query.focusStreamerId,
         streamerIds: req.query.streamerIds,
+        mode: req.query.mode,
       });
       res.json({ data });
     } catch (error) {

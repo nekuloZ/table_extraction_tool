@@ -5,6 +5,8 @@ const {
 } = require("../domain/comparison/source-metric-contracts");
 const { buildLiveChainTree } = require("./comparison/live-chain-model");
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 function comparisonError(message, status = 400) {
   const error = new Error(message);
   error.status = status;
@@ -17,7 +19,44 @@ function normalizeDate(value, field) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     throw comparisonError(`${field} 格式应为 YYYY-MM-DD`);
   }
+  const timestamp = Date.parse(`${date}T00:00:00.000Z`);
+  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString().slice(0, 10) !== date) {
+    throw comparisonError(`${field} 必须是有效日期`);
+  }
   return date;
+}
+
+function utcDateTimestamp(date, field) {
+  return Date.parse(`${normalizeDate(date, field)}T00:00:00.000Z`);
+}
+
+function equalPreviousCalendarRange({ startDate, endDate, maxDays = 31 } = {}) {
+  const startAt = utcDateTimestamp(startDate, "startDate");
+  const endAt = utcDateTimestamp(endDate, "endDate");
+  if (startAt > endAt) {
+    throw comparisonError("startDate 不能晚于 endDate");
+  }
+  const dayCount = Math.floor((endAt - startAt) / DAY_MS) + 1;
+  if (!Number.isInteger(maxDays) || maxDays < 1) {
+    throw new Error("maxDays 必须是正整数");
+  }
+  if (dayCount > maxDays) {
+    throw comparisonError(`主播自比当前范围最多 ${maxDays} 个自然日`);
+  }
+  const baselineEndAt = startAt - DAY_MS;
+  const baselineStartAt = baselineEndAt - (dayCount - 1) * DAY_MS;
+  return {
+    currentRange: {
+      startDate: new Date(startAt).toISOString().slice(0, 10),
+      endDate: new Date(endAt).toISOString().slice(0, 10),
+      dayCount,
+    },
+    baselineRange: {
+      startDate: new Date(baselineStartAt).toISOString().slice(0, 10),
+      endDate: new Date(baselineEndAt).toISOString().slice(0, 10),
+      dayCount,
+    },
+  };
 }
 
 function normalizeRoomId(value) {
@@ -322,6 +361,8 @@ module.exports = {
   comparisonAvailability,
   metricComparison,
   baselineRange,
+  equalPreviousCalendarRange,
+  normalizeDate,
   normalizeAccountName,
   normalizeStreamerId,
 };

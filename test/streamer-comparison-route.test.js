@@ -12,7 +12,7 @@ function appWithService(service) {
   });
 }
 
-test("主播对比 overview 接收范围、可选账号和 stable streamerId", async () => {
+test("主播对比 overview 接收范围、模式、可选账号和 stable streamerId", async () => {
   const calls = [];
   const app = appWithService({
     async getOverview(params) {
@@ -22,13 +22,13 @@ test("主播对比 overview 接收范围、可选账号和 stable streamerId", a
   });
 
   const response = await request(app).get(
-    "/api/streamer-comparison/overview?source=live&startDate=2026-08-01&endDate=2026-08-03&roomId=2&accountName=%E5%B0%8F%E5%8F%B7&focusStreamerId=8&streamerIds=8,9"
+    "/api/streamer-comparison/overview?source=live&mode=self&startDate=2026-08-01&endDate=2026-08-03&roomId=2&accountName=%E5%B0%8F%E5%8F%B7&focusStreamerId=8&streamerIds=8"
   );
 
   assert.equal(response.status, 200);
   assert.deepEqual(calls, [{
     source: "live", startDate: "2026-08-01", endDate: "2026-08-03", roomId: "2",
-    accountName: "小号", focusStreamerId: "8", streamerIds: "8,9",
+    accountName: "小号", focusStreamerId: "8", streamerIds: "8", mode: "self",
   }]);
 });
 

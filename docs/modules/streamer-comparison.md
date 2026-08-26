@@ -1,53 +1,56 @@
 # 主播对比模块
 
-更新日期：2026-08-19
-状态：已部署并验收（1.1.190）
+更新日期：2026-08-25
+状态：本地实现已完成，尚未部署
 
 ## 1. 模块职责
 
-「主播对比」是分析模块的独立只读工作面，路由为 `/streamer-comparison`。运营先查看一位主播在当前范围内的完整档案，再选择最多三位主播，以同一来源、日期、直播间和可选账号范围并列比较。
+路由 `/streamer-comparison` 是一个只读分析工作面：先选直播间（品），再从该直播间的主播名册中选择比较对象。它提供两种方式：
 
-它不负责排班、数据单上传、OCR 补录、人工核算、版本采用或评分。数据单的所有写流程仍留在直播/千川数据单模块。
+- **主播对比**：在同一当前范围并列比较 2–4 位主播。
+- **主播自比**：选择 1 位主播，将当前范围与紧邻的等长上一自然日周期比较。
 
-## 2. 范围与身份口径
+模块不负责排班、数据单上传、OCR 补录、人工核算、评分或版本采用；写入仍在直播/千川数据单模块完成。
 
-请求范围固定为：`source + startDate + endDate + roomId + accountName?`。账号仅是可选精确过滤条件；未选择时允许跨账号汇总，不将账号做成强制标签页。
+## 2. 范围、身份与缺失口径
 
-服务端必须先对完整范围构建直播实际续播链，再按稳定 `streamerId` 归集。`hostName` 只用于展示快照，身份未确认的场次保留在直播对比的链证据中，但不能进入主播名册、档案或比较矩阵。
+请求范围为 `source + startDate + endDate + roomId + streamerIds`，其中 `roomId` 是直播间（品）的稳定标识，`streamerId` 是主播的稳定身份；`hostName` 仅为展示快照，不能用来聚合或匹配。
 
-直播和千川严格各自读取来源数据单。千川缺失显示“待补录”，不得以直播字段、旧缓存或零值伪装补齐。
+自比由服务端严格校验真实日期，当前范围最多 31 个自然日，并返回 `comparison.currentRange`、`comparison.baselineRange` 和可用性。当前期或上一期没有场次时，保留另一期间的账号、场次和时段证据，缺失不填 `0`，也不计算虚假的差值或相对变化。
 
-## 3. 页面层级
+账号先按 `accountId` 对齐；只有双方都没有 ID 时，才可按同一 `roomId + accountName` 回退。ID 冲突或一侧缺 ID 必须保留为不可比证据。账号行使用稳定 `accountKey`，历史场次使用稳定 `historyKey`。
+
+## 3. 页面流与数据展示
 
 ```text
-范围：来源 / 日期 / 直播间 / 可选账号
-  -> 主播名册：聚焦一位，勾选 1–4 位
-    -> 主播档案：四组来源专属指标
-    -> 主播维度对比：同一指标组横向比较
-    -> 历史接班场次 DataTable：完整链、数据单引用、全量当前来源字段
+直播间（品） -> 比较方式 -> 主播名册 -> 日期范围 -> 开始/更新对比
+  -> 主播总览（自比为个人总览） / 按账号 / 按场次 / 按时段
+  -> 历史场次数据 DataTable
 ```
 
-历史表一行是一个「主播接班场次」：同一主播在同一连续直播链内的连续数据单合并。每行保留完整链的所有主播时段、来源数据单 ID 与排班 ID；激活行跳转到所属直播或千川数据单复核。表格复用共享 `DataTable`，保持排序、列设置、固定列和横向滚动。
+四个维度均复用共享 `DataTable` 和 `comparisonMetricSchema` 的完整来源字段。按时段固定为 2 小时段；自比会显示两期的排除数量和原因。历史表一行是一个主播在同一连续直播链内的接班场次，包含来源数据单和排班证据，并在自比时标明所属周期。
 
-`/streamers/:streamerId` 只负责带 `focusStreamerId` 深链到该页面，并保留返回主播管理页的上下文；它不再维护独立详情读模型。
+百分比指标展示百分点差与相对变化；金额、计数和 ROI 展示绝对差与相对变化。前期为 0 时明确显示“相对变化未计算”。浏览器只渲染服务端给出的 `comparisonMetrics`，不自行重算业务公式。
 
-## 4. 接口与实现边界
+## 4. 实现边界
 
 | 层级 | 文件 | 职责 |
 | --- | --- | --- |
-| route | `src/routes/streamer-comparison.js` | 适配 `GET /api/streamer-comparison/overview` 参数和错误。 |
-| service | `src/services/streamer-comparison-service.js` | 在同一范围快照输出名册、档案、历史场次和覆盖事实；不做逐主播查询。 |
-| 链拓扑 | `src/services/live-comparison-chains-service.js` | 读取完整范围的直播拓扑、当前来源和排班证据。 |
-| schema | `frontend/dashboard/src/comparison/comparisonMetricSchema.js` | 直播/千川四组指标、格式和字段顺序的唯一前端定义。 |
-| 页面 | `frontend/dashboard/src/streamer-comparison/StreamerComparisonPage.jsx` | 使用 `DateRangeFilter`、`DataTable` 和 schema 渲染；不在浏览器计算公式。 |
+| route | `src/routes/streamer-comparison.js` | 适配 `mode=inter|self` 和请求错误。 |
+| service | `src/services/streamer-comparison-service.js` | 读取两个周期、对齐账号/时段、返回名册、四类聚合和历史证据；不做 N+1 查询。 |
+| 日期范围 | `src/services/live-comparison-chains-service.js` | 严格日期校验和等长上一周期计算。 |
+| schema | `frontend/dashboard/src/comparison/comparisonMetricSchema.js` | 直播/千川字段、格式和字段顺序的唯一前端定义。 |
+| 页面 | `frontend/dashboard/src/streamer-comparison/StreamerComparisonPage.jsx` | 以已应用请求为读取快照；切换分析 tab 不重新请求 overview。 |
 
-接口返回 `roster[]`、`selectedProfiles[]`、`focusedProfile`、`history[]`、`coverage` 和 `identityUnresolvedCount`。最多返回四位已选主播的档案与一位聚焦主播的历史行，防止按全体主播下发完整历史。
+## 5. 状态与验收
 
-## 5. 验收
+页面明确区分初始引导、加载、可恢复错误、当前期无场次、身份不可对齐和千川待补录。已有成功结果在刷新失败时保留，避免把历史结果伪装成新结果。
 
 ```powershell
-node --test test\streamer-comparison-service.test.js test\streamer-comparison-route.test.js test\comparison-frontend-contract.test.js test\wave-3-historical-golden-samples.test.js
-npm run build:dashboard
+node --test test\comparison-frontend-contract.test.js test\streamer-comparison-service.test.js test\streamer-comparison-route.test.js
+node --test test\live-comparison-chains-service.test.js test\live-comparison-route.test.js
+npm --prefix frontend/dashboard run build
+npm run verify:frontend-design:smoke
 ```
 
-脱敏历史样本必须覆盖：连续接播且主播交接、同日下播后重开、千川来源缺失。视觉验收覆盖单人、2–4 人、空态、保留旧数据的刷新错误、身份未确认和千川待补录，以及 1440 / 900 / 390 三档视口和 Light / Dark 主题。
+视觉 smoke 使用 Puppeteer 真浏览器，在桌面和移动视口加载“主播对比”和“主播自比”，各自切换四个维度并保存截图；同时断言切换 tab 不会额外请求 `/api/streamer-comparison/overview`。

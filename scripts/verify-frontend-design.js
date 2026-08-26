@@ -48,7 +48,12 @@ const MODULE_CASES = [
   },
   {
     id: "streamer-comparison",
-    route: "/streamer-comparison?roomId=1",
+    route: "/streamer-comparison?roomId=3&mode=inter&streamerIds=1%2C2&focusStreamerId=1",
+    target: "streamer-comparison",
+  },
+  {
+    id: "streamer-comparison-self",
+    route: "/streamer-comparison?roomId=3&mode=self&streamerIds=1&focusStreamerId=1",
     target: "streamer-comparison",
   },
   { id: "competitors", route: "/competitors", target: "competitors" },
@@ -855,6 +860,59 @@ async function exerciseComparisonWorkspace(page, item) {
   return { ...audit, selectedChainCount };
 }
 
+async function exerciseStreamerComparison(page, item, outputDir, overviewRequests) {
+  if (item.target !== "streamer-comparison" || item.mode !== "success") return null;
+  await page.waitForSelector('section[aria-label="分析维度"]', { timeout: 8_000 });
+  const initialRequestCount = overviewRequests.length;
+  const overviewLabel = await page.evaluate(() =>
+    ["主播总览", "个人总览"].find((label) =>
+      [...document.querySelectorAll('[role="tab"]')].some(
+        (node) => node.textContent?.trim() === label
+      )
+    )
+  );
+  if (!overviewLabel) throw new Error("streamer comparison overview tab is missing");
+  const dimensions = [overviewLabel, "按账号", "按场次", "按时段"];
+  const screenshots = [];
+  for (const label of dimensions) {
+    const clicked = await page.evaluate((expected) => {
+      const button = [...document.querySelectorAll('[role="tab"]')].find(
+        (node) => node.textContent?.trim() === expected
+      );
+      if (!button || button.getAttribute("aria-selected") === "true") return Boolean(button);
+      button.click();
+      return true;
+    }, label);
+    if (!clicked) throw new Error(`could not switch streamer comparison dimension: ${label}`);
+    await page.waitForFunction(
+      (expected) => [...document.querySelectorAll('[role="tab"]')].some(
+        (node) => node.textContent?.trim() === expected && node.getAttribute("aria-selected") === "true"
+      ),
+      { timeout: 8_000 },
+      label
+    );
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    const screenshot = path.join("screens", `${item.id}--streamer-${dimensions.indexOf(label) + 1}.png`);
+    await page.screenshot({
+      path: path.join(outputDir, screenshot),
+      type: "png",
+      fullPage: true,
+    });
+    screenshots.push(screenshot.replace(/\\/g, "/"));
+  }
+  if (overviewRequests.length !== initialRequestCount) {
+    throw new Error(
+      `streamer comparison dimension switch issued ${overviewRequests.length - initialRequestCount} extra overview request(s)`
+    );
+  }
+  return {
+    dimensions,
+    initialRequestCount,
+    finalRequestCount: overviewRequests.length,
+    screenshots,
+  };
+}
+
 async function runVisualCase(browser, baseUrl, outputDir, item) {
   const page = await browser.newPage();
   const viewport = resolveAuditViewport(VIEWPORTS[item.viewport], item.zoom);
@@ -862,6 +920,7 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
     consoleErrors: [],
     pageErrors: [],
     httpFailures: [],
+    streamerOverviewRequests: [],
     keyboardFocus: false,
     workbenchFailures: [],
   };
@@ -887,6 +946,11 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
     if (response.status() < 400 || allowHttpFailure(response.url())) return;
     runtime.httpFailures.push(`${response.status()} ${response.url()}`);
   });
+  page.on("request", (request) => {
+    if (request.url().includes("/api/streamer-comparison/overview")) {
+      runtime.streamerOverviewRequests.push(request.url());
+    }
+  });
 
   const startedAt = Date.now();
   let audit;
@@ -901,6 +965,12 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
     try {
       runtime.workbench = await exerciseDataSheetWorkbench(page, item);
       runtime.comparison = await exerciseComparisonWorkspace(page, item);
+      runtime.streamerComparison = await exerciseStreamerComparison(
+        page,
+        item,
+        outputDir,
+        runtime.streamerOverviewRequests
+      );
       if (
         runtime.workbench?.weekAudit?.bodyScrollWidth >
         runtime.workbench?.weekAudit?.viewportWidth + 2
@@ -919,6 +989,12 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
       }
       if (runtime.comparison && !runtime.comparison.defaultAccountVisible) {
         runtime.workbenchFailures.push("comparison default account period did not appear before row activation");
+      }
+      if (
+        runtime.streamerComparison
+        && runtime.streamerComparison.finalRequestCount !== runtime.streamerComparison.initialRequestCount
+      ) {
+        runtime.workbenchFailures.push("streamer comparison dimensions requested overview again");
       }
       if (runtime.comparison?.kind === "chains-empty") {
         if (!runtime.comparison.chainEmptyVisible) {

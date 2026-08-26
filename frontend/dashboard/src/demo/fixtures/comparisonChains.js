@@ -12,20 +12,58 @@ function metricsFor(source, offset) {
     const viewers = 4800 + offset * 650;
     const orders = 190 + offset * 24;
     const refund = 175 + offset * 22;
+    const paidAmount = gmv - 96;
+    const netRevenue = gmv - refund;
+    const netPaidAmount = paidAmount - refund;
+    const productExposure = 8600 + offset * 920;
+    const productClicks = 1160 + offset * 130;
+    const newFans = 182 + offset * 18;
+    const comments = 356 + offset * 41;
+    const shares = 64 + offset * 8;
+    const tips = 19 + offset * 3;
     return {
       qianchuanGmv: metric("整体成交金额", "currency", gmv),
+      qianchuanTotalPaidAmount: metric("用户实际支付金额", "currency", paidAmount),
+      qianchuanNetRevenue: metric("净成交金额", "currency", netRevenue),
+      qianchuanNetPaidAmount: metric("用户实际支付净成交金额", "currency", netPaidAmount),
       qianchuanSpend: metric("整体消耗", "currency", spend),
       qianchuanPaymentRoi: metric("支付 ROI", "ratio", Number((gmv / spend).toFixed(2))),
-      qianchuanNetRevenueRoi: metric("净成交 ROI", "ratio", Number(((gmv - refund) / spend).toFixed(2))),
+      qianchuanNetRevenueRoi: metric("净成交 ROI", "ratio", Number((netRevenue / spend).toFixed(2))),
       qianchuanTotalDealOrders: metric("整体成交订单", "counter", orders),
       qianchuanNetDealOrders: metric("净成交订单", "counter", orders - 12),
+      qianchuanRefundAmount1h: metric("1 小时内退款金额", "currency", Math.round(refund * 0.38)),
+      qianchuanCouponAmount: metric("券补贴", "currency", 126 + offset * 15),
+      qianchuanPlatformSubsidy: metric("平台补贴", "currency", 84 + offset * 11),
+      qianchuanPreSaleEstimate: metric("预售预估", "currency", 238 + offset * 26),
       qianchuanCostPerThousandExposure: metric("千次曝光成本", "currency", Number((spend / exposure * 1000).toFixed(2))),
       qianchuanExposureCount: metric("曝光次数", "counter", exposure),
       qianchuanViewers: metric("直播间整体观看人数", "counter", viewers),
+      qianchuanProductExposure: metric("商品曝光次数", "counter", productExposure),
+      qianchuanProductClicks: metric("商品点击次数", "counter", productClicks),
+      qianchuanNewFans: metric("新增粉丝数", "counter", newFans),
+      qianchuanComments: metric("评论次数", "counter", comments),
+      qianchuanShares: metric("分享次数", "counter", shares),
+      qianchuanTips: metric("打赏次数", "counter", tips),
       qianchuanExposureViewRate: metric("曝光观看率", "percent", Number((viewers / exposure * 100).toFixed(2))),
       qianchuanViewConversionRate: metric("观看成交转化率", "percent", Number((orders / viewers * 100).toFixed(2))),
+      qianchuanProductClickRate: metric("商品点击率", "percent", Number((productClicks / productExposure * 100).toFixed(2))),
+      qianchuanFanConversionRate: metric("粉丝转化率", "percent", Number((newFans / viewers * 100).toFixed(2))),
+      qianchuanShareRate: metric("分享率", "percent", Number((shares / viewers * 100).toFixed(2))),
       qianchuanLiveRefundAmount: metric("直播间退款金额", "currency", refund),
       qianchuanLiveRefundRate: metric("直播间退款率", "percent", Number((refund / gmv * 100).toFixed(2))),
+      qianchuanGpm: metric("千次观看成交金额", "currency", Number((gmv / viewers * 1000).toFixed(2))),
+      qianchuanAverageOrderValue: metric("整体成交客单价", "currency", Number((gmv / orders).toFixed(2))),
+      qianchuanNetAverageOrderValue: metric("净成交客单价", "currency", Number((netRevenue / (orders - 12)).toFixed(2))),
+      qianchuanTotalOrderCost: metric("整体成交订单成本", "currency", Number((spend / orders).toFixed(2))),
+      qianchuanNetOrderCost: metric("净成交订单成本", "currency", Number((spend / (orders - 12)).toFixed(2))),
+      qianchuanRefundRate1h: metric("1 小时内退款率", "percent", Number((refund * 0.38 / gmv * 100).toFixed(2))),
+      qianchuanHourlyGmv: metric("每小时整体成交金额", "currency", Number((gmv / 6).toFixed(2))),
+      qianchuanHourlyNetRevenue: metric("每小时净成交金额", "currency", Number((netRevenue / 6).toFixed(2))),
+      qianchuanHourlySpend: metric("每小时消耗", "currency", Number((spend / 6).toFixed(2))),
+      qianchuanHourlyExposure: metric("每小时曝光", "counter", Number((exposure / 6).toFixed(0))),
+      qianchuanHourlyViewers: metric("每小时观看", "counter", Number((viewers / 6).toFixed(0))),
+      qianchuanHourlyOrders: metric("每小时整体成交订单数", "counter", Number((orders / 6).toFixed(1))),
+      qianchuanHourlyNetOrders: metric("每小时净成交订单数", "counter", Number(((orders - 12) / 6).toFixed(1))),
       qianchuanOnlineViewers: metric("下播/接播前在线人数", "counter", 86 + offset * 14),
     };
   }
@@ -34,19 +72,34 @@ function metricsFor(source, offset) {
   const viewers = 6200 + offset * 800;
   const exposure = 29000 + offset * 4300;
   const people = 96 + offset * 13;
+  const spend = 860 + offset * 130;
+  const items = people + 47;
+  const netRevenue = revenue - refund;
   return {
     liveRevenue: metric("直播间成交金额", "currency", revenue),
     netRevenue: metric("净成交金额", "currency", revenue - refund),
     dealPeople: metric("成交人数", "counter", people),
-    dealItems: metric("成交件数", "counter", people + 47),
+    dealItems: metric("成交件数", "counter", items),
     refundAmount: metric("退款金额", "currency", refund),
     cumulativeViewers: metric("累计观看人数", "counter", viewers),
     exposureCount: metric("曝光次数", "counter", exposure),
     exposureEntryRate: metric("曝光进入率", "percent", Number((viewers / exposure * 100).toFixed(2))),
     viewConversionRate: metric("观看成交率", "percent", Number((people / viewers * 100).toFixed(2))),
     returnRate: metric("退款率", "percent", Number((refund / revenue * 100).toFixed(2))),
+    qianchuanSpend: metric("投放消耗", "currency", spend),
+    paymentRoi: metric("整体支付 ROI", "ratio", Number((revenue / spend).toFixed(2))),
+    netRevenueRoi: metric("净成交 ROI", "ratio", Number((netRevenue / spend).toFixed(2))),
+    costPerThousandExposure: metric("千次曝光成本", "currency", Number((spend / exposure * 1000).toFixed(2))),
+    revenuePerThousandViews: metric("千次观看成交金额", "currency", Number((revenue / viewers * 1000).toFixed(2))),
+    gmvAverageOrderValue: metric("GMV 客单价", "currency", Number((revenue / people).toFixed(2))),
+    averageOrderValue: metric("净成交客单价", "currency", Number((netRevenue / people).toFixed(2))),
+    hourlyExposure: metric("每小时曝光", "counter", Number((exposure / 6).toFixed(0))),
+    hourlyViewers: metric("每小时观看", "counter", Number((viewers / 6).toFixed(0))),
+    hourlyOrders: metric("每小时订单", "counter", Number((items / 6).toFixed(1))),
+    hourlyOrderPeople: metric("每小时订单人数", "counter", Number((people / 6).toFixed(1))),
     hourlyGmv: metric("每小时 GMV", "currency", Number((revenue / 6).toFixed(2))),
-    hourlyNetRevenue: metric("每小时净成交", "currency", Number(((revenue - refund) / 6).toFixed(2))),
+    hourlyNetRevenue: metric("每小时净成交", "currency", Number((netRevenue / 6).toFixed(2))),
+    hourlySpend: metric("每小时消耗", "currency", Number((spend / 6).toFixed(2))),
     onlineViewers: metric("下播/接播前在线人数", "counter", 118 + offset * 17),
   };
 }
@@ -83,7 +136,7 @@ function metricComparisons(currentMetrics, baselineMetrics) {
       currentValue,
       baselineValue,
       delta,
-      changeRate: Number.isFinite(delta) && baselineValue !== 0 ? delta / baselineValue : null,
+      changeRate: Number.isFinite(delta) && baselineValue !== 0 ? delta / Math.abs(baselineValue) * 100 : null,
     }];
   }));
 }
@@ -205,70 +258,163 @@ export function buildDemoStreamerComparisonOverview({
   roomId,
   focusStreamerId = null,
   streamerIds = [],
+  mode = "inter",
+  startDate = null,
+  endDate = null,
 }) {
   const chainsData = buildDemoComparisonChains({ source, roomId });
   const chain = chainsData.accounts[0]?.dates[0]?.chains[0];
-  const profiles = (chain?.hostSessions || []).map((hostSession) => ({
+  const currentBusinessDate = chain?.businessDate || new Date().toISOString().slice(0, 10);
+  const currentStartDate = startDate || currentBusinessDate;
+  const currentEndDate = endDate || currentBusinessDate;
+  const dayCount = Math.floor((Date.parse(`${currentEndDate}T00:00:00Z`) - Date.parse(`${currentStartDate}T00:00:00Z`)) / 86_400_000) + 1;
+  const baselineEndDate = new Date(Date.parse(`${currentStartDate}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const baselineStartDate = new Date(Date.parse(`${baselineEndDate}T00:00:00Z`) - (dayCount - 1) * 86_400_000).toISOString().slice(0, 10);
+  const coverage = { included: 1, pending: 0, needs_review: 0, missing_source: 0, identity_unresolved: 0 };
+  const accountKey = `room:${chain.roomId}:account:${chain.accountId}`;
+  const profiles = (chain?.hostSessions || []).map((hostSession, index) => ({
     streamerId: hostSession.streamerId,
     name: hostSession.hostName,
     sessionCount: 1,
     durationMinutes: hostSession.endMinute - hostSession.startMinute,
-    latestBusinessDate: chain.businessDate,
-    coverage: { included: hostSession.sheets.length, pending: 0, needs_review: 0, missing_source: 0, identity_unresolved: 0 },
+    latestBusinessDate: currentBusinessDate,
+    coverage: { ...coverage, included: hostSession.sheets.length },
     metrics: hostSession.metrics,
     sessions: [hostSession],
+    demoOffset: index,
   }));
   const byId = new Map(profiles.map((profile) => [profile.streamerId, profile]));
   const focusId = Number(focusStreamerId) || profiles[0]?.streamerId || null;
   const focusedProfile = byId.get(focusId) || profiles[0] || null;
-  const selectedIds = [...new Set(streamerIds.map(Number).filter((id) => byId.has(id)))];
-  if (focusedProfile && !selectedIds.includes(focusedProfile.streamerId)) {
+  const requestedIds = [...new Set(streamerIds.map(Number).filter((id) => byId.has(id)))];
+  const selectedIds = mode === "self"
+    ? [requestedIds[0] || focusedProfile?.streamerId].filter(Boolean)
+    : requestedIds;
+  if (mode !== "self" && focusedProfile && !selectedIds.includes(focusedProfile.streamerId)) {
     selectedIds.unshift(focusedProfile.streamerId);
   }
-  const selectedProfiles = (selectedIds.length ? selectedIds : [focusedProfile?.streamerId])
+  const selectedCurrentProfiles = (selectedIds.length ? selectedIds : [focusedProfile?.streamerId])
     .filter(Boolean)
     .map((id) => byId.get(id));
-  const history = (focusedProfile?.sessions || []).map((hostSession) => ({
-    ...hostSession,
-    businessDate: chain.businessDate,
-    accountName: chain.accountName,
-    roomId: chain.roomId,
-    roomName: chain.roomName,
-    durationMinutes: hostSession.endMinute - hostSession.startMinute,
-    sourceSheetIds: hostSession.sheets.map((sheet) => sheet.sourceSheetId),
-    scheduleEntryIds: hostSession.sheets.map((sheet) => sheet.scheduleEntryId),
-    coverage: { included: hostSession.sheets.length, pending: 0, needs_review: 0, missing_source: 0, identity_unresolved: 0 },
-    chain: {
-      chainId: chain.chainId,
-      topologyStatus: "confirmed",
-      startMinute: chain.startMinute,
-      endMinute: chain.endMinute,
-      hostSessions: chain.hostSessions.map((session) => ({
-        hostSessionId: session.hostSessionId,
-        streamerId: session.streamerId,
-        hostName: session.hostName,
-        identityStatus: session.identityStatus,
-        startMinute: session.startMinute,
-        endMinute: session.endMinute,
-        sheetCount: session.sheets.length,
-      })),
-    },
-  }));
+  const selectedProfiles = mode === "self"
+    ? selectedCurrentProfiles.map((currentProfile) => {
+      const baselineMetrics = metricsFor(source, currentProfile.demoOffset - 1);
+      return {
+        ...currentProfile,
+        baselineSessionCount: currentProfile.sessionCount,
+        baselineDurationMinutes: currentProfile.durationMinutes,
+        baselineMetrics,
+        comparisonMetrics: metricComparisons(currentProfile.metrics, baselineMetrics),
+        availability: { status: "available" },
+      };
+    })
+    : selectedCurrentProfiles;
+  const historyItem = (profile, period, metrics, businessDate) => {
+    const hostSession = profile.sessions[0];
+    return {
+      ...hostSession,
+      historyKey: `${period}:${accountKey}:${hostSession.hostSessionId}`,
+      period,
+      businessDate,
+      accountId: chain.accountId,
+      accountKey,
+      accountName: chain.accountName,
+      roomId: chain.roomId,
+      roomName: chain.roomName,
+      durationMinutes: hostSession.endMinute - hostSession.startMinute,
+      metrics,
+      sourceSheetIds: hostSession.sheets.map((sheet) => sheet.sourceSheetId),
+      scheduleEntryIds: hostSession.sheets.map((sheet) => sheet.scheduleEntryId),
+      coverage: { ...coverage, included: hostSession.sheets.length },
+      chain: {
+        chainId: chain.chainId,
+        topologyStatus: "confirmed",
+        startMinute: chain.startMinute,
+        endMinute: chain.endMinute,
+        hostSessions: chain.hostSessions.map((session) => ({
+          hostSessionId: session.hostSessionId,
+          streamerId: session.streamerId,
+          hostName: session.hostName,
+          identityStatus: session.identityStatus,
+          startMinute: session.startMinute,
+          endMinute: session.endMinute,
+          sheetCount: session.sheets.length,
+        })),
+      },
+    };
+  };
+  const history = selectedCurrentProfiles.flatMap((profile) => {
+    const current = historyItem(profile, "current", profile.metrics, currentBusinessDate);
+    if (mode !== "self") return [current];
+    return [
+      current,
+      historyItem(profile, "baseline", metricsFor(source, profile.demoOffset - 1), baselineEndDate),
+    ];
+  });
+  const breakdownItem = (profile, slot = false) => {
+    const baselineMetrics = metricsFor(source, profile.demoOffset - 1);
+    const base = {
+      streamerId: profile.streamerId,
+      name: profile.name,
+      sessionCount: profile.sessionCount,
+      durationMinutes: profile.durationMinutes,
+      metrics: profile.metrics,
+      coverage: profile.coverage,
+    };
+    if (slot) {
+      base.slotStartMinute = profile.sessions[0].startMinute;
+      base.slotEndMinute = base.slotStartMinute + 120;
+      base.alignmentStatus = "slot_start";
+    } else {
+      base.accountId = chain.accountId;
+      base.accountName = chain.accountName;
+      base.accountKey = accountKey;
+      base.accountFallbackKey = `room:${chain.roomId}:name:${chain.accountName}`;
+      base.alignmentStatus = "account_id";
+    }
+    if (mode === "self") {
+      base.baselineSessionCount = profile.sessionCount;
+      base.baselineDurationMinutes = profile.durationMinutes;
+      base.baselineMetrics = baselineMetrics;
+      base.comparisonMetrics = metricComparisons(profile.metrics, baselineMetrics);
+      base.availability = { status: "available" };
+    }
+    return base;
+  };
 
   return {
+    mode,
     source,
     scope: {
-      startDate: chainsData.startDate,
-      endDate: chainsData.endDate,
+      startDate: currentStartDate,
+      endDate: currentEndDate,
       roomId: chainsData.roomId,
       accountName: null,
     },
     coverage: chain.coverage,
     identityUnresolvedCount: 0,
     accounts: [chain.accountName],
-    roster: profiles.map(({ sessions, metrics, ...profile }) => profile),
+    roster: profiles.map(({ sessions, metrics, demoOffset, ...profile }) => profile),
     selectedProfiles,
-    focusedProfile,
+    missingSelectedStreamerIds: [],
+    currentEmptySelectedStreamerIds: [],
+    focusedProfile: mode === "self" ? selectedProfiles[0] || null : focusedProfile,
+    comparison: mode === "self" ? {
+      kind: "previous_period",
+      currentRange: { startDate: currentStartDate, endDate: currentEndDate, dayCount },
+      baselineRange: { startDate: baselineStartDate, endDate: baselineEndDate, dayCount },
+      availability: { status: "available" },
+    } : null,
+    breakdowns: {
+      accounts: selectedCurrentProfiles.map((profile) => breakdownItem(profile)),
+      slots: selectedCurrentProfiles.map((profile) => breakdownItem(profile, true)),
+      slotExcluded: mode === "self"
+        ? {
+          current: { count: 0, reasons: { missing_start_time: 0 } },
+          baseline: { count: 0, reasons: { missing_start_time: 0 } },
+        }
+        : { count: 0, reasons: { missing_start_time: 0 } },
+    },
     history,
   };
 }

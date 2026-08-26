@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { shanghaiDate } from "../utils";
 import { resolveDateRange } from "../dateRange";
@@ -16,6 +16,7 @@ const ALL_RANGE_TYPES = [
   { id: "naturalMonth", label: "自然月" },
   { id: "custom", label: "自定义" },
 ];
+const ALL_RANGE_TYPE_IDS = ALL_RANGE_TYPES.map((type) => type.id);
 
 const VISIBLE_TYPE_IDS = ["realtime", "last1Day", "last7", "custom"];
 const MORE_TYPE_IDS = [
@@ -99,23 +100,32 @@ function useOutsideClick(ref, onOutside) {
   }, [ref, onOutside]);
 }
 
-export default function DateRangeFilter({ params, onChange }) {
+export default function DateRangeFilter({
+  params,
+  onChange,
+  allowedTypeIds = ALL_RANGE_TYPE_IDS,
+  visibleTypeIds = VISIBLE_TYPE_IDS,
+}) {
+  const allowedTypeIdSet = useMemo(() => new Set(allowedTypeIds), [allowedTypeIds]);
   const [moreOpen, setMoreOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState(() => dateRangeDraft(params));
   const [customError, setCustomError] = useState("");
   const [morePanelType, setMorePanelType] = useState(
-    MORE_TYPE_IDS.includes(params.dateRangeType)
+    MORE_TYPE_IDS.includes(params.dateRangeType) && allowedTypeIdSet.has(params.dateRangeType)
       ? params.dateRangeType
-      : "naturalDay"
+      : MORE_TYPE_IDS.find((type) => allowedTypeIdSet.has(type)) || "naturalDay"
   );
   const moreRef = useRef(null);
   const customRef = useRef(null);
   const isCustom = params.dateRangeType === "custom";
   const visibleTypes = ALL_RANGE_TYPES.filter((t) =>
-    VISIBLE_TYPE_IDS.includes(t.id) && t.id !== "custom"
+    allowedTypeIdSet.has(t.id) && visibleTypeIds.includes(t.id) && t.id !== "custom"
   );
-  const moreTypes = ALL_RANGE_TYPES.filter((t) => MORE_TYPE_IDS.includes(t.id));
+  const moreTypes = ALL_RANGE_TYPES.filter((t) =>
+    allowedTypeIdSet.has(t.id) && MORE_TYPE_IDS.includes(t.id) && !visibleTypeIds.includes(t.id)
+  );
+  const customEnabled = allowedTypeIdSet.has("custom");
   const morePanelLabel =
     moreTypes.find((t) => t.id === morePanelType)?.label || "自然日";
 
@@ -125,11 +135,13 @@ export default function DateRangeFilter({ params, onChange }) {
   useEffect(() => {
     if (!moreOpen) return;
     setMorePanelType(
-      MORE_TYPE_IDS.includes(params.dateRangeType)
+      MORE_TYPE_IDS.includes(params.dateRangeType) && allowedTypeIdSet.has(params.dateRangeType)
         ? params.dateRangeType
-        : "naturalDay"
+        : MORE_TYPE_IDS.find((type) =>
+          allowedTypeIdSet.has(type) && !visibleTypeIds.includes(type)
+        ) || "naturalDay"
     );
-  }, [moreOpen, params.dateRangeType]);
+  }, [allowedTypeIdSet, moreOpen, params.dateRangeType, visibleTypeIds]);
 
   useEffect(() => {
     if (customOpen) return;
@@ -261,7 +273,7 @@ export default function DateRangeFilter({ params, onChange }) {
             </button>
           ))}
 
-          <div className="relative" ref={customRef}>
+          {customEnabled ? <div className="relative" ref={customRef}>
             <button
               type="button"
               onClick={handleCustomClick}
@@ -285,9 +297,9 @@ export default function DateRangeFilter({ params, onChange }) {
                 {customPanel}
               </div>
             ) : null}
-          </div>
+          </div> : null}
 
-          <div className="relative" ref={moreRef}>
+          {moreTypes.length ? <div className="relative" ref={moreRef}>
             <button
               type="button"
               onClick={() => {
@@ -296,7 +308,7 @@ export default function DateRangeFilter({ params, onChange }) {
               }}
               className={[
                 "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
-                moreOpen || !VISIBLE_TYPE_IDS.includes(params.dateRangeType)
+                moreOpen || !visibleTypeIds.includes(params.dateRangeType)
                   ? "bg-ed-ink text-white"
                   : "border border-ed-border text-ed-ink-soft hover:bg-ed-surface-soft",
               ].join(" ")}
@@ -351,7 +363,7 @@ export default function DateRangeFilter({ params, onChange }) {
                 </div>
               </div>
             ) : null}
-          </div>
+          </div> : null}
         </div>
 
         <div className="text-sm text-ed-ink-soft">
