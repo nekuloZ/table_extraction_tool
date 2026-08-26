@@ -7,6 +7,11 @@ function text(value) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function streamerComparisonReturnTo(value) {
+  const candidate = text(value);
+  return candidate.startsWith("/streamer-comparison?") ? candidate : "";
+}
+
 export function parseSheetDomainContext(search = "", fallbackDate) {
   const params = new URLSearchParams(search);
   const date = params.get("date");
@@ -16,6 +21,8 @@ export function parseSheetDomainContext(search = "", fallbackDate) {
     liveSheetId: positiveInteger(params.get("liveSheetId")),
     sheetId: positiveInteger(params.get("sheetId")),
     candidateId: positiveInteger(params.get("candidateId")),
+    openContext: params.get("openContext") === "actual-streamer" ? "actual-streamer" : "",
+    returnTo: streamerComparisonReturnTo(params.get("returnTo")),
   };
 }
 

@@ -155,6 +155,61 @@ test("千川来源不回退直播字段，身份未确认不进入主播名册",
   assert.equal(result.focusedProfile.metrics.qianchuanCostPerThousandExposure.value, 100);
 });
 
+test("身份待确认按直播场次分组，并返回可编辑的实际数据单锚点", async () => {
+  const first = liveSheet({
+    id: 101, streamerId: 8, hostName: "刘洋", start: 600, end: 720,
+    metrics: { liveRevenue: { value: 100 }, dealPeople: { value: 1 }, dealItems: { value: 1 }, cumulativeViewers: { value: 100 }, exposureCount: { value: 1000 } },
+  });
+  const second = liveSheet({
+    id: 102, streamerId: 9, hostName: "陈诺", start: 720, end: 840,
+    metrics: { liveRevenue: { value: 120 }, dealPeople: { value: 2 }, dealItems: { value: 2 }, cumulativeViewers: { value: 120 }, exposureCount: { value: 1200 } },
+  });
+  const unresolved = liveSheet({
+    id: 103, streamerId: null, hostName: "待确认", start: 840, end: 960,
+    metrics: { liveRevenue: { value: 80 }, dealPeople: { value: 1 }, dealItems: { value: 1 }, cumulativeViewers: { value: 80 }, exposureCount: { value: 800 } },
+  });
+  const { service } = createService({ liveSheets: [first, second, unresolved] });
+
+  const result = await service.getOverview({
+    source: "live", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
+    streamerIds: [8, 9],
+  });
+
+  assert.equal(result.identityUnresolvedCount, 1);
+  assert.deepEqual(result.identityUnresolved, {
+    sessionCount: 1,
+    dataSheetCount: 1,
+    items: [{
+      key: result.identityUnresolved.items[0].key,
+      period: "current",
+      hostSessionId: result.identityUnresolved.items[0].hostSessionId,
+      businessDate: "2026-08-17",
+      roomId: 2,
+      roomName: "水泵直播间",
+      accountId: null,
+      accountName: "小号",
+      startMinute: 840,
+      endMinute: 960,
+      sheets: [{
+        sourceSheetId: 103,
+        scheduleEntryId: 1103,
+        coverageStatus: "included",
+        source: "live",
+        businessDate: "2026-08-17",
+        roomId: 2,
+        roomName: "水泵直播间",
+        accountId: null,
+        accountName: "小号",
+        startMinute: 840,
+        endMinute: 960,
+        liveDataSheetId: null,
+        topologyLiveSheetId: 103,
+        identityTargetLiveSheetId: 103,
+      }],
+    }],
+  });
+});
+
 test("账号范围只传给实际数据单拓扑查询", async () => {
   const { service, calls } = createService({ liveSheets: [] });
   await service.getOverview({

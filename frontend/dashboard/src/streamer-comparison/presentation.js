@@ -2,6 +2,7 @@ import {
   METRIC_META,
   formatMetric,
   metricFieldsForSource,
+  metricGroupsForSource,
 } from "@/comparison/comparisonMetricSchema";
 import { filterStreamersForRoomId } from "@/lib/streamers";
 
@@ -94,25 +95,48 @@ function signedMetricValue(value, kind, key) {
   return `${value > 0 ? "+" : value < 0 ? "-" : ""}${formatted}`;
 }
 
-function selfMetricText(row, key, kind) {
+function selfMetricValue(row, key, kind) {
   const current = row.metrics?.[key];
   const baseline = row.baselineMetrics?.[key];
   const comparison = row.comparisonMetrics?.[key];
   const currentText = Number.isFinite(current?.value) ? formatMetric(current, key) : "无场次";
   const baselineText = Number.isFinite(baseline?.value) ? formatMetric(baseline, key) : "无场次";
   if (!Number.isFinite(current?.value) || !Number.isFinite(baseline?.value)) {
-    return `当前 ${currentText} · 前期 ${baselineText}`;
+    return {
+      type: "comparison",
+      current: currentText,
+      baseline: baselineText,
+      delta: "不可计算",
+      relative: "不可计算",
+    };
   }
   if (!Number.isFinite(comparison?.delta)) {
-    return `当前 ${currentText} · 前期 ${baselineText}`;
+    return {
+      type: "comparison",
+      current: currentText,
+      baseline: baselineText,
+      delta: "不可计算",
+      relative: "不可计算",
+    };
   }
   const absolute = kind === "percent"
     ? `${signedMetricValue(comparison.delta, "percent", key).replace("%", "")} 个百分点`
     : signedMetricValue(comparison.delta, kind, key);
   const relative = Number.isFinite(comparison.changeRate)
-    ? `相对 ${signedMetricValue(comparison.changeRate, "percent", key)}`
-    : "相对变化未计算";
-  return `当前 ${currentText} · 前期 ${baselineText} · ${absolute} · ${relative}`;
+    ? signedMetricValue(comparison.changeRate, "percent", key)
+    : "不可计算";
+  return {
+    type: "comparison",
+    current: currentText,
+    baseline: baselineText,
+    delta: absolute,
+    relative,
+  };
+}
+
+function metricGroupLabel(source, key) {
+  return metricGroupsForSource(source)
+    .find((group) => group.fields.includes(key))?.label || "其他指标";
 }
 
 function metricColumn(source, key, mode = "inter") {
@@ -121,13 +145,14 @@ function metricColumn(source, key, mode = "inter") {
     key,
     label,
     width: mode === "self" ? 252 : 150,
+    group: metricGroupLabel(source, key),
     align: "right",
     title: `${label} · ${origin}`,
     sortValue: (row) => row.metrics?.[key]?.value ?? row.baselineMetrics?.[key]?.value,
     format: (_, row) => row.noData
       ? "当前范围无场次"
       : mode === "self"
-        ? selfMetricText(row, key, kind)
+        ? selfMetricValue(row, key, kind)
         : formatMetric(row.metrics?.[key], key),
     getCellClassName: (_, row) => row.noData
       ? "text-ed-warning text-xs"
@@ -152,21 +177,60 @@ function chainLabel(chain = {}) {
 function historyRows(history = []) {
   return history.map((item) => ({
     ...item,
+    name: item.hostName || item.name,
     chainLabel: chainLabel(item.chain),
     sheetCount: item.evidenceSegments?.length || item.sourceSheetIds?.length || 0,
   }));
 }
 
 function identityColumn(mode) {
-  return mode === "inter"
-    ? { key: "name", label: "主播", width: 136, fixed: true, fixedLocked: true }
-    : null;
+  if (mode === "inter") {
+    return {
+      key: "name",
+      label: "主播",
+      group: "比较范围",
+      width: 136,
+      fixed: true,
+      fixedLocked: true,
+      fixedOrder: 0,
+    };
+  }
+  return {
+    key: "comparisonContext",
+    label: "主播 / 周期",
+    group: "比较范围",
+    width: 248,
+    fixed: true,
+    fixedLocked: true,
+    fixedOrder: 0,
+    truncate: false,
+    format: (_, row) => ({
+      type: "context",
+      primary: row.name || `主播 #${row.streamerId}`,
+      secondary: row.comparisonPeriodLabel || "当前范围 vs 上一周期",
+    }),
+  };
 }
 
 function pairedValue(current, baseline, format) {
   const currentText = current === null || current === undefined ? "无场次" : format(current);
   const baselineText = baseline === null || baseline === undefined ? "无场次" : format(baseline);
-  return `当前 ${currentText} · 前期 ${baselineText}`;
+  return { type: "pair", current: currentText, baseline: baselineText };
+}
+
+function comparisonPeriodLabel(comparison) {
+  const current = comparison?.currentRange;
+  const baseline = comparison?.baselineRange;
+  if (!current?.startDate || !current?.endDate || !baseline?.startDate || !baseline?.endDate) {
+    return "当前范围 vs 上一周期";
+  }
+  return `${current.startDate}–${current.endDate} vs ${baseline.startDate}–${baseline.endDate}`;
+}
+
+function withComparisonPeriod(rows, mode, data) {
+  if (mode !== "self") return rows;
+  const label = comparisonPeriodLabel(data?.comparison);
+  return (rows || []).map((row) => ({ ...row, comparisonPeriodLabel: label }));
 }
 
 function summaryColumns(mode, source) {
@@ -176,6 +240,7 @@ function summaryColumns(mode, source) {
     {
       key: "sessionCount",
       label: "历史场次",
+      group: "比较范围",
       width: mode === "self" ? 198 : 104,
       align: "right",
       format: (value, row) => row.noData
@@ -187,6 +252,7 @@ function summaryColumns(mode, source) {
     {
       key: "durationMinutes",
       label: "直播时长",
+      group: "比较范围",
       width: mode === "self" ? 210 : 112,
       align: "right",
       format: (value, row) => row.noData
@@ -212,11 +278,12 @@ function accountColumns(mode, source) {
   const identity = identityColumn(mode);
   return [
     ...(identity ? [identity] : []),
-    { key: "accountName", label: "账号", width: 150, fixed: true, fixedLocked: true },
-    ...(mode === "self" ? [{ key: "alignmentStatus", label: "账号对齐", width: 168, format: alignmentLabel }] : []),
+    { key: "accountName", label: "账号", group: "比较范围", width: 150, fixed: true, fixedLocked: true, fixedOrder: 1 },
+    ...(mode === "self" ? [{ key: "alignmentStatus", label: "账号对齐", group: "比较范围", width: 168, format: alignmentLabel }] : []),
     {
       key: "sessionCount",
       label: "历史场次",
+      group: "比较范围",
       width: mode === "self" ? 198 : 104,
       align: "right",
       format: (value, row) => mode === "self"
@@ -226,6 +293,7 @@ function accountColumns(mode, source) {
     {
       key: "durationMinutes",
       label: "直播时长",
+      group: "比较范围",
       width: mode === "self" ? 210 : 112,
       align: "right",
       format: (value, row) => mode === "self"
@@ -240,10 +308,11 @@ function slotColumns(mode, source) {
   const identity = identityColumn(mode);
   return [
     ...(identity ? [identity] : []),
-    { key: "slot", label: "开播时段", width: 136, fixed: true, fixedLocked: true },
+    { key: "slot", label: "开播时段", group: "比较范围", width: 136, fixed: true, fixedLocked: true, fixedOrder: 1 },
     {
       key: "sessionCount",
       label: "历史场次",
+      group: "比较范围",
       width: mode === "self" ? 198 : 104,
       align: "right",
       format: (value, row) => mode === "self"
@@ -253,6 +322,7 @@ function slotColumns(mode, source) {
     {
       key: "durationMinutes",
       label: "直播时长",
+      group: "比较范围",
       width: mode === "self" ? 210 : 112,
       align: "right",
       format: (value, row) => mode === "self"
@@ -267,18 +337,22 @@ export function streamerHistoryColumns(mode, source) {
   const identity = identityColumn(mode);
   return [
     ...(identity ? [identity] : []),
-    ...(mode === "self" ? [{ key: "period", label: "比较周期", width: 112, fixed: true, format: (value) => value === "baseline" ? "上一周期" : "当前范围" }] : []),
-    { key: "businessDate", label: "日期", width: 104, fixed: true, fixedLocked: true },
-    { key: "time", label: "时段", width: 136, fixed: true, fixedLocked: true, format: (_, row) => timeRange(row.startMinute, row.endMinute), sortValue: (row) => `${row.businessDate}:${row.startMinute}` },
-    { key: "accountName", label: "账号", width: 112, fixed: true },
-    { key: "chainLabel", label: "完整直播链", width: 260, truncate: false },
-    { key: "sheetCount", label: "数据单", width: 90, align: "right", format: (value) => `${value || 0} 张` },
+    ...(mode === "self" ? [{ key: "period", label: "比较周期", group: "场次证据", width: 112, fixed: true, fixedOrder: 1, format: (value) => value === "baseline" ? "上一周期" : "当前范围" }] : []),
+    { key: "businessDate", label: "日期", group: "场次证据", width: 104, fixed: true, fixedLocked: true, fixedOrder: 2 },
+    { key: "time", label: "时段", group: "场次证据", width: 136, fixed: true, fixedLocked: true, fixedOrder: 3, format: (_, row) => timeRange(row.startMinute, row.endMinute), sortValue: (row) => `${row.businessDate}:${row.startMinute}` },
+    { key: "accountName", label: "账号", group: "场次证据", width: 112, fixed: true, fixedOrder: 4 },
+    { key: "chainLabel", label: "完整直播链", group: "场次证据", width: 260, truncate: false },
+    { key: "sheetCount", label: "数据单", group: "场次证据", width: 90, align: "right", format: (value) => `${value || 0} 张` },
     ...metricColumns(source),
   ];
 }
 
 export function comparisonTable({ mode, dimension, source, data, candidates, selectedIds }) {
-  const selected = selectionRows({ candidates, data, selectedIds });
+  const selected = withComparisonPeriod(
+    selectionRows({ candidates, data, selectedIds }),
+    mode,
+    data
+  );
   if (dimension === "overview") {
     return {
       title: mode === "self" ? "个人总览" : "主播总览",
@@ -297,7 +371,7 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
       description: mode === "self"
         ? "优先按账号 ID 对齐；身份不完整或冲突的账号不会强行合并。"
         : "账号作为拆分维度，不会提前筛除其他主播的数据。",
-      rows: data?.breakdowns?.accounts || [],
+      rows: withComparisonPeriod(data?.breakdowns?.accounts || [], mode, data),
       columns: accountColumns(mode, source),
       tableId: `streamer-comparison.${mode}.account.${source}`,
       emptyText: "当前范围没有可用于账号比较的已确认场次",
@@ -311,10 +385,10 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
     return {
       title: "按时段",
       description: `按实际开播开始时间归属固定 2 小时时段；单场总指标不跨段拆分。${exclusionText}`,
-      rows: (data?.breakdowns?.slots || []).map((item) => ({
+      rows: withComparisonPeriod((data?.breakdowns?.slots || []).map((item) => ({
         ...item,
         slot: timeRange(item.slotStartMinute, item.slotEndMinute),
-      })),
+      })), mode, data),
       columns: slotColumns(mode, source),
       tableId: `streamer-comparison.${mode}.slot.${source}`,
       emptyText: "当前范围没有可靠开播时段的已确认场次",
@@ -323,7 +397,7 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
   return {
     title: "按场次",
     description: "每行是一条可追溯的已确认直播场次；点击进入对应数据单复核。",
-    rows: historyRows(data?.history),
+    rows: withComparisonPeriod(historyRows(data?.history), mode, data),
     columns: streamerHistoryColumns(mode, source),
     tableId: `streamer-comparison.${mode}.session.${source}`,
     emptyText: "当前范围没有已确认历史场次",
@@ -332,7 +406,7 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
 
 export function historyTable({ mode, source, data }) {
   return {
-    rows: historyRows(data?.history),
+    rows: withComparisonPeriod(historyRows(data?.history), mode, data),
     columns: streamerHistoryColumns(mode, source),
     tableId: `streamer-comparison.${mode}.history.${source}`,
   };

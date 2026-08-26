@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "@headlessui/react";
-import { ArrowLeft, Check, RefreshCw, RotateCcw, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, CircleAlert, PencilLine, RefreshCw, RotateCcw, X } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/api";
 import DataTable from "@/comparison/components/DataTable";
@@ -123,6 +123,83 @@ function selfComparisonNotice(comparison) {
   if (comparison.availability?.reason === "current_empty") return "当前范围无已确认场次，已保留上一周期证据，不计算差值。";
   if (comparison.availability?.reason === "baseline_empty") return "上一周期无已确认场次，保留当前范围证据，不计算差值。";
   return "两期均无已确认场次，调整范围后再试。";
+}
+
+function timeRangeLabel(startMinute, endMinute) {
+  if (!Number.isFinite(startMinute) || !Number.isFinite(endMinute)) return "时段待核查";
+  const time = (minute) => `${String(Math.floor(minute / 60) % 24).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+  return `${time(startMinute)}–${time(endMinute)}${endMinute >= 1440 ? " 次日" : ""}`;
+}
+
+function unresolvedPeriodLabel(period) {
+  return period === "baseline" ? "上一周期" : "当前范围";
+}
+
+function IdentityUnresolvedPanel({ summary, onResolve }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!summary?.sessionCount) return null;
+  const panelId = "streamer-comparison-identity-unresolved";
+  const sessionText = `${summary.sessionCount} 场直播待确认归属`;
+  const sheetText = `${summary.dataSheetCount} 张数据单`;
+  return (
+    <section
+      tabIndex="-1"
+      className="border border-ed-warning/40 bg-ed-warning-soft text-sm text-ed-warning focus:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus"
+      aria-label="待确认主播归属"
+    >
+      <button
+        type="button"
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        onClick={() => setExpanded((value) => !value)}
+        className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left hover:bg-ed-warning/10"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <CircleAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span><strong>{sessionText}</strong>，含 {sheetText}，暂不计入本次主播比较。</span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold underline">
+          {expanded ? "收起" : "查看并处理"}
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${expanded ? "rotate-180" : ""}`} aria-hidden="true" />
+        </span>
+      </button>
+      {expanded ? (
+        <div id={panelId} className="border-t border-ed-warning/30 px-3 py-3">
+          <p className="mb-2 text-xs text-ed-ink-soft">请为下列直播数据单补充实际主播。系统不会根据主播名称猜测归属。</p>
+          <ol className="space-y-2" aria-label="待确认主播归属的直播场次">
+            {(summary.items || []).map((item) => (
+              <li key={item.key} className="border border-ed-warning/30 bg-ed-surface px-3 py-2 text-ed-ink">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <strong>{item.businessDate} · {unresolvedPeriodLabel(item.period)} · {timeRangeLabel(item.startMinute, item.endMinute)}</strong>
+                  <span className="text-xs text-ed-muted">{item.accountName || "未标注账号"}</span>
+                </div>
+                <ul className="mt-2 divide-y divide-ed-border border-y border-ed-border text-xs">
+                  {(item.sheets || []).map((sheet, index) => {
+                    const targetSheetId = Number(sheet.identityTargetLiveSheetId);
+                    const canResolve = Number.isInteger(targetSheetId) && targetSheetId > 0;
+                    return (
+                      <li key={`${sheet.sourceSheetId || "unknown"}:${index}`} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                        <span>数据单 #{canResolve ? targetSheetId : sheet.sourceSheetId || "待核查"}{sheet.source === "qianchuan" ? "（对应直播数据单）" : ""}</span>
+                        <button
+                          type="button"
+                          disabled={!canResolve}
+                          onClick={() => onResolve({ ...item, sheet })}
+                          className="inline-flex min-h-9 items-center gap-1 rounded-md border border-ed-warning/50 px-2 text-xs font-semibold text-ed-warning hover:bg-ed-warning-soft disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
+                          {canResolve ? "补充实际主播" : "等待数据单定位"}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 function LoadingState() {
@@ -401,13 +478,16 @@ export default function StreamerComparisonPage() {
   const navigate = useNavigate();
   const requestIdRef = useRef(0);
   const resultSummaryRef = useRef(null);
+  const identityFeedbackRef = useRef(null);
   const focusResultAfterApplyRef = useRef(false);
   const draftRevisionRef = useRef(0);
   const [evidenceChooser, setEvidenceChooser] = useState(null);
   const [roomUndo, setRoomUndo] = useState(null);
+  const [identityResolutionFeedback, setIdentityResolutionFeedback] = useState("");
   const search = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const applied = useMemo(() => draftFromSearch(search), [search]);
   const appliedDimension = comparisonDimension(search);
+  const identityResolvedSheetId = positiveInteger(search.get("identityResolvedSheetId"));
   const returnTo = String(search.get("returnTo") || "").startsWith("/streamers") ? String(search.get("returnTo")) : "";
   const appliedDateRange = useMemo(() => resolveDraftRange(applied.range), [applied.range]);
   const appliedKey = [applied.source, applied.roomId || "", applied.mode, appliedDateRange.startDate, appliedDateRange.endDate, applied.streamerIds.join(",")].join(":");
@@ -424,6 +504,7 @@ export default function StreamerComparisonPage() {
     setDraft(applied);
     setDraftError("");
     setRoomUndo(null);
+    setIdentityResolutionFeedback("");
   }, [appliedKey]);
 
   const updateSearch = useCallback((patch) => {
@@ -523,6 +604,16 @@ export default function StreamerComparisonPage() {
   const table = useMemo(() => comparisonTable({ mode: resultMode, dimension: appliedDimension, source: resultSource, data: state.data, candidates: resultCandidates, selectedIds: resultDraft.streamerIds }), [appliedDimension, resultCandidates, resultDraft.streamerIds, resultMode, resultSource, state.data]);
   const history = useMemo(() => historyTable({ mode: resultMode, source: resultSource, data: state.data }), [resultMode, resultSource, state.data]);
 
+  useEffect(() => {
+    if (!identityResolvedSheetId || !hasCurrentData) return;
+    const remainingCount = state.data?.identityUnresolved?.sessionCount || 0;
+    setIdentityResolutionFeedback(remainingCount
+      ? `数据单 #${identityResolvedSheetId} 的实际主播已保存；当前仍有 ${remainingCount} 场直播待确认归属。`
+      : `数据单 #${identityResolvedSheetId} 的实际主播已保存；当前范围内已没有待确认归属的直播场次。`);
+    updateSearch({ identityResolvedSheetId: null });
+    requestAnimationFrame(() => identityFeedbackRef.current?.focus());
+  }, [hasCurrentData, identityResolvedSheetId, state.data, updateSearch]);
+
   const replaceDraft = (next) => {
     draftRevisionRef.current += 1;
     setRoomUndo(null);
@@ -579,6 +670,18 @@ export default function StreamerComparisonPage() {
     if (segments.length === 1 && openable.length === 1) return navigateEvidence(openable[0]);
     setEvidenceChooser({ row, trigger: document.activeElement });
   };
+  const openIdentityEditor = useCallback(({ businessDate, sheet }) => {
+    const sheetId = positiveInteger(sheet?.identityTargetLiveSheetId);
+    if (!sheetId) return;
+    const returnTo = `${location.pathname}${location.search}`;
+    const target = new URLSearchParams({
+      date: businessDate,
+      sheetId: String(sheetId),
+      openContext: "actual-streamer",
+      returnTo,
+    });
+    navigate(`/live-data?${target.toString()}`);
+  }, [location.pathname, location.search, navigate]);
 
   const activeMode = MODES.find((item) => item.id === draft.mode) || MODES[0];
   const appliedDescription = hasResultData
@@ -648,7 +751,6 @@ export default function StreamerComparisonPage() {
       {contextError ? <section role="alert" className="flex items-center justify-between gap-3 border border-ed-danger/40 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger"><span>直播间或主播名册读取失败：{contextError}</span><button type="button" onClick={loadContext} className="font-semibold underline">重试</button></section> : null}
       {state.error ? <section role="alert" className="flex items-center justify-between gap-3 border border-ed-danger/40 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger"><span>{state.error}{hasResultData ? "，保留上次成功结果。" : ""}</span><button type="button" onClick={loadOverview} className="font-semibold underline">重试</button></section> : null}
       {state.loading && hasResultData ? <section className="border border-ed-info/40 bg-ed-info-soft px-3 py-2 text-sm text-ed-info">正在更新对比，表内暂保留上一版已成功结果。</section> : null}
-      {hasCurrentData && state.data?.identityUnresolvedCount ? <section className="border border-ed-warning/40 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">身份未确认 {state.data.identityUnresolvedCount} 场：不参与主播比较，可到直播对比核查完整链证据。</section> : null}
       {hasCurrentData && missingSelectedIds.length ? <section className="border border-ed-warning/40 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">已保留 {missingSelectedIds.length} 位已选主播；他们在当前范围无已确认场次，不以 0 值参与平均或排序。</section> : null}
       {hasCurrentData && !missingSelectedIds.length && currentEmptySelectedIds.length ? <section className="border border-ed-warning/40 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">当前范围无已确认场次；已保留上一周期历史证据，所有差值均标记为不可计算。</section> : null}
       {selfComparison ? <section className="border border-ed-info/40 bg-ed-info-soft px-3 py-2 text-sm text-ed-info">当前范围 {selfComparison.currentRange?.startDate} 至 {selfComparison.currentRange?.endDate}（{selfComparison.currentRange?.dayCount} 天） · 对比上一周期 {selfComparison.baselineRange?.startDate} 至 {selfComparison.baselineRange?.endDate}。{selfComparisonNotice(selfComparison)}</section> : null}
@@ -663,6 +765,8 @@ export default function StreamerComparisonPage() {
               <span className="rounded-md bg-ed-surface-soft px-2 py-1 text-xs text-ed-muted">历史证据 {history.rows.length} 场</span>
             </header>
             {resultNotCurrentIds.length ? <p className="border-b border-ed-warning/30 bg-ed-warning-soft px-3 py-2 text-xs text-ed-warning">该结果按原直播间与原选择生成；其中 {resultNotCurrentIds.length} 位主播已不在当前可选名册，结果仍保留作历史核查。</p> : null}
+            {identityResolutionFeedback ? <section ref={identityFeedbackRef} tabIndex="-1" role="status" aria-live="polite" className="border-b border-ed-success/30 bg-ed-success-soft px-3 py-2 text-sm text-ed-success focus:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus">{identityResolutionFeedback}</section> : null}
+            {hasCurrentData ? <IdentityUnresolvedPanel summary={state.data?.identityUnresolved} onResolve={openIdentityEditor} /> : null}
             <div className="flex flex-wrap gap-1 px-3 py-2" role="tablist" aria-label="分析维度">
               {DIMENSIONS.map((item) => {
                 const active = appliedDimension === item.id;

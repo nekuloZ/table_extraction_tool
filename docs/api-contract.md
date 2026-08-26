@@ -294,6 +294,8 @@
 
 主播比较接口只接受稳定 `roomId` 和 `streamerId`；不能以 `hostName` 作为身份或聚合参数。`streamerIds` 是最多四个逗号分隔的正整数；`mode=inter` 严格要求 2–4 位，`mode=self` 严格要求 1 位。服务端校验 `startDate/endDate` 为真实日期，自比当前范围不超过 31 个自然日，并返回 `comparison.currentRange`、`comparison.baselineRange` 与 `comparison.availability`。主播比较界面先按直播间读取完整配置名册，再选择主播；名册中的已选主播即使两个期间均无已确认场次，也在 `missingSelectedStreamerIds` 返回，不以零值参与聚合、平均或排序。若仅当前期无场次，`currentEmptySelectedStreamerIds` 与 `availability.reason=current_empty` 会保留上一周期证据。`focusStreamerId` 可用于兼容主播详情深链；若它同时属于 `streamerIds`，即使当前范围无场次也不报错。`accountName` 保留为接口兼容的精确范围条件，新的主播比较界面将账号作为分析维度而不是前置筛选。非法日期、无效来源、模式不合法、主播人数不合法或自比超过 31 天返回明确 4xx。
 
+两接口同时返回 `identityUnresolved` 与兼容计数 `identityUnresolvedCount`。前者的 `sessionCount` 是待确认的**直播场次**数，而非数据单数；`dataSheetCount` 是可编辑实际直播数据单的去重计数；`items[]` 按 `period=current|baseline + accountKey + hostSessionId` 定位场次，并提供日期、直播间、账号、时段和 `sheets[]`。每个来源数据单保留其自身 `sourceSheetId` 与 `coverageStatus`，并在可定位时返回 `liveDataSheetId`、`topologyLiveSheetId` 和唯一可写的 `identityTargetLiveSheetId`。客户端只能使用该目标 ID 打开现有实际主播编辑器；无法定位时保持不可操作，不能凭名称猜测、创建副本编辑器或把它计入主播比较。
+
 自比返回的 `selectedProfiles[]`、`breakdowns.accounts[]` 与 `breakdowns.slots[]` 均包含 `metrics`（当前）、`baselineMetrics`（上一周期）、`comparisonMetrics`（服务端差值/相对变化）和 `availability`。账号行另返回稳定 `accountKey` 与 `alignmentStatus`：`account_id`、`fallback_room_name`、`identity_incomplete` 或 `identity_conflict`。历史行返回 `period=current|baseline`、稳定 `historyKey=period + accountKey + hostSessionId` 以及逐段 `evidenceSegments[]`；只有一段 `included + sourceSheetId` 可直接打开，多段或不完整证据必须由界面明确选择，零段可打开证据保持非交互。`breakdowns.slotExcluded` 按两期给出缺少可靠开播时间而未进入固定 2 小时分段的数量与原因。
 
 `source=live|qianchuan` 决定唯一指标来源。千川缺单返回 `missing_source` / `待补录`，绝不回退直播指标；连续链仍统一以直播数据单的有效 `predecessorSheetId` 事实构建。两接口均为只读，不产生评分、异常解释、分享或数据单写入。

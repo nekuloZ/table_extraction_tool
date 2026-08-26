@@ -152,6 +152,9 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   const visualRunner = fs.readFileSync(path.join(__dirname, "..", "scripts", "verify-frontend-design.js"), "utf8");
   const schema = fs.readFileSync(path.join(comparisonRoot, "comparisonMetricSchema.js"), "utf8");
   const roster = fs.readFileSync(path.join(root, "streamers", "components", "StreamerRosterList.jsx"), "utf8");
+  const dataTable = fs.readFileSync(path.join(comparisonRoot, "components", "DataTable.jsx"), "utf8");
+  const liveDataView = fs.readFileSync(path.join(root, "views", "LiveDataView.jsx"), "utf8");
+  const sheetContext = fs.readFileSync(path.join(root, "sheets", "sheetDomainContext.js"), "utf8");
 
   assert.match(router, /\/streamers\/:streamerId/);
   assert.doesNotMatch(router, /\/streamers\/:hostName/);
@@ -175,6 +178,10 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(page, /allowedTypeIds=\{COMPARISON_RANGE_TYPE_IDS\}/);
   assert.match(page, /accountName: null/);
   assert.match(page, /表内暂保留上一版已成功结果/);
+  assert.match(page, /IdentityUnresolvedPanel/);
+  assert.match(page, /identityTargetLiveSheetId/);
+  assert.match(page, /openContext: "actual-streamer"/);
+  assert.match(page, /identityResolutionFeedback/);
   assert.match(page, /const appliedRequest = useMemo/);
   assert.match(page, /appliedRequest = useMemo\([\s\S]*?\[appliedKey\]/);
   assert.match(page, /row\.historyKey \|\| row\.hostSessionId/);
@@ -188,6 +195,9 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(presentation, /breakdowns\?\.slots/);
   assert.match(presentation, /固定 2 小时时段/);
   assert.match(presentation, /comparisonMetrics/);
+  assert.match(presentation, /metricGroupsForSource/);
+  assert.match(presentation, /type: "comparison"/);
+  assert.match(presentation, /主播 \/ 周期/);
   assert.match(presentation, /百分点/);
   assert.match(presentation, /identity_conflict/);
   assert.match(api, /mode/);
@@ -195,8 +205,15 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(visualRunner, /streamer-comparison-self/);
   assert.match(visualRunner, /streamerOverviewRequests/);
   assert.match(visualRunner, /extra overview or availability request/);
+  assert.match(visualRunner, /fixedLeftRetained/);
   assert.doesNotMatch(page, /variant="compact"/);
   assert.match(schema, /qianchuanCostPerThousandExposure/);
+  assert.match(dataTable, /buildColumnGroups/);
+  assert.match(dataTable, /scope="colgroup"/);
+  assert.match(dataTable, /左右滑动查看完整字段/);
+  assert.match(liveDataView, /identityResolvedReturnTo/);
+  assert.match(liveDataView, /focusActualStreamer/);
+  assert.match(sheetContext, /streamerComparisonReturnTo/);
   assert.doesNotMatch(page, /score|rating|anomaly/i);
   assert.match(roster, /streamerId\(streamer\)/);
 });

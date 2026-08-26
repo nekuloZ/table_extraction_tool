@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { minuteToInput, inputToMinute } from "@/lib/date";
 import { accountOptionsForRoom, configuredAccountNames } from "@/lib/roomAccounts";
@@ -11,6 +11,7 @@ export function ContextDialog({
   rooms,
   streamers,
   onSave,
+  focusActualStreamer = false,
 }) {
   const [roomName, setRoomName] = useState("");
   const [hostName, setHostName] = useState("");
@@ -21,6 +22,7 @@ export function ContextDialog({
   const [end, setEnd] = useState("");
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
+  const actualStreamerRef = useRef(null);
 
   useEffect(() => {
     if (!sheet) return;
@@ -108,7 +110,11 @@ export function ContextDialog({
 
   return (
     <Transition show={isOpen} as={Fragment}>
-      <Dialog onClose={onClose} className="relative z-50">
+      <Dialog
+        onClose={onClose}
+        className="relative z-50"
+        initialFocus={focusActualStreamer ? actualStreamerRef : undefined}
+      >
         <Transition.Child
           as={Fragment}
           enter="ease-out duration-200"
@@ -162,6 +168,7 @@ export function ContextDialog({
                       实际主播
                     </span>
                     <select
+                      ref={actualStreamerRef}
                       value={actualStreamerId}
                       onChange={(e) => handleActualStreamerChange(e.target.value)}
                       className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"

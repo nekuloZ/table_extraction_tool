@@ -42,7 +42,27 @@ test("数据单域链接保留日期、房间和直播数据单标识，并兼�
   );
   assert.deepEqual(
     parseSheetDomainContext("?date=2026-08-21&room=%E6%82%A6%E5%AE%B6&liveSheetId=42&sheetId=8&candidateId=9", "2026-08-22"),
-    { date: "2026-08-21", room: "悦家", liveSheetId: 42, sheetId: 8, candidateId: 9 }
+    {
+      date: "2026-08-21",
+      room: "悦家",
+      liveSheetId: 42,
+      sheetId: 8,
+      candidateId: 9,
+      openContext: "",
+      returnTo: "",
+    }
+  );
+  assert.deepEqual(
+    parseSheetDomainContext("?date=2026-08-21&sheetId=8&openContext=actual-streamer&returnTo=%2Fstreamer-comparison%3FroomId%3D1", "2026-08-22"),
+    {
+      date: "2026-08-21",
+      room: "",
+      liveSheetId: null,
+      sheetId: 8,
+      candidateId: null,
+      openContext: "actual-streamer",
+      returnTo: "/streamer-comparison?roomId=1",
+    }
   );
 });
 

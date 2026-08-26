@@ -1022,6 +1022,7 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
   if (!overviewLabel) throw new Error("streamer comparison overview tab is missing");
   const dimensions = [overviewLabel, "按账号", "按场次", "按时段"];
   const screenshots = [];
+  const tableAudits = [];
   for (const label of dimensions) {
     const clicked = await page.evaluate((expected) => {
       const button = [...document.querySelectorAll('[role="tab"]')].find(
@@ -1040,6 +1041,33 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
       label
     );
     await new Promise((resolve) => setTimeout(resolve, 180));
+    const tableAudit = await page.evaluate(async () => {
+      const scroller = document.querySelector('[aria-label="数据对比表横向滚动区域"]');
+      if (!scroller) return { present: false };
+      scroller.scrollIntoView({ block: "center" });
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const fixedHeader = [...scroller.querySelectorAll("thead tr:last-child th")]
+        .find((node) => getComputedStyle(node).position === "sticky");
+      const scrollable = scroller.scrollWidth > scroller.clientWidth;
+      const previousScrollLeft = scroller.scrollLeft;
+      if (scrollable) scroller.scrollLeft = Math.min(180, scroller.scrollWidth - scroller.clientWidth);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const containerRect = scroller.getBoundingClientRect();
+      const fixedRect = fixedHeader?.getBoundingClientRect();
+      const fixedLeftRetained = Boolean(fixedRect)
+        && Math.abs(fixedRect.left - containerRect.left) <= 2;
+      scroller.scrollLeft = previousScrollLeft;
+      return {
+        present: true,
+        scrollable,
+        fixedHeaderPresent: Boolean(fixedHeader),
+        fixedLeftRetained,
+      };
+    });
+    if (!tableAudit.present || !tableAudit.scrollable || !tableAudit.fixedHeaderPresent || !tableAudit.fixedLeftRetained) {
+      throw new Error(`streamer comparison table lost horizontal or fixed-column behavior: ${JSON.stringify(tableAudit)}`);
+    }
+    tableAudits.push(tableAudit);
     const screenshot = path.join("screens", `${item.id}--streamer-${dimensions.indexOf(label) + 1}.png`);
     await page.screenshot({
       path: path.join(outputDir, screenshot),
@@ -1096,6 +1124,7 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
     chooserAudit,
     focusReturned,
     screenshots,
+    tableAudits: dimensions.map((label, index) => ({ label, ...tableAudits[index] })),
   };
 }
 

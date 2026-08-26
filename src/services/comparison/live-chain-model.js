@@ -155,6 +155,7 @@ function sourceSheetOutput(sheet) {
     endMinute: sheet.endMinute,
     timeEvidenceStatus: sheet.timeEvidenceStatus,
     timeEvidenceSource: sheet.timeEvidenceSource,
+    liveDataSheetId: sheet.liveDataSheetId,
     topologyLiveSheetId: sheet.topologyLiveSheetId,
     predecessorLiveSheetId: sheet.predecessorLiveSheetId,
     occurrenceState: sheet.occurrenceState,

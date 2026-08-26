@@ -130,8 +130,17 @@ function buildDisplayColumns(columns, columnState) {
   const ordered = columnState.order
     .map((key) => map.get(key))
     .filter((col) => col && !hidden.has(col.key));
+  const fixedLocked = ordered
+    .map((col, index) => ({ col, index }))
+    .filter(({ col }) => fixed.has(col.key) && col.fixedLocked === true)
+    .sort((left, right) =>
+      Number(left.col.fixedOrder ?? Number.MAX_SAFE_INTEGER) -
+      Number(right.col.fixedOrder ?? Number.MAX_SAFE_INTEGER) ||
+      left.index - right.index
+    )
+    .map(({ col }) => col);
   return [
-    ...ordered.filter((col) => fixed.has(col.key) && col.fixedLocked === true),
+    ...fixedLocked,
     ...ordered.filter((col) => fixed.has(col.key) && col.fixedLocked !== true),
     ...ordered.filter((col) => !fixed.has(col.key)),
   ];
@@ -146,6 +155,20 @@ function buildStickyOffsets(displayColumns, fixedKeys) {
     left += getColumnWidth(col);
   }
   return offsets;
+}
+
+function buildColumnGroups(displayColumns) {
+  const groups = [];
+  for (const column of displayColumns) {
+    const label = String(column.group || "比较字段");
+    const previous = groups[groups.length - 1];
+    if (previous?.label === label) {
+      previous.columns.push(column);
+    } else {
+      groups.push({ label, columns: [column] });
+    }
+  }
+  return groups;
 }
 
 function alignmentClass(col) {
@@ -165,6 +188,20 @@ function cellClassName(col, value, row, entry) {
 }
 
 function cellTitle(value, formatted) {
+  if (formatted?.type === "comparison") {
+    return [
+      `当前 ${formatted.current || "无场次"}`,
+      `前期 ${formatted.baseline || "无场次"}`,
+      `变化 ${formatted.delta || "不可计算"}`,
+      `环比 ${formatted.relative || "不可计算"}`,
+    ].join(" · ");
+  }
+  if (formatted?.type === "pair") {
+    return [`当前 ${formatted.current || "无场次"}`, `前期 ${formatted.baseline || "无场次"}`].join(" · ");
+  }
+  if (formatted?.type === "context") {
+    return [formatted.primary, formatted.secondary].filter(Boolean).join(" · ");
+  }
   if (
     typeof formatted === "string" ||
     typeof formatted === "number" ||
@@ -180,6 +217,40 @@ function cellTitle(value, formatted) {
     return String(value);
   }
   return undefined;
+}
+
+function isStructuredCell(value) {
+  return value?.type === "comparison" || value?.type === "context" || value?.type === "pair";
+}
+
+function structuredCell(value) {
+  if (value?.type === "comparison") {
+    return (
+      <span className="grid w-full min-w-0 grid-cols-2 gap-x-3 gap-y-0.5 font-mono text-xs leading-5 tabular-nums">
+        <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">当前</span>{value.current}</span>
+        <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">前期</span>{value.baseline}</span>
+        <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">变化</span>{value.delta}</span>
+        <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">环比</span>{value.relative}</span>
+      </span>
+    );
+  }
+  if (value?.type === "context") {
+    return (
+      <span className="flex min-w-0 flex-col gap-0.5 text-left leading-5">
+        <strong className="truncate font-semibold text-ed-ink">{value.primary}</strong>
+        <span className="truncate text-xs text-ed-muted">{value.secondary}</span>
+      </span>
+    );
+  }
+  if (value?.type === "pair") {
+    return (
+      <span className="grid w-full min-w-0 grid-cols-2 gap-x-3 font-mono text-xs leading-5 tabular-nums">
+        <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">当前</span>{value.current}</span>
+        <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">前期</span>{value.baseline}</span>
+      </span>
+    );
+  }
+  return null;
 }
 
 function anomalyReasonsFor(row) {
@@ -246,6 +317,8 @@ export default function DataTable({
   const settingsEnabled = enableColumnSettings ?? Boolean(tableId);
   const settingsDialogId =
     "comparison-column-settings-" + comparisonDomToken(tableId || "table");
+  const scrollHintId =
+    "comparison-table-scroll-hint-" + comparisonDomToken(tableId || "table");
   const columnsSignature = columns.map((col) => col.key).join("|");
   const expandedControlled = expandedRowKeys !== undefined;
   const rowKeyResolverRef = useRef(null);
@@ -423,6 +496,11 @@ export default function DataTable({
     () => buildDisplayColumns(columns, columnState),
     [columns, columnState]
   );
+  const columnGroups = useMemo(
+    () => buildColumnGroups(displayColumns),
+    [displayColumns]
+  );
+  const showColumnGroups = columnGroups.length > 1;
   const fixedKeys = useMemo(() => new Set(columnState.fixed), [columnState.fixed]);
   const stickyOffsets = useMemo(
     () => buildStickyOffsets(displayColumns, fixedKeys),
@@ -547,6 +625,21 @@ export default function DataTable({
     return style;
   }
 
+  function groupHeaderStyle(group) {
+    const width = group.columns.reduce((sum, col) => sum + getColumnWidth(col), 0);
+    const allFixed = group.columns.every((col) => fixedKeys.has(col.key));
+    const style = {
+      minWidth: `${width}px`,
+      width: `${width}px`,
+      maxWidth: `${width}px`,
+    };
+    if (allFixed) {
+      style.position = "sticky";
+      style.left = `${stickyOffsets.get(group.columns[0]?.key) || 0}px`;
+    }
+    return { style, allFixed };
+  }
+
   function fixedCellClass(col, isHeader, depth = 0) {
     if (!fixedKeys.has(col.key)) return "";
     return [
@@ -600,12 +693,13 @@ export default function DataTable({
           const isAnomalyAnchor = isFirstColumn && entry.hasAnomaly;
           const title = cellTitle(value, formatted);
           const customCellClassName = cellClassName(col, value, row, entry);
+          const structured = isStructuredCell(formatted);
           return (
             <td
               key={col.key}
               className={[
                 "px-2 py-1.5 text-[13px] leading-tight text-ed-ink",
-                col.truncate === false
+                structured || col.truncate === false
                   ? "whitespace-normal align-top"
                   : "whitespace-nowrap",
                 col.mono === false ? "" : "font-mono",
@@ -619,8 +713,8 @@ export default function DataTable({
             >
               <span
                 className={[
-                  "inline-flex min-w-0 gap-1.5",
-                  col.truncate === false ? "items-start" : "items-center",
+                  structured ? "flex w-full min-w-0 gap-1.5" : "inline-flex min-w-0 gap-1.5",
+                  structured || col.truncate === false ? "items-start" : "items-center",
                   alignmentClass(col) === "text-right"
                     ? "justify-end"
                     : alignmentClass(col) === "text-center"
@@ -667,14 +761,16 @@ export default function DataTable({
                     {anomalyAnchorLabel(entry)}
                   </button>
                 ) : null}
-                <span
-                  className={
-                    col.truncate === false ? "min-w-0 flex-1" : "min-w-0 truncate"
-                  }
-                  title={title}
-                >
-                  {formatted}
-                </span>
+                {structured ? structuredCell(formatted) : (
+                  <span
+                    className={
+                      col.truncate === false ? "min-w-0 flex-1" : "min-w-0 truncate"
+                    }
+                    title={title}
+                  >
+                    {formatted}
+                  </span>
+                )}
               </span>
             </td>
           );
@@ -821,19 +917,49 @@ export default function DataTable({
         </div>
       ) : null}
 
+      <p id={scrollHintId} className="border-b border-ed-border px-3 py-1.5 text-[11px] text-ed-muted sm:hidden">
+        左右滑动查看完整字段；已固定的比较对象始终保留在左侧。
+      </p>
       <div
         tabIndex={0}
         aria-label="数据对比表横向滚动区域"
+        aria-describedby={scrollHintId}
         className="overflow-auto"
         style={maxHeight ? { maxHeight } : undefined}
       >
         <table className="w-full table-fixed text-sm" style={{ minWidth: `${tableMinWidth}px` }}>
+          <colgroup>
+            {displayColumns.map((column) => (
+              <col key={column.key} style={{ width: `${getColumnWidth(column)}px` }} />
+            ))}
+          </colgroup>
           <thead
             className={[
               "bg-ed-surface-soft",
               maxHeight ? "sticky top-0 z-20" : "",
             ].join(" ")}
           >
+            {showColumnGroups ? (
+              <tr>
+                {columnGroups.map((group) => {
+                  const { style, allFixed } = groupHeaderStyle(group);
+                  return (
+                    <th
+                      key={`${group.label}:${group.columns[0]?.key || "group"}`}
+                      colSpan={group.columns.length}
+                      scope="colgroup"
+                      className={[
+                        "border-b border-r border-ed-border px-2 py-1.5 text-left text-[11px] font-semibold text-ed-muted",
+                        allFixed ? "z-20 bg-ed-surface-soft" : "",
+                      ].join(" ")}
+                      style={style}
+                    >
+                      {group.label}
+                    </th>
+                  );
+                })}
+              </tr>
+            ) : null}
             <tr>
               {displayColumns.map((col) => {
                 const isSorted = sortKey === col.key;
@@ -847,9 +973,10 @@ export default function DataTable({
                 const isFixed = fixedKeys.has(col.key);
                 const ariaSort = comparisonAriaSort(canSort, isSorted, sortDirection);
                 return (
-                  <th
-                    key={col.key}
-                    aria-sort={ariaSort}
+                    <th
+                      key={col.key}
+                      aria-sort={ariaSort}
+                      scope="col"
                     tabIndex={canSort ? 0 : undefined}
                     draggable={canDrag}
                     onDragStart={(event) => handleDragStart(event, col.key)}

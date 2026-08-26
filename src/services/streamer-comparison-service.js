@@ -174,12 +174,12 @@ function availabilityResponseItem(streamerId, availability) {
   };
 }
 
-function scopeIdentityUnresolvedCount(scope) {
-  return Number(scope?.data?.coverage?.identity_unresolved || 0);
-}
-
 function evidenceSegment(sheet = {}) {
   const sourceSheetId = Number(sheet.sourceSheetId);
+  const rawLiveDataSheetId = sheet.liveDataSheetId;
+  const rawTopologyLiveSheetId = sheet.topologyLiveSheetId;
+  const liveDataSheetId = Number(rawLiveDataSheetId);
+  const topologyLiveSheetId = Number(rawTopologyLiveSheetId);
   return {
     sourceSheetId: Number.isInteger(sourceSheetId) ? sourceSheetId : null,
     scheduleEntryId: Number.isInteger(sheet.scheduleEntryId) ? sheet.scheduleEntryId : null,
@@ -192,6 +192,74 @@ function evidenceSegment(sheet = {}) {
     accountName: String(sheet.accountName || ""),
     startMinute: Number.isFinite(sheet.startMinute) ? sheet.startMinute : null,
     endMinute: Number.isFinite(sheet.endMinute) ? sheet.endMinute : null,
+    liveDataSheetId: Number.isInteger(liveDataSheetId) && liveDataSheetId > 0 ? liveDataSheetId : null,
+    topologyLiveSheetId: Number.isInteger(topologyLiveSheetId) && topologyLiveSheetId > 0 ? topologyLiveSheetId : null,
+  };
+}
+
+function identityTargetLiveSheetId(sheet = {}) {
+  const liveDataSheetId = Number(sheet.liveDataSheetId);
+  if (Number.isInteger(liveDataSheetId) && liveDataSheetId > 0) {
+    return liveDataSheetId;
+  }
+  const topologyLiveSheetId = Number(sheet.topologyLiveSheetId);
+  if (Number.isInteger(topologyLiveSheetId) && topologyLiveSheetId > 0) {
+    return topologyLiveSheetId;
+  }
+  if (sheet.source === "live") {
+    const sourceSheetId = Number(sheet.sourceSheetId);
+    return Number.isInteger(sourceSheetId) && sourceSheetId > 0 ? sourceSheetId : null;
+  }
+  return null;
+}
+
+function identityUnresolvedItem(session, period = "current") {
+  const sheets = (session.sheets || [])
+    .filter((sheet) => !isStableStreamerId(sheet?.streamerId))
+    .map((sheet) => ({
+      ...evidenceSegment(sheet),
+      identityTargetLiveSheetId: identityTargetLiveSheetId(sheet),
+    }));
+  return {
+    key: `${period}:${session.accountKey}:${session.hostSessionId}`,
+    period,
+    hostSessionId: session.hostSessionId,
+    businessDate: session.businessDate,
+    roomId: session.roomId,
+    roomName: session.roomName,
+    accountId: session.accountId,
+    accountName: session.accountName,
+    startMinute: session.startMinute,
+    endMinute: session.endMinute,
+    sheets,
+  };
+}
+
+function identityUnresolvedForScope(scope, period = "current") {
+  return flattenHostSessions(scope?.data?.accounts || [])
+    .filter((session) => !isStableStreamerId(session?.streamerId))
+    .map((session) => identityUnresolvedItem(session, period))
+    .sort((left, right) =>
+      absoluteSessionEnd(right.businessDate, right.endMinute) -
+      absoluteSessionEnd(left.businessDate, left.endMinute) ||
+      left.period.localeCompare(right.period)
+    );
+}
+
+function identityUnresolvedSummary(items = []) {
+  const dataSheetIds = new Set();
+  for (const item of items) {
+    for (const sheet of item.sheets || []) {
+      const dataSheetId = Number(sheet.identityTargetLiveSheetId);
+      if (Number.isInteger(dataSheetId) && dataSheetId > 0) {
+        dataSheetIds.add(dataSheetId);
+      }
+    }
+  }
+  return {
+    sessionCount: items.length,
+    dataSheetCount: dataSheetIds.size,
+    items,
   };
 }
 
@@ -667,6 +735,10 @@ function createStreamerComparisonService({ chainsService } = {}) {
       );
       const rosterIds = new Set([...currentById.keys(), ...baselineById.keys()]);
       const selectedProfile = selectedProfiles[0] || null;
+      const identityUnresolved = identityUnresolvedSummary([
+        ...identityUnresolvedForScope(currentScope, "current"),
+        ...identityUnresolvedForScope(baselineScope, "baseline"),
+      ]);
 
       return {
         mode: comparisonMode,
@@ -677,9 +749,8 @@ function createStreamerComparisonService({ chainsService } = {}) {
           current: currentScope.data.coverage,
           baseline: baselineScope.data.coverage,
         },
-        identityUnresolvedCount:
-          (currentScope.data.coverage?.identity_unresolved || 0) +
-          (baselineScope.data.coverage?.identity_unresolved || 0),
+        identityUnresolved,
+        identityUnresolvedCount: identityUnresolved.sessionCount,
         accounts: accountNames(currentScope, baselineScope),
         roster: [...rosterIds]
           .map((streamerId) => rosterItem(comparePeriodItem(
@@ -758,13 +829,17 @@ function createStreamerComparisonService({ chainsService } = {}) {
       sourceSheets: scope.sourceSheets,
       streamerIds: historyProfiles.map((profile) => profile.streamerId),
     });
+    const identityUnresolved = identityUnresolvedSummary(
+      identityUnresolvedForScope(scope)
+    );
 
     return {
       mode: comparisonMode,
       source,
       scope: scopeSummary(scope),
       coverage: scope.data.coverage,
-      identityUnresolvedCount: scope.data.coverage?.identity_unresolved || 0,
+      identityUnresolved,
+      identityUnresolvedCount: identityUnresolved.sessionCount,
       accounts: accountNames(scope),
       roster: profiles.map(rosterItem),
       selectedProfiles,
@@ -822,6 +897,10 @@ function createStreamerComparisonService({ chainsService } = {}) {
           },
         }];
       }));
+      const identityUnresolved = identityUnresolvedSummary([
+        ...identityUnresolvedForScope(currentScope, "current"),
+        ...identityUnresolvedForScope(baselineScope, "baseline"),
+      ]);
       return {
         scope: availabilityScope({
           source,
@@ -830,14 +909,17 @@ function createStreamerComparisonService({ chainsService } = {}) {
           currentRange: ranges.currentRange,
           baselineRange: ranges.baselineRange,
         }),
-        identityUnresolvedCount:
-          scopeIdentityUnresolvedCount(currentScope) + scopeIdentityUnresolvedCount(baselineScope),
+        identityUnresolved,
+        identityUnresolvedCount: identityUnresolved.sessionCount,
         availabilityByStreamerId,
       };
     }
 
     const scope = await chainsService.loadScope(scopeParams);
     const byStreamerId = observedAvailability(scope.data.accounts);
+    const identityUnresolved = identityUnresolvedSummary(
+      identityUnresolvedForScope(scope)
+    );
     return {
       scope: availabilityScope({
         source,
@@ -845,7 +927,8 @@ function createStreamerComparisonService({ chainsService } = {}) {
         scope,
         currentRange: { startDate, endDate },
       }),
-      identityUnresolvedCount: scopeIdentityUnresolvedCount(scope),
+      identityUnresolved,
+      identityUnresolvedCount: identityUnresolved.sessionCount,
       availabilityByStreamerId: Object.fromEntries([...byStreamerId].map(
         ([streamerId, availability]) => [
           streamerId,

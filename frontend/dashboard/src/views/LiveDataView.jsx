@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Layout } from "@/components/Layout";
 import { api } from "@/api";
 import { useSheets } from "@/live-data/hooks/useSheets";
@@ -23,8 +24,15 @@ import { buildRoomTabs } from "@/live-data/lib/sheets";
 import { resolveDomainSheetContext } from "@/sheets/sheetDomainContext";
 import { Download } from "lucide-react";
 
+function identityResolvedReturnTo(returnTo, sheetId) {
+  const url = new URL(returnTo, window.location.origin);
+  url.searchParams.set("identityResolvedSheetId", String(sheetId));
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 export function LiveDataView() {
   const [initialDeepLink] = useState(sheetDeepLink);
+  const navigate = useNavigate();
   const [selectedDate, setSelectedDate] = useState(() => initialDeepLink.date);
   const [viewMode, setViewMode] = useState("day");
   const [pendingWeekSelection, setPendingWeekSelection] = useState(null);
@@ -40,6 +48,7 @@ export function LiveDataView() {
   const detailFocusRef = useRef(null);
   const selectedItemRef = useRef(null);
   const deepLinkHandledRef = useRef(false);
+  const contextAutoOpenedRef = useRef(false);
   const [contextSyncReady, setContextSyncReady] = useState(
     () => !initialDeepLink.liveSheetId && !initialDeepLink.sheetId && !initialDeepLink.room
   );
@@ -168,6 +177,17 @@ export function LiveDataView() {
   }, [day.sheets, handleSheetSelect, hasLoadedCurrentDate, initialDeepLink, selectedDate, setSelectedRoom]);
 
   useEffect(() => {
+    if (
+      initialDeepLink.openContext !== "actual-streamer" ||
+      contextAutoOpenedRef.current ||
+      !contextSyncReady ||
+      !selectedSheet
+    ) return;
+    contextAutoOpenedRef.current = true;
+    setContextOpen(true);
+  }, [contextSyncReady, initialDeepLink.openContext, selectedSheet]);
+
+  useEffect(() => {
     if (!hasLoadedCurrentDate || !contextSyncReady) return;
     replaceSheetDomainContext({
       date: selectedDate,
@@ -218,6 +238,9 @@ export function LiveDataView() {
 
   const handleContextSave = async ({ context }) => {
     await saveActualInfo({ context });
+    if (initialDeepLink.openContext === "actual-streamer" && initialDeepLink.returnTo && selectedSheet?.id) {
+      navigate(identityResolvedReturnTo(initialDeepLink.returnTo, selectedSheet.id), { replace: true });
+    }
   };
   const handleCreateActualSegment = async (range) => {
     const created = await createActualSegment(range);
@@ -418,6 +441,7 @@ export function LiveDataView() {
         rooms={rooms}
         streamers={streamers}
         onSave={handleContextSave}
+        focusActualStreamer={initialDeepLink.openContext === "actual-streamer"}
       />
       <ActualSegmentDialog
         isOpen={actualSegmentOpen}
