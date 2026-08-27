@@ -265,11 +265,14 @@ function availabilityForCandidate({ candidateId, mode, state, data, scopeReady }
   }
   const value = observed?.self;
   if (!value) return { tone: "warning", text: "当前与上一周期均无已确认场次" };
-  if (value.comparisonEligible) {
+  const currentAvailable = value.current?.status === "confirmed" && value.current.confirmedSessionCount > 0;
+  const baselineAvailable = value.baseline?.status === "confirmed" && value.baseline.confirmedSessionCount > 0;
+  if (value.comparisonEligible && currentAvailable && baselineAvailable) {
     return { tone: "success", text: `当前 ${value.current.confirmedSessionCount} 场 · 上期 ${value.baseline.confirmedSessionCount} 场` };
   }
-  const current = value.current?.status === "confirmed" ? `当前 ${value.current.confirmedSessionCount} 场` : "当前不可比";
-  const baseline = value.baseline?.status === "confirmed" ? `上期 ${value.baseline.confirmedSessionCount} 场` : "上期不可比";
+  if (currentAvailable) return { tone: "success", text: `当前 ${value.current.confirmedSessionCount} 场 · 上期暂无已确认场次（可查看当前）` };
+  const current = "当前无已确认场次";
+  const baseline = baselineAvailable ? `上期 ${value.baseline.confirmedSessionCount} 场` : "上期无已确认场次";
   return { tone: "warning", text: `${current} · ${baseline}` };
 }
 
@@ -297,9 +300,19 @@ function availabilityEligibility({ draft, rangeMessage, availability, expectedAv
       : { eligible: true, reason: "已确认场次齐全，可开始对比。" };
   }
   const item = observed[draft.streamerIds[0]]?.self;
-  return item?.comparisonEligible
-    ? { eligible: true, reason: "当前范围与上一周期均有已确认场次。" }
-    : { eligible: false, reason: "主播自比需要当前范围与上一周期均有已确认场次。" };
+  const currentAvailable = item?.current?.status === "confirmed" && item.current.confirmedSessionCount > 0;
+  const baselineAvailable = item?.baseline?.status === "confirmed" && item.baseline.confirmedSessionCount > 0;
+  if (!currentAvailable) {
+    return { eligible: false, reason: "主播自比需要当前范围至少有 1 场已确认场次。" };
+  }
+  if (item?.comparisonEligible && baselineAvailable) {
+    return { eligible: true, view: "comparison", reason: "当前范围与上一周期均有已确认场次。" };
+  }
+  return {
+    eligible: true,
+    view: "current-only",
+    reason: "上一周期暂无已确认场次，将只展示当前范围数据。",
+  };
 }
 
 function draftSelectionNames(candidates, streamerIds) {
@@ -600,9 +613,12 @@ export default function StreamerComparisonPage() {
   const isFirstLoad = state.loading && !state.data;
   const missingSelectedIds = hasCurrentData ? state.data?.missingSelectedStreamerIds || [] : [];
   const currentEmptySelectedIds = hasCurrentData ? state.data?.currentEmptySelectedStreamerIds || [] : [];
-  const selfComparison = hasCurrentData && resultMode === "self" ? state.data?.comparison : null;
-  const table = useMemo(() => comparisonTable({ mode: resultMode, dimension: appliedDimension, source: resultSource, data: state.data, candidates: resultCandidates, selectedIds: resultDraft.streamerIds }), [appliedDimension, resultCandidates, resultDraft.streamerIds, resultMode, resultSource, state.data]);
-  const history = useMemo(() => historyTable({ mode: resultMode, source: resultSource, data: state.data }), [resultMode, resultSource, state.data]);
+  const resultSelfComparison = hasResultData && resultMode === "self" ? state.data?.comparison : null;
+  const currentOnlySelfResult = resultSelfComparison?.availability?.status === "missing_baseline";
+  const presentationMode = currentOnlySelfResult ? "current" : resultMode;
+  const selfComparison = hasCurrentData ? resultSelfComparison : null;
+  const table = useMemo(() => comparisonTable({ mode: presentationMode, dimension: appliedDimension, source: resultSource, data: state.data, candidates: resultCandidates, selectedIds: resultDraft.streamerIds }), [appliedDimension, presentationMode, resultCandidates, resultDraft.streamerIds, resultSource, state.data]);
+  const history = useMemo(() => historyTable({ mode: presentationMode, source: resultSource, data: state.data }), [presentationMode, resultSource, state.data]);
 
   useEffect(() => {
     if (!identityResolvedSheetId || !hasCurrentData) return;
@@ -685,10 +701,12 @@ export default function StreamerComparisonPage() {
 
   const activeMode = MODES.find((item) => item.id === draft.mode) || MODES[0];
   const appliedDescription = hasResultData
-    ? `${resultRoom?.name || `直播间 ${resultDraft.roomId}`} · ${resultMode === "self" ? "1 位主播自比" : `${resultDraft.streamerIds.length} 位主播`} · ${resultSource === "live" ? "直播数据" : "千川数据"}`
+    ? `${resultRoom?.name || `直播间 ${resultDraft.roomId}`} · ${resultMode === "self" ? (currentOnlySelfResult ? "1 位主播当前范围表现" : "1 位主播自比") : `${resultDraft.streamerIds.length} 位主播`} · ${resultSource === "live" ? "直播数据" : "千川数据"}`
     : "尚未开始对比";
   const showMobileCta = eligibility.eligible && (!hasResultData || draftChanged);
-  const actionLabel = hasResultData ? "更新对比" : "开始对比";
+  const actionLabel = eligibility.view === "current-only"
+    ? (hasResultData ? "更新当前数据" : "查看当前数据")
+    : (hasResultData ? "更新对比" : "开始对比");
 
   return (
     <div className="mx-auto flex min-h-full max-w-[1800px] flex-col gap-4 pb-24 md:pb-8">
@@ -753,7 +771,9 @@ export default function StreamerComparisonPage() {
       {state.loading && hasResultData ? <section className="border border-ed-info/40 bg-ed-info-soft px-3 py-2 text-sm text-ed-info">正在更新对比，表内暂保留上一版已成功结果。</section> : null}
       {hasCurrentData && missingSelectedIds.length ? <section className="border border-ed-warning/40 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">已保留 {missingSelectedIds.length} 位已选主播；他们在当前范围无已确认场次，不以 0 值参与平均或排序。</section> : null}
       {hasCurrentData && !missingSelectedIds.length && currentEmptySelectedIds.length ? <section className="border border-ed-warning/40 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning">当前范围无已确认场次；已保留上一周期历史证据，所有差值均标记为不可计算。</section> : null}
-      {selfComparison ? <section className="border border-ed-info/40 bg-ed-info-soft px-3 py-2 text-sm text-ed-info">当前范围 {selfComparison.currentRange?.startDate} 至 {selfComparison.currentRange?.endDate}（{selfComparison.currentRange?.dayCount} 天） · 对比上一周期 {selfComparison.baselineRange?.startDate} 至 {selfComparison.baselineRange?.endDate}。{selfComparisonNotice(selfComparison)}</section> : null}
+      {selfComparison ? <section className="border border-ed-info/40 bg-ed-info-soft px-3 py-2 text-sm text-ed-info">{currentOnlySelfResult
+        ? `当前范围 ${selfComparison.currentRange?.startDate} 至 ${selfComparison.currentRange?.endDate}（${selfComparison.currentRange?.dayCount} 天）。上一周期暂无已确认场次，以下仅展示当前范围数据。`
+        : `当前范围 ${selfComparison.currentRange?.startDate} 至 ${selfComparison.currentRange?.endDate}（${selfComparison.currentRange?.dayCount} 天） · 对比上一周期 ${selfComparison.baselineRange?.startDate} 至 ${selfComparison.baselineRange?.endDate}。${selfComparisonNotice(selfComparison)}`}</section> : null}
 
       {isFirstLoad ? <LoadingState /> : !canLoadApplied && !hasResultData ? (
         <section className="border border-dashed border-ed-border bg-ed-surface px-4 py-12 text-center"><h2 className="font-semibold text-ed-ink">从直播间开始配置主播比较</h2><p className="mt-1 text-sm text-ed-muted">主播对比至少选择 2 位；主播自比选择 1 位。账号、场次和时段只在结果中切换。</p></section>
@@ -776,7 +796,7 @@ export default function StreamerComparisonPage() {
             </div>
           </section>
           <TableSection {...table} getRowKey={rowKeyForDimension(appliedDimension)} onRowActivate={appliedDimension === "session" ? openHistorySheet : undefined} isRowActivatable={appliedDimension === "session" ? canActivateHistory : undefined} />
-          {appliedDimension !== "session" ? <TableSection title="历史场次数据" description={resultMode === "self" ? "当前范围与上一周期的每一场历史证据均独立保留；只有已确认的数据单可打开核查。" : "已选主播的历史场次保留直播链与数据单证据；不完整证据不会伪装为可打开数据。"} rows={history.rows} columns={history.columns} tableId={history.tableId} emptyText="当前选择在此范围没有历史场次" getRowKey={(row) => row.historyKey || row.hostSessionId} onRowActivate={openHistorySheet} isRowActivatable={canActivateHistory} /> : null}
+          {appliedDimension !== "session" ? <TableSection title="历史场次数据" description={currentOnlySelfResult ? "当前范围的每一场历史证据均独立保留；只有已确认的数据单可打开核查。" : resultMode === "self" ? "当前范围与上一周期的每一场历史证据均独立保留；只有已确认的数据单可打开核查。" : "已选主播的历史场次保留直播链与数据单证据；不完整证据不会伪装为可打开数据。"} rows={history.rows} columns={history.columns} tableId={history.tableId} emptyText="当前选择在此范围没有历史场次" getRowKey={(row) => row.historyKey || row.hostSessionId} onRowActivate={openHistorySheet} isRowActivatable={canActivateHistory} /> : null}
         </div>
       ) : (
         <section className="border border-dashed border-ed-border bg-ed-surface px-4 py-12 text-center"><h2 className="font-semibold text-ed-ink">当前范围没有可比较数据</h2><p className="mt-1 text-sm text-ed-muted">千川来源缺失不会回退到直播数据；可调整来源或日期范围后再次开始对比。</p></section>

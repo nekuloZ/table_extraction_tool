@@ -212,6 +212,17 @@ function buildStreamerAvailabilityCases() {
   );
 }
 
+function buildStreamerCurrentOnlyCases() {
+  const streamerCase = MODULE_CASES.find((item) => item.id === "streamer-comparison-self");
+  return [visualCase(streamerCase, {
+    kind: "streamer-current-only",
+    mode: "streamer-current-only",
+    theme: "light",
+    viewport: "desktop",
+    zoom: 1,
+  })];
+}
+
 function buildSmokeCases() {
   const variants = [
     { theme: "light", viewport: "desktop" },
@@ -232,6 +243,7 @@ function buildSmokeCases() {
       (item) => item.theme === "light" && item.viewport === "desktop"
     ),
     ...buildStreamerAvailabilityCases(),
+    ...buildStreamerCurrentOnlyCases(),
   ];
 }
 
@@ -250,6 +262,7 @@ function buildCases(mode) {
       ...buildComparisonChainsEmptyCases(),
       ...buildComparisonCustomPeriodCases(),
       ...buildStreamerAvailabilityCases(),
+      ...buildStreamerCurrentOnlyCases(),
     ];
   }
   return buildSmokeCases();
@@ -1003,10 +1016,16 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
   if (item.mode === "streamer-availability-race" || item.mode === "streamer-availability-error") {
     return exerciseStreamerAvailability(page, item);
   }
-  if (item.mode !== "success") return null;
+  const currentOnly = item.mode === "streamer-current-only";
+  if (item.mode !== "success" && !currentOnly) return null;
   await page.waitForSelector('section[aria-label="分析维度"]', { timeout: 8_000 });
-  const availabilitySuccessText = item.id.includes("self") ? "当前 2 场 · 上期 2 场" : "已确认 2 场";
+  const availabilitySuccessText = currentOnly
+    ? "上期暂无已确认场次（可查看当前）"
+    : item.id.includes("self") ? "当前 2 场 · 上期 2 场" : "已确认 2 场";
   await page.waitForFunction((expected) => document.body.textContent?.includes(expected), { timeout: 8_000 }, availabilitySuccessText);
+  if (currentOnly) {
+    await page.waitForFunction(() => document.body.textContent?.includes("以下仅展示当前范围数据。"), { timeout: 8_000 });
+  }
   const initialRequests = await demoStreamerRequests(page);
   const initialRequestCount = initialRequests.filter((request) => request.path.includes("/api/streamer-comparison/overview")).length;
   const initialAvailabilityRequestCount = initialRequests.filter((request) => request.path.includes("/api/streamer-comparison/availability")).length;
@@ -1041,7 +1060,7 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
       label
     );
     await new Promise((resolve) => setTimeout(resolve, 180));
-    const tableAudit = await page.evaluate(async () => {
+    const tableAudit = await page.evaluate(async (currentOnly) => {
       const scroller = document.querySelector('[aria-label="数据对比表横向滚动区域"]');
       if (!scroller) return { present: false };
       const table = scroller.querySelector("table");
@@ -1065,6 +1084,7 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
         return header.querySelectorAll("[data-comparison-subheader]").length === expectedCount
           && firstDataCells[index]?.dataset.comparisonLayout === layout;
       });
+      const currentOnlyLayout = !currentOnly || !table.querySelector("[data-comparison-layout]");
       scroller.scrollIntoView({ block: "center" });
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const fixedHeader = [...scroller.querySelectorAll("thead tr:last-child th")]
@@ -1085,9 +1105,10 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
         fixedLeftRetained,
         columnGeometryAligned,
         comparisonSubheadersAligned,
+        currentOnlyLayout,
       };
-    });
-    if (!tableAudit.present || !tableAudit.scrollable || !tableAudit.fixedHeaderPresent || !tableAudit.fixedLeftRetained || !tableAudit.columnGeometryAligned || !tableAudit.comparisonSubheadersAligned) {
+    }, currentOnly);
+    if (!tableAudit.present || !tableAudit.scrollable || !tableAudit.fixedHeaderPresent || !tableAudit.fixedLeftRetained || !tableAudit.columnGeometryAligned || !tableAudit.comparisonSubheadersAligned || !tableAudit.currentOnlyLayout) {
       throw new Error(`streamer comparison table lost horizontal or fixed-column behavior: ${JSON.stringify(tableAudit)}`);
     }
     tableAudits.push(tableAudit);
@@ -1109,7 +1130,7 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
   }
   let chooserAudit = null;
   let focusReturned = null;
-  if (!item.id.includes("self")) {
+  if (!item.id.includes("self") && !currentOnly) {
     const historyAudit = await page.evaluate(() => {
       const tabs = [...document.querySelectorAll('section[aria-label="分析维度"] [role="tab"]')];
       tabs.find((node) => node.textContent?.trim() === "按场次")?.click();

@@ -11,6 +11,7 @@ export const DEMO_SCENARIO_MODES = Object.freeze([
   "comparison-chains-empty",
   "streamer-availability-race",
   "streamer-availability-error",
+  "streamer-current-only",
 ]);
 
 export const DEMO_SCENARIO_TARGETS = Object.freeze([
@@ -137,6 +138,51 @@ function mapResultData(result, transformArray) {
 }
 
 function applyScenarioResult(result, effect) {
+  if (effect.isStreamerCurrentOnly) {
+    if (!result?.data) return result;
+    if (effect.pathname === "/api/streamer-comparison/availability") {
+      return {
+        ...result,
+        data: {
+          ...result.data,
+          availabilityByStreamerId: Object.fromEntries(
+            Object.entries(result.data.availabilityByStreamerId || {}).map(([streamerId, item]) => [
+              streamerId,
+              item?.self
+                ? {
+                  ...item,
+                  self: {
+                    ...item.self,
+                    baseline: { status: "none", confirmedSessionCount: 0, reason: null },
+                    comparisonEligible: false,
+                  },
+                }
+                : item,
+            ])
+          ),
+        },
+      };
+    }
+    if (effect.pathname === "/api/streamer-comparison/overview") {
+      return {
+        ...result,
+        data: {
+          ...result.data,
+          comparison: {
+            ...result.data.comparison,
+            availability: { status: "missing_baseline", reason: "baseline_empty" },
+          },
+          selectedProfiles: (result.data.selectedProfiles || []).map(({ baselineSessionCount, baselineDurationMinutes, baselineMetrics, comparisonMetrics, ...profile }) => profile),
+          breakdowns: {
+            ...result.data.breakdowns,
+            accounts: (result.data.breakdowns?.accounts || []).map(({ baselineSessionCount, baselineDurationMinutes, baselineMetrics, comparisonMetrics, ...item }) => item),
+            slots: (result.data.breakdowns?.slots || []).map(({ baselineSessionCount, baselineDurationMinutes, baselineMetrics, comparisonMetrics, ...item }) => item),
+          },
+          history: (result.data.history || []).filter((item) => item.period === "current"),
+        },
+      };
+    }
+  }
   if (effect.isComparisonChainsEmpty) {
     if (!result?.data || Array.isArray(result.data) || !Array.isArray(result.data.accounts)) {
       return result;
@@ -283,6 +329,9 @@ export function createDemoScenarioController({ search = "" } = {}) {
         isPartial: state.mode === "partial",
         isComparisonChainsEmpty:
           target === "comparison" && state.mode === "comparison-chains-empty",
+        isStreamerCurrentOnly:
+          target === "streamer-comparison" && state.mode === "streamer-current-only",
+        pathname,
       };
       requests.push({ method: method.toUpperCase(), path, target, mode: state.mode, attempt });
       if (requests.length > 200) requests.shift();

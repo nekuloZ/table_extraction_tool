@@ -185,7 +185,7 @@ function historyRows(history = []) {
 }
 
 function identityColumn(mode) {
-  if (mode === "inter") {
+  if (mode !== "self") {
     return {
       key: "name",
       label: "主播",
@@ -355,6 +355,7 @@ export function streamerHistoryColumns(mode, source) {
 }
 
 export function comparisonTable({ mode, dimension, source, data, candidates, selectedIds }) {
+  const currentOnly = mode === "current";
   const selected = withComparisonPeriod(
     selectionRows({ candidates, data, selectedIds }),
     mode,
@@ -362,10 +363,12 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
   );
   if (dimension === "overview") {
     return {
-      title: mode === "self" ? "个人总览" : "主播总览",
+      title: mode === "self" ? "个人总览" : currentOnly ? "当前范围表现" : "主播总览",
       description: mode === "self"
         ? "当前范围与紧邻的等长上一周期并列；所有差值均由服务端依据同口径数据返回。"
-        : "同一直播间、同一周期下比较主播的效率与规模。",
+        : currentOnly
+          ? "上一周期暂无已确认场次；以下只展示当前范围的效率与规模。"
+          : "同一直播间、同一周期下比较主播的效率与规模。",
       rows: selected,
       columns: summaryColumns(mode, source),
       tableId: `streamer-comparison.${mode}.overview.${source}`,
@@ -377,7 +380,9 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
       title: "按账号",
       description: mode === "self"
         ? "优先按账号 ID 对齐；身份不完整或冲突的账号不会强行合并。"
-        : "账号作为拆分维度，不会提前筛除其他主播的数据。",
+        : currentOnly
+          ? "当前范围按账号拆分；上期缺失时不补造对比值。"
+          : "账号作为拆分维度，不会提前筛除其他主播的数据。",
       rows: withComparisonPeriod(data?.breakdowns?.accounts || [], mode, data),
       columns: accountColumns(mode, source),
       tableId: `streamer-comparison.${mode}.account.${source}`,
@@ -388,7 +393,9 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
     const excluded = data?.breakdowns?.slotExcluded;
     const exclusionText = mode === "self"
       ? ` 当前范围排除 ${excluded?.current?.count || 0} 场，上一周期排除 ${excluded?.baseline?.count || 0} 场。`
-      : ` 已排除 ${excluded?.count || 0} 场缺少可靠开播时间的场次。`;
+      : currentOnly
+        ? ` 当前范围排除 ${excluded?.current?.count || 0} 场缺少可靠开播时间的场次。`
+        : ` 已排除 ${excluded?.count || 0} 场缺少可靠开播时间的场次。`;
     return {
       title: "按时段",
       description: `按实际开播开始时间归属固定 2 小时时段；单场总指标不跨段拆分。${exclusionText}`,
@@ -404,7 +411,13 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
   return {
     title: "按场次",
     description: "每行是一条可追溯的已确认直播场次；点击进入对应数据单复核。",
-    rows: withComparisonPeriod(historyRows(data?.history), mode, data),
+    rows: withComparisonPeriod(
+      currentOnly
+        ? historyRows(data?.history).filter((item) => item.period === "current")
+        : historyRows(data?.history),
+      mode,
+      data
+    ),
     columns: streamerHistoryColumns(mode, source),
     tableId: `streamer-comparison.${mode}.session.${source}`,
     emptyText: "当前范围没有已确认历史场次",
@@ -412,8 +425,15 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
 }
 
 export function historyTable({ mode, source, data }) {
+  const currentOnly = mode === "current";
   return {
-    rows: withComparisonPeriod(historyRows(data?.history), mode, data),
+    rows: withComparisonPeriod(
+      currentOnly
+        ? historyRows(data?.history).filter((item) => item.period === "current")
+        : historyRows(data?.history),
+      mode,
+      data
+    ),
     columns: streamerHistoryColumns(mode, source),
     tableId: `streamer-comparison.${mode}.history.${source}`,
   };

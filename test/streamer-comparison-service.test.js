@@ -381,6 +381,26 @@ test("主播自比按服务端等长上一周期返回两期指标、账号拆�
   assert.deepEqual(calls.map((call) => call.params.startDate), ["2026-08-17", "2026-08-16"]);
 });
 
+test("主播自比上一周期为空时保留当前范围数据，不伪造差值", async () => {
+  const current = liveSheet({
+    id: 102, streamerId: 8, hostName: "刘洋", start: 600, end: 720,
+    businessDate: "2026-08-17", accountId: 7001,
+    metrics: { liveRevenue: { value: 120 }, dealPeople: { value: 3 }, dealItems: { value: 4 } },
+  });
+  const { service } = createService({ liveSheets: [current] });
+
+  const result = await service.getOverview({
+    mode: "self", source: "live", startDate: "2026-08-17", endDate: "2026-08-17", roomId: 2,
+    streamerIds: [8],
+  });
+
+  assert.deepEqual(result.comparison.availability, { status: "missing_baseline", reason: "baseline_empty" });
+  assert.equal(result.selectedProfiles[0].metrics.liveRevenue.value, 120);
+  assert.equal(result.selectedProfiles[0].baselineMetrics.liveRevenue, undefined);
+  assert.equal(result.selectedProfiles[0].comparisonMetrics.liveRevenue.delta, null);
+  assert.deepEqual(result.history.map((item) => item.period), ["current"]);
+});
+
 test("主播自比当前期为空时保留上一周期账号与历史证据，不伪造差值", async () => {
   const baseline = liveSheet({
     id: 101, streamerId: 8, hostName: "刘洋", start: 600, end: 720,

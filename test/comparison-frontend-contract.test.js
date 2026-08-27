@@ -166,6 +166,9 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(page, /DataTable/);
   assert.match(page, /主播对比/);
   assert.match(page, /主播自比/);
+  assert.match(page, /查看当前数据/);
+  assert.match(page, /上一周期暂无已确认场次，将只展示当前范围数据。/);
+  assert.match(page, /presentationMode/);
   assert.match(page, /直播间（品）/);
   assert.match(page, /主播名册/);
   assert.match(page, /开始对比/);
@@ -198,6 +201,9 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(presentation, /metricGroupsForSource/);
   assert.match(presentation, /type: "comparison"/);
   assert.match(presentation, /主播 \/ 周期/);
+  assert.match(presentation, /mode === "current"/);
+  assert.match(presentation, /当前范围表现/);
+  assert.match(presentation, /item\.period === "current"/);
   assert.match(presentation, /百分点/);
   assert.match(presentation, /identity_conflict/);
   assert.match(api, /mode/);
