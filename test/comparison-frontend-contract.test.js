@@ -211,6 +211,12 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(dataTable, /buildColumnGroups/);
   assert.match(dataTable, /scope="colgroup"/);
   assert.match(dataTable, /左右滑动查看完整字段/);
+  assert.match(dataTable, /comparisonHeaderLabels/);
+  assert.match(dataTable, /data-comparison-layout/);
+  assert.match(dataTable, /data-comparison-subheader/);
+  assert.match(dataTable, /border-r border-ed-border\/70 px-3 py-2/);
+  assert.match(presentation, /comparisonLayout: mode === "self" \? "comparison" : undefined/);
+  assert.match(presentation, /comparisonLayout: mode === "self" \? "pair" : undefined/);
   assert.match(liveDataView, /identityResolvedReturnTo/);
   assert.match(liveDataView, /focusActualStreamer/);
   assert.match(sheetContext, /streamerComparisonReturnTo/);

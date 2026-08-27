@@ -1044,6 +1044,27 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
     const tableAudit = await page.evaluate(async () => {
       const scroller = document.querySelector('[aria-label="数据对比表横向滚动区域"]');
       if (!scroller) return { present: false };
+      const table = scroller.querySelector("table");
+      const headerCells = table ? [...table.querySelectorAll("thead tr:last-child th")] : [];
+      const firstDataCells = table?.tBodies?.[0]?.rows?.[0]
+        ? [...table.tBodies[0].rows[0].cells]
+        : [];
+      const columnGeometryAligned = headerCells.length > 0
+        && headerCells.length === firstDataCells.length
+        && headerCells.every((header, index) => {
+          const bodyCell = firstDataCells[index];
+          const headerRect = header.getBoundingClientRect();
+          const bodyRect = bodyCell.getBoundingClientRect();
+          return Math.abs(headerRect.left - bodyRect.left) <= 1
+            && Math.abs(headerRect.width - bodyRect.width) <= 1;
+        });
+      const comparisonSubheadersAligned = headerCells.every((header, index) => {
+        const layout = header.dataset.comparisonLayout;
+        if (!layout) return true;
+        const expectedCount = layout === "comparison" ? 4 : 2;
+        return header.querySelectorAll("[data-comparison-subheader]").length === expectedCount
+          && firstDataCells[index]?.dataset.comparisonLayout === layout;
+      });
       scroller.scrollIntoView({ block: "center" });
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const fixedHeader = [...scroller.querySelectorAll("thead tr:last-child th")]
@@ -1062,9 +1083,11 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
         scrollable,
         fixedHeaderPresent: Boolean(fixedHeader),
         fixedLeftRetained,
+        columnGeometryAligned,
+        comparisonSubheadersAligned,
       };
     });
-    if (!tableAudit.present || !tableAudit.scrollable || !tableAudit.fixedHeaderPresent || !tableAudit.fixedLeftRetained) {
+    if (!tableAudit.present || !tableAudit.scrollable || !tableAudit.fixedHeaderPresent || !tableAudit.fixedLeftRetained || !tableAudit.columnGeometryAligned || !tableAudit.comparisonSubheadersAligned) {
       throw new Error(`streamer comparison table lost horizontal or fixed-column behavior: ${JSON.stringify(tableAudit)}`);
     }
     tableAudits.push(tableAudit);

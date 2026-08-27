@@ -226,7 +226,7 @@ function isStructuredCell(value) {
 function structuredCell(value) {
   if (value?.type === "comparison") {
     return (
-      <span className="grid w-full min-w-0 grid-cols-2 gap-x-3 gap-y-0.5 font-mono text-xs leading-5 tabular-nums">
+      <span className="grid w-full min-w-0 grid-cols-2 gap-x-2 gap-y-1 font-mono text-xs leading-5 tabular-nums">
         <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">当前</span>{value.current}</span>
         <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">前期</span>{value.baseline}</span>
         <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">变化</span>{value.delta}</span>
@@ -236,7 +236,7 @@ function structuredCell(value) {
   }
   if (value?.type === "context") {
     return (
-      <span className="flex min-w-0 flex-col gap-0.5 text-left leading-5">
+      <span className="flex min-w-0 flex-col gap-1 text-left leading-5">
         <strong className="truncate font-semibold text-ed-ink">{value.primary}</strong>
         <span className="truncate text-xs text-ed-muted">{value.secondary}</span>
       </span>
@@ -244,13 +244,19 @@ function structuredCell(value) {
   }
   if (value?.type === "pair") {
     return (
-      <span className="grid w-full min-w-0 grid-cols-2 gap-x-3 font-mono text-xs leading-5 tabular-nums">
+      <span className="grid w-full min-w-0 grid-cols-2 gap-x-2 font-mono text-xs leading-5 tabular-nums">
         <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">当前</span>{value.current}</span>
         <span className="min-w-0 text-ed-ink"><span className="mr-1 text-ed-muted">前期</span>{value.baseline}</span>
       </span>
     );
   }
   return null;
+}
+
+function comparisonHeaderLabels(layout) {
+  if (layout === "comparison") return ["当前", "前期", "变化", "环比"];
+  if (layout === "pair") return ["当前", "前期"];
+  return [];
 }
 
 function anomalyReasonsFor(row) {
@@ -612,12 +618,7 @@ export default function DataTable({
   }
 
   function cellStyle(col, isFixed) {
-    const width = getColumnWidth(col);
-    const style = {
-      minWidth: `${width}px`,
-      width: `${width}px`,
-      maxWidth: `${width}px`,
-    };
+    const style = {};
     if (isFixed) {
       style.position = "sticky";
       style.left = `${stickyOffsets.get(col.key) || 0}px`;
@@ -626,13 +627,8 @@ export default function DataTable({
   }
 
   function groupHeaderStyle(group) {
-    const width = group.columns.reduce((sum, col) => sum + getColumnWidth(col), 0);
     const allFixed = group.columns.every((col) => fixedKeys.has(col.key));
-    const style = {
-      minWidth: `${width}px`,
-      width: `${width}px`,
-      maxWidth: `${width}px`,
-    };
+    const style = {};
     if (allFixed) {
       style.position = "sticky";
       style.left = `${stickyOffsets.get(group.columns[0]?.key) || 0}px`;
@@ -697,8 +693,9 @@ export default function DataTable({
           return (
             <td
               key={col.key}
+              data-comparison-layout={col.comparisonLayout || undefined}
               className={[
-                "px-2 py-1.5 text-[13px] leading-tight text-ed-ink",
+                "border-r border-ed-border/70 px-3 py-2 text-[13px] leading-tight text-ed-ink last:border-r-0",
                 structured || col.truncate === false
                   ? "whitespace-normal align-top"
                   : "whitespace-nowrap",
@@ -949,7 +946,7 @@ export default function DataTable({
                       colSpan={group.columns.length}
                       scope="colgroup"
                       className={[
-                        "border-b border-r border-ed-border px-2 py-1.5 text-left text-[11px] font-semibold text-ed-muted",
+                        "border-b border-r border-ed-border px-3 py-2 text-left text-[11px] font-semibold text-ed-muted",
                         allFixed ? "z-20 bg-ed-surface-soft" : "",
                       ].join(" ")}
                       style={style}
@@ -972,9 +969,11 @@ export default function DataTable({
                 const canDrag = settingsEnabled && col.draggable !== false;
                 const isFixed = fixedKeys.has(col.key);
                 const ariaSort = comparisonAriaSort(canSort, isSorted, sortDirection);
+                const subheaders = comparisonHeaderLabels(col.comparisonLayout);
                 return (
                     <th
                       key={col.key}
+                      data-comparison-layout={col.comparisonLayout || undefined}
                       aria-sort={ariaSort}
                       scope="col"
                     tabIndex={canSort ? 0 : undefined}
@@ -992,7 +991,7 @@ export default function DataTable({
                       handleComparisonSortKeyDown(event, canSort, onSort, col.key)
                     }
                     className={[
-                      "whitespace-nowrap border-b border-ed-border px-2 py-2 text-[11px] font-semibold leading-tight text-ed-ink-soft",
+                      "whitespace-nowrap border-b border-r border-ed-border px-3 py-2 text-[11px] font-semibold leading-tight text-ed-ink-soft last:border-r-0",
                       alignmentClass(col),
                       canSort ? "sortable cursor-pointer select-none" : "",
                       canDrag ? "cursor-grab" : "",
@@ -1003,11 +1002,24 @@ export default function DataTable({
                     style={cellStyle(col, isFixed)}
                     title={col.title || col.label}
                   >
-                    <span className="inline-flex items-center gap-1">
-                      {canDrag ? (
-                        <GripVertical className="h-3.5 w-3.5 text-ed-muted" />
-                      ) : null}
-                      {col.label}
+                    <span
+                      className={[
+                        subheaders.length
+                          ? "grid w-full grid-cols-2 gap-x-2 gap-y-1"
+                          : "inline-flex items-center gap-1",
+                      ].join(" ")}
+                    >
+                      <span className={subheaders.length ? "col-span-2 inline-flex items-center gap-1" : ""}>
+                        {canDrag ? (
+                          <GripVertical className="h-3.5 w-3.5 text-ed-muted" />
+                        ) : null}
+                        {col.label}
+                      </span>
+                      {subheaders.map((label) => (
+                        <span key={label} data-comparison-subheader className="text-[10px] font-medium text-ed-muted">
+                          {label}
+                        </span>
+                      ))}
                     </span>
                   </th>
                 );

@@ -145,6 +145,7 @@ function metricColumn(source, key, mode = "inter") {
     key,
     label,
     width: mode === "self" ? 252 : 150,
+    comparisonLayout: mode === "self" ? "comparison" : undefined,
     group: metricGroupLabel(source, key),
     align: "right",
     title: `${label} · ${origin}`,
@@ -242,6 +243,7 @@ function summaryColumns(mode, source) {
       label: "历史场次",
       group: "比较范围",
       width: mode === "self" ? 198 : 104,
+      comparisonLayout: mode === "self" ? "pair" : undefined,
       align: "right",
       format: (value, row) => row.noData
         ? "无场次"
@@ -254,6 +256,7 @@ function summaryColumns(mode, source) {
       label: "直播时长",
       group: "比较范围",
       width: mode === "self" ? 210 : 112,
+      comparisonLayout: mode === "self" ? "pair" : undefined,
       align: "right",
       format: (value, row) => row.noData
         ? "--"
@@ -285,6 +288,7 @@ function accountColumns(mode, source) {
       label: "历史场次",
       group: "比较范围",
       width: mode === "self" ? 198 : 104,
+      comparisonLayout: mode === "self" ? "pair" : undefined,
       align: "right",
       format: (value, row) => mode === "self"
         ? pairedValue(value, row.baselineSessionCount, (count) => `${count} 场`)
@@ -295,6 +299,7 @@ function accountColumns(mode, source) {
       label: "直播时长",
       group: "比较范围",
       width: mode === "self" ? 210 : 112,
+      comparisonLayout: mode === "self" ? "pair" : undefined,
       align: "right",
       format: (value, row) => mode === "self"
         ? pairedValue(value, row.baselineDurationMinutes, formatDuration)
@@ -314,6 +319,7 @@ function slotColumns(mode, source) {
       label: "历史场次",
       group: "比较范围",
       width: mode === "self" ? 198 : 104,
+      comparisonLayout: mode === "self" ? "pair" : undefined,
       align: "right",
       format: (value, row) => mode === "self"
         ? pairedValue(value, row.baselineSessionCount, (count) => `${count} 场`)
@@ -324,6 +330,7 @@ function slotColumns(mode, source) {
       label: "直播时长",
       group: "比较范围",
       width: mode === "self" ? 210 : 112,
+      comparisonLayout: mode === "self" ? "pair" : undefined,
       align: "right",
       format: (value, row) => mode === "self"
         ? pairedValue(value, row.baselineDurationMinutes, formatDuration)
