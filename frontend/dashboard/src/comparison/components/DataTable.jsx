@@ -1,5 +1,15 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, GripVertical, Pin, RotateCcw, Settings2, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronRight,
+  ChevronsUpDown,
+  GripVertical,
+  Pin,
+  RotateCcw,
+  Settings2,
+  X,
+} from "lucide-react";
 import {
   assertUniqueComparisonRowKeys,
   comparisonAriaSort,
@@ -300,12 +310,34 @@ function storageKeyFor(tableId) {
   return tableId ? `${STORAGE_PREFIX}.${tableId}` : "";
 }
 
+function normalizeFilterOptions(definition) {
+  const seen = new Set();
+  return (definition?.options || []).flatMap((option) => {
+    const value = String(option?.value ?? "");
+    if (!value || seen.has(value)) return [];
+    seen.add(value);
+    return [{ value, label: String(option?.label ?? value) }];
+  });
+}
+
+function rowMatchesFilters(row, definitions, values) {
+  return definitions.every((definition) => {
+    const selected = values[definition.key];
+    if (!selected) return true;
+    const value = typeof definition.getValue === "function"
+      ? definition.getValue(row)
+      : row?.[definition.key];
+    return String(value ?? "") === selected;
+  });
+}
+
 export default function DataTable({
   columns,
   rows,
   sortKey,
   sortDirection,
   onSort,
+  filterDefinitions = [],
   emptyText = "暂无数据",
   tableId = "",
   enableColumnSettings,
@@ -340,6 +372,7 @@ export default function DataTable({
   const rowRefs = useRef(new Map());
   const pendingAnomalyFocusRef = useRef(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [filterValues, setFilterValues] = useState({});
   const [dragOverKey, setDragOverKey] = useState("");
   const [anomalyFocusRequest, setAnomalyFocusRequest] = useState(null);
   const [internalExpandedKeys, setInternalExpandedKeys] = useState(() => new Set());
@@ -360,6 +393,33 @@ export default function DataTable({
   useEffect(() => {
     setColumnState((prev) => mergeColumnState(prev, columns));
   }, [columnsSignature]);
+
+  const availableFilters = useMemo(
+    () => (filterDefinitions || [])
+      .map((definition) => ({ ...definition, options: normalizeFilterOptions(definition) }))
+      .filter((definition) => definition.key && definition.options.length > 1),
+    [filterDefinitions]
+  );
+  const filterSignature = availableFilters
+    .map((definition) => `${definition.key}:${definition.options.map((option) => option.value).join(",")}`)
+    .join("|");
+
+  useEffect(() => {
+    setFilterValues({});
+  }, [tableId]);
+
+  useEffect(() => {
+    setFilterValues((current) => {
+      const next = Object.fromEntries(
+        Object.entries(current).filter(([key, value]) =>
+          availableFilters.some((definition) =>
+            definition.key === key && definition.options.some((option) => option.value === value)
+          )
+        )
+      );
+      return Object.keys(next).length === Object.keys(current).length ? current : next;
+    });
+  }, [availableFilters, filterSignature]);
 
   useEffect(() => {
     if (!storageKey || typeof window === "undefined") return;
@@ -393,10 +453,17 @@ export default function DataTable({
     });
   }
 
-  const sortedRows = useMemo(
-    () => sortRows(rows, columns, sortKey, sortDirection),
-    [rows, columns, sortKey, sortDirection]
+  const sourceRows = Array.isArray(rows) ? rows : [];
+  const filteredRows = useMemo(
+    () => sourceRows.filter((row) => rowMatchesFilters(row, availableFilters, filterValues)),
+    [availableFilters, filterValues, sourceRows]
   );
+  const sortedRows = useMemo(
+    () => sortRows(filteredRows, columns, sortKey, sortDirection),
+    [filteredRows, columns, sortKey, sortDirection]
+  );
+  const activeFilterCount = Object.values(filterValues).filter(Boolean).length;
+  const hasTableTools = settingsEnabled || availableFilters.length > 0;
   const renderRows = useMemo(() => {
     const entries = !getSubRows
       ? sortedRows.map((row, rowIndex) => ({
@@ -776,7 +843,7 @@ export default function DataTable({
     );
   }
 
-  if (!rows.length) {
+  if (!sourceRows.length) {
     return (
       <div className="rounded-lg border border-ed-border bg-ed-surface p-8 text-center text-sm text-ed-muted">
         {emptyText}
@@ -786,28 +853,68 @@ export default function DataTable({
 
   return (
     <div className="relative rounded-lg border border-ed-border bg-ed-surface shadow-sm">
-      {settingsEnabled ? (
+      {hasTableTools ? (
         <div
           ref={settingsContainerRef}
-          className="relative flex items-center justify-between gap-3 border-b border-ed-border px-3 py-2"
+          className="relative flex flex-wrap items-center justify-between gap-3 border-b border-ed-border px-3 py-2"
         >
-          <div className="text-xs text-ed-muted">
-            已显示 {displayColumns.length} / {columns.length} 列
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            {availableFilters.length ? (
+              <div className="flex min-w-0 flex-wrap items-center gap-2" aria-label="表格筛选">
+                <span className="text-xs font-semibold text-ed-ink-soft">筛选</span>
+                {availableFilters.map((definition) => (
+                  <label key={definition.key} className="inline-flex items-center gap-1.5 text-xs text-ed-muted">
+                    <span>{definition.label}</span>
+                    <select
+                      value={filterValues[definition.key] || ""}
+                      onChange={(event) => setFilterValues((current) => ({
+                        ...current,
+                        [definition.key]: event.target.value,
+                      }))}
+                      aria-label={`筛选${definition.label}`}
+                      className="h-8 max-w-[148px] rounded-md border border-ed-border bg-ed-surface px-2 text-xs font-medium text-ed-ink outline-none focus-visible:ring-2 focus-visible:ring-ed-focus"
+                    >
+                      <option value="">全部</option>
+                      {definition.options.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+                {activeFilterCount ? (
+                  <button
+                    type="button"
+                    onClick={() => setFilterValues({})}
+                    className="rounded-md px-1.5 py-1 text-xs font-semibold text-ed-primary hover:bg-ed-info-soft"
+                  >
+                    清空筛选
+                  </button>
+                ) : null}
+                <span aria-live="polite" className="font-mono text-xs text-ed-muted">
+                  已显示 {filteredRows.length} / {sourceRows.length} 行
+                </span>
+              </div>
+            ) : (
+              <span className="text-xs text-ed-muted">点击列标题切换升序或降序。</span>
+            )}
+            {settingsEnabled ? <span className="text-xs text-ed-muted">已显示 {displayColumns.length} / {columns.length} 列</span> : null}
           </div>
-          <button
-            type="button"
-            ref={settingsButtonRef}
-            aria-expanded={settingsOpen}
-            aria-controls={settingsDialogId}
-            onClick={() => {
-              if (settingsOpen) closeSettings();
-              else setSettingsOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-ed-border bg-ed-surface px-2.5 py-1.5 text-xs font-medium text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            列设置
-          </button>
+          {settingsEnabled ? (
+            <button
+              type="button"
+              ref={settingsButtonRef}
+              aria-expanded={settingsOpen}
+              aria-controls={settingsDialogId}
+              onClick={() => {
+                if (settingsOpen) closeSettings();
+                else setSettingsOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-ed-border bg-ed-surface px-2.5 py-1.5 text-xs font-medium text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              列设置
+            </button>
+          ) : null}
           {settingsOpen ? (
             <div
               id={settingsDialogId}
@@ -1014,6 +1121,11 @@ export default function DataTable({
                           <GripVertical className="h-3.5 w-3.5 text-ed-muted" />
                         ) : null}
                         {col.label}
+                        {canSort ? (
+                          isSorted ? (
+                            sortDirection === "asc" ? <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : <ChevronsUpDown className="h-3.5 w-3.5 text-ed-muted" aria-hidden="true" />
+                        ) : null}
                       </span>
                       {subheaders.map((label) => (
                         <span key={label} data-comparison-subheader className="text-[10px] font-medium text-ed-muted">
@@ -1026,7 +1138,7 @@ export default function DataTable({
               })}
             </tr>
           </thead>
-          {renderGroups.map((group) => (
+          {renderGroups.length ? renderGroups.map((group) => (
             <Fragment key={group.groupId}>
               <tbody>{renderTableRow(group.parentEntry)}</tbody>
               <tbody id={group.groupId}>
@@ -1035,7 +1147,20 @@ export default function DataTable({
                   : null}
               </tbody>
             </Fragment>
-          ))}
+          )) : (
+            <tbody>
+              <tr>
+                <td colSpan={Math.max(displayColumns.length, 1)} className="px-3 py-10 text-center text-sm text-ed-muted">
+                  没有符合当前筛选条件的记录。
+                  {activeFilterCount ? (
+                    <button type="button" onClick={() => setFilterValues({})} className="ml-2 font-semibold text-ed-primary hover:underline">
+                      清空筛选
+                    </button>
+                  ) : null}
+                </td>
+              </tr>
+            </tbody>
+          )}
         </table>
       </div>
     </div>

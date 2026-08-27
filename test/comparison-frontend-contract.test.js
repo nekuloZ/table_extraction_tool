@@ -164,6 +164,9 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.doesNotMatch(detail, /ComparisonApp/);
   assert.doesNotMatch(detail, /loadHostDetailData|hostName/);
   assert.match(page, /DataTable/);
+  assert.match(page, /filterDefinitions=\{filters\}/);
+  assert.match(page, /sortKey=\{sort\.key\}/);
+  assert.match(page, /onSort=\{handleSort\}/);
   assert.match(page, /主播对比/);
   assert.match(page, /主播自比/);
   assert.match(page, /查看当前数据/);
@@ -191,6 +194,9 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(page, /row\.streamerId\}:\$\{row\.accountKey/);
   assert.match(presentation, /comparisonTable/);
   assert.match(presentation, /historyTable/);
+  assert.match(presentation, /tableFilters/);
+  assert.match(presentation, /defaultSort: \{ key: "sessionCount", direction: "desc" \}/);
+  assert.match(presentation, /defaultSort: \{ key: "time", direction: "desc" \}/);
   assert.match(presentation, /streamer-comparison\.\$\{mode\}\.history/);
   assert.match(presentation, /metricFieldsForSource/);
   assert.match(presentation, /当前范围无场次/);
@@ -215,6 +221,10 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.doesNotMatch(page, /variant="compact"/);
   assert.match(schema, /qianchuanCostPerThousandExposure/);
   assert.match(dataTable, /buildColumnGroups/);
+  assert.match(dataTable, /filterDefinitions = \[\]/);
+  assert.match(dataTable, /筛选\$\{definition\.label\}/);
+  assert.match(dataTable, /清空筛选/);
+  assert.match(dataTable, /ChevronsUpDown/);
   assert.match(dataTable, /scope="colgroup"/);
   assert.match(dataTable, /左右滑动查看完整字段/);
   assert.match(dataTable, /comparisonHeaderLabels/);

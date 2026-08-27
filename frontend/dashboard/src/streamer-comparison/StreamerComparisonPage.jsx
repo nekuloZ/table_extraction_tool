@@ -400,7 +400,38 @@ function RosterPicker({ candidates, mode, selectedIds, availability, scopeReady,
   );
 }
 
-function TableSection({ title, description, rows, columns, tableId, emptyText, getRowKey, onRowActivate, isRowActivatable }) {
+function TableSection({
+  title,
+  description,
+  rows,
+  columns,
+  tableId,
+  emptyText,
+  filters = [],
+  defaultSort = {},
+  getRowKey,
+  onRowActivate,
+  isRowActivatable,
+}) {
+  const [sort, setSort] = useState(() => ({
+    key: defaultSort.key || "",
+    direction: defaultSort.direction === "asc" ? "asc" : "desc",
+  }));
+
+  useEffect(() => {
+    setSort({
+      key: defaultSort.key || "",
+      direction: defaultSort.direction === "asc" ? "asc" : "desc",
+    });
+  }, [tableId, defaultSort.direction, defaultSort.key]);
+
+  const handleSort = (key) => {
+    setSort((current) => ({
+      key,
+      direction: current.key === key && current.direction === "asc" ? "desc" : "asc",
+    }));
+  };
+
   return (
     <section className="border border-ed-border bg-ed-surface" aria-labelledby={`${tableId}-heading`}>
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-ed-border px-3 py-3">
@@ -408,9 +439,22 @@ function TableSection({ title, description, rows, columns, tableId, emptyText, g
           <h2 id={`${tableId}-heading`} className="font-semibold text-ed-ink">{title}</h2>
           <p className="mt-0.5 text-xs text-ed-muted">{description}</p>
         </div>
-        <span className="rounded-md bg-ed-surface-soft px-2 py-1 font-mono text-xs text-ed-muted">{rows.length} 行</span>
+        <span className="rounded-md bg-ed-surface-soft px-2 py-1 font-mono text-xs text-ed-muted">共 {rows.length} 行</span>
       </header>
-      <DataTable tableId={tableId} columns={columns} rows={rows} getRowKey={getRowKey} onRowActivate={onRowActivate} isRowActivatable={isRowActivatable} emptyText={emptyText} maxHeight="620px" />
+      <DataTable
+        tableId={tableId}
+        columns={columns}
+        rows={rows}
+        sortKey={sort.key}
+        sortDirection={sort.direction}
+        onSort={handleSort}
+        filterDefinitions={filters}
+        getRowKey={getRowKey}
+        onRowActivate={onRowActivate}
+        isRowActivatable={isRowActivatable}
+        emptyText={emptyText}
+        maxHeight="620px"
+      />
     </section>
   );
 }
@@ -796,7 +840,7 @@ export default function StreamerComparisonPage() {
             </div>
           </section>
           <TableSection {...table} getRowKey={rowKeyForDimension(appliedDimension)} onRowActivate={appliedDimension === "session" ? openHistorySheet : undefined} isRowActivatable={appliedDimension === "session" ? canActivateHistory : undefined} />
-          {appliedDimension !== "session" ? <TableSection title="历史场次数据" description={currentOnlySelfResult ? "当前范围的每一场历史证据均独立保留；只有已确认的数据单可打开核查。" : resultMode === "self" ? "当前范围与上一周期的每一场历史证据均独立保留；只有已确认的数据单可打开核查。" : "已选主播的历史场次保留直播链与数据单证据；不完整证据不会伪装为可打开数据。"} rows={history.rows} columns={history.columns} tableId={history.tableId} emptyText="当前选择在此范围没有历史场次" getRowKey={(row) => row.historyKey || row.hostSessionId} onRowActivate={openHistorySheet} isRowActivatable={canActivateHistory} /> : null}
+          {appliedDimension !== "session" ? <TableSection title="历史场次数据" description={currentOnlySelfResult ? "当前范围的每一场历史证据均独立保留；只有已确认的数据单可打开核查。" : resultMode === "self" ? "当前范围与上一周期的每一场历史证据均独立保留；只有已确认的数据单可打开核查。" : "已选主播的历史场次保留直播链与数据单证据；不完整证据不会伪装为可打开数据。"} rows={history.rows} columns={history.columns} filters={history.filters} defaultSort={history.defaultSort} tableId={history.tableId} emptyText="当前选择在此范围没有历史场次" getRowKey={(row) => row.historyKey || row.hostSessionId} onRowActivate={openHistorySheet} isRowActivatable={canActivateHistory} /> : null}
         </div>
       ) : (
         <section className="border border-dashed border-ed-border bg-ed-surface px-4 py-12 text-center"><h2 className="font-semibold text-ed-ink">当前范围没有可比较数据</h2><p className="mt-1 text-sm text-ed-muted">千川来源缺失不会回退到直播数据；可调整来源或日期范围后再次开始对比。</p></section>

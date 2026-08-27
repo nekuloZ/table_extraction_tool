@@ -184,6 +184,82 @@ function historyRows(history = []) {
   }));
 }
 
+function rowFilter(rows, { key, label, getValue, getLabel, compare }) {
+  const optionsByValue = new Map();
+  for (const row of rows || []) {
+    const value = getValue(row);
+    if (value === null || value === undefined || value === "") continue;
+    const normalized = String(value);
+    if (!optionsByValue.has(normalized)) {
+      optionsByValue.set(normalized, {
+        value: normalized,
+        label: String(getLabel(row, value) || normalized),
+      });
+    }
+  }
+  const options = [...optionsByValue.values()].sort(compare || ((left, right) =>
+    left.label.localeCompare(right.label, "zh-CN")
+  ));
+  if (options.length < 2) return null;
+  return { key, label, options, getValue };
+}
+
+function tableFilters(rows, { dimension, mode }) {
+  const filters = [];
+  const streamer = rowFilter(rows, {
+    key: "streamer",
+    label: "主播",
+    getValue: (row) => row.streamerId,
+    getLabel: (row, value) => row.name || `主播 #${value}`,
+  });
+  if (streamer) filters.push(streamer);
+
+  if (dimension !== "overview") {
+    const account = rowFilter(rows, {
+      key: "account",
+      label: "账号",
+      getValue: (row) => row.accountKey || row.accountName,
+      getLabel: (row) => row.accountName || "未标注账号",
+    });
+    if (account) filters.push(account);
+  }
+
+  if (mode === "self") {
+    const period = rowFilter(rows, {
+      key: "period",
+      label: "比较周期",
+      getValue: (row) => row.period,
+      getLabel: (_row, value) => value === "baseline" ? "上一周期" : "当前范围",
+      compare: (left, right) => (left.value === "current" ? -1 : 1) - (right.value === "current" ? -1 : 1),
+    });
+    if (period) filters.push(period);
+  }
+
+  if (dimension === "slot") {
+    const slot = rowFilter(rows, {
+      key: "slot",
+      label: "开播时段",
+      getValue: (row) => row.slotStartMinute,
+      getLabel: (row) => row.slot,
+      compare: (left, right) => Number(left.value) - Number(right.value),
+    });
+    if (slot) filters.push(slot);
+  }
+
+  if (dimension === "session") {
+    const date = rowFilter(rows, {
+      key: "businessDate",
+      label: "日期",
+      getValue: (row) => row.businessDate,
+      getLabel: (_row, value) => value,
+      compare: (left, right) => right.value.localeCompare(left.value),
+    });
+    if (date) filters.push(date);
+  }
+
+  return filters;
+}
+
 function identityColumn(mode) {
   if (mode !== "self") {
     return {
@@ -205,6 +281,7 @@ function identityColumn(mode) {
     fixedLocked: true,
     fixedOrder: 0,
     truncate: false,
+    sortable: false,
     format: (_, row) => ({
       type: "context",
       primary: row.name || `主播 #${row.streamerId}`,
@@ -313,7 +390,16 @@ function slotColumns(mode, source) {
   const identity = identityColumn(mode);
   return [
     ...(identity ? [identity] : []),
-    { key: "slot", label: "开播时段", group: "比较范围", width: 136, fixed: true, fixedLocked: true, fixedOrder: 1 },
+    {
+      key: "slot",
+      label: "开播时段",
+      group: "比较范围",
+      width: 136,
+      fixed: true,
+      fixedLocked: true,
+      fixedOrder: 1,
+      sortValue: (row) => row.slotStartMinute,
+    },
     {
       key: "sessionCount",
       label: "历史场次",
@@ -362,6 +448,7 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
     data
   );
   if (dimension === "overview") {
+    const rows = selected;
     return {
       title: mode === "self" ? "个人总览" : currentOnly ? "当前范围表现" : "主播总览",
       description: mode === "self"
@@ -369,13 +456,16 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
         : currentOnly
           ? "上一周期暂无已确认场次；以下只展示当前范围的效率与规模。"
           : "同一直播间、同一周期下比较主播的效率与规模。",
-      rows: selected,
+      rows,
       columns: summaryColumns(mode, source),
+      filters: tableFilters(rows, { dimension, mode }),
+      defaultSort: { key: "sessionCount", direction: "desc" },
       tableId: `streamer-comparison.${mode}.overview.${source}`,
       emptyText: "请先选择主播并开始对比",
     };
   }
   if (dimension === "account") {
+    const rows = withComparisonPeriod(data?.breakdowns?.accounts || [], mode, data);
     return {
       title: "按账号",
       description: mode === "self"
@@ -383,8 +473,10 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
         : currentOnly
           ? "当前范围按账号拆分；上期缺失时不补造对比值。"
           : "账号作为拆分维度，不会提前筛除其他主播的数据。",
-      rows: withComparisonPeriod(data?.breakdowns?.accounts || [], mode, data),
+      rows,
       columns: accountColumns(mode, source),
+      filters: tableFilters(rows, { dimension, mode }),
+      defaultSort: { key: "sessionCount", direction: "desc" },
       tableId: `streamer-comparison.${mode}.account.${source}`,
       emptyText: "当前范围没有可用于账号比较的已确认场次",
     };
@@ -396,29 +488,35 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
       : currentOnly
         ? ` 当前范围排除 ${excluded?.current?.count || 0} 场缺少可靠开播时间的场次。`
         : ` 已排除 ${excluded?.count || 0} 场缺少可靠开播时间的场次。`;
+    const rows = withComparisonPeriod((data?.breakdowns?.slots || []).map((item) => ({
+      ...item,
+      slot: timeRange(item.slotStartMinute, item.slotEndMinute),
+    })), mode, data);
     return {
       title: "按时段",
       description: `按实际开播开始时间归属固定 2 小时时段；单场总指标不跨段拆分。${exclusionText}`,
-      rows: withComparisonPeriod((data?.breakdowns?.slots || []).map((item) => ({
-        ...item,
-        slot: timeRange(item.slotStartMinute, item.slotEndMinute),
-      })), mode, data),
+      rows,
       columns: slotColumns(mode, source),
+      filters: tableFilters(rows, { dimension, mode }),
+      defaultSort: { key: "slot", direction: "asc" },
       tableId: `streamer-comparison.${mode}.slot.${source}`,
       emptyText: "当前范围没有可靠开播时段的已确认场次",
     };
   }
+  const rows = withComparisonPeriod(
+    currentOnly
+      ? historyRows(data?.history).filter((item) => item.period === "current")
+      : historyRows(data?.history),
+    mode,
+    data
+  );
   return {
     title: "按场次",
     description: "每行是一条可追溯的已确认直播场次；点击进入对应数据单复核。",
-    rows: withComparisonPeriod(
-      currentOnly
-        ? historyRows(data?.history).filter((item) => item.period === "current")
-        : historyRows(data?.history),
-      mode,
-      data
-    ),
+    rows,
     columns: streamerHistoryColumns(mode, source),
+    filters: tableFilters(rows, { dimension: "session", mode }),
+    defaultSort: { key: "time", direction: "desc" },
     tableId: `streamer-comparison.${mode}.session.${source}`,
     emptyText: "当前范围没有已确认历史场次",
   };
@@ -426,15 +524,18 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
 
 export function historyTable({ mode, source, data }) {
   const currentOnly = mode === "current";
+  const rows = withComparisonPeriod(
+    currentOnly
+      ? historyRows(data?.history).filter((item) => item.period === "current")
+      : historyRows(data?.history),
+    mode,
+    data
+  );
   return {
-    rows: withComparisonPeriod(
-      currentOnly
-        ? historyRows(data?.history).filter((item) => item.period === "current")
-        : historyRows(data?.history),
-      mode,
-      data
-    ),
+    rows,
     columns: streamerHistoryColumns(mode, source),
+    filters: tableFilters(rows, { dimension: "session", mode }),
+    defaultSort: { key: "time", direction: "desc" },
     tableId: `streamer-comparison.${mode}.history.${source}`,
   };
 }
