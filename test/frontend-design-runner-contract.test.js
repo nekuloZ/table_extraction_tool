@@ -29,7 +29,7 @@ test("视觉 runner 生成已确认的 smoke/full/详情/状态矩阵", () => {
   assert.equal(detailCases.length, 12);
   assert.equal(stateCases.length, 36);
   assert.equal(customPeriodCases.length, 4);
-  assert.equal(smokeCases.length, 30);
+  assert.equal(smokeCases.length, 31);
   assert.equal(new Set(successCases.map((item) => item.id)).size, 80);
   assert.equal(successCases.some((item) => item.id.includes("streamer-comparison-self")), true);
   assert.deepEqual(
@@ -48,6 +48,8 @@ test("视觉 runner 生成已确认的 smoke/full/详情/状态矩阵", () => {
   );
   assert.equal(smokeCases.some(isComparisonChainsEmpty), true);
   assert.equal(fullCases.some(isComparisonChainsEmpty), true);
+  assert.equal(smokeCases.some((item) => item.kind === "streamer-current-only"), true);
+  assert.equal(fullCases.some((item) => item.kind === "streamer-current-only"), true);
   assert.equal(fullCases.some((item) => item.kind === "comparison-custom-period"), true);
   assert.equal(
     customPeriodCases.every((item) => item.route.includes("dateRangeType=custom")),
