@@ -140,21 +140,20 @@ test("素材主页面使用扁平 ledger，资产表位于趋势和判断之前"
   assert.match(hook, /isAbortError/);
 });
 
-test("同行任务抽屉只管理展示，原父子 DataTable 先于任务面板", () => {
+test("同行分析将读取和父子证据表从路由壳中分离，采集控制仍由采集管理承担", () => {
   const view = readSource("src", "views", "CompetitorsView.jsx");
-  const drawer = readSource(
-    "src",
-    "competitors",
-    "CompetitorTaskDrawer.jsx"
-  );
+  const workspace = readSource("src", "competitors", "analysis", "CompetitorAnalysisWorkspace.jsx");
+  const table = readSource("src", "competitors", "analysis", "competitorAnalysisTable.jsx");
+  const data = readSource("src", "competitors", "analysis", "useCompetitorAnalysisData.js");
 
-  assert.equal((view.match(/<DataTable\b/g) || []).length, 1);
-  assert.match(view, /taskDrawerOpen/);
-  assert.ok(view.indexOf("<DataTable") < view.indexOf("<CompetitorTaskDrawer"));
-  assert.match(view, /<CompetitorTaskDrawer[\s\S]*01 · 搜索导入/);
-  assert.match(drawer, /@headlessui\/react/);
-  assert.match(drawer, /\bDialog\b/);
-  assert.match(drawer, /\bTransition\b/);
-  assert.match(drawer, /children/);
-  assert.doesNotMatch(drawer, /\bapi\b|requestCapturePlugin|useState/);
+  assert.match(view, /<CompetitorAnalysisWorkspace/);
+  assert.match(view, /<CompetitorCollectionManagement/);
+  assert.doesNotMatch(view, /<DataTable\b|CompetitorTaskDrawer|api\.delete/);
+  assert.equal((workspace.match(/<DataTable\b/g) || []).length, 1);
+  assert.match(workspace, /data-view-state=\{viewState\}/);
+  assert.match(table, /buildCompetitorAnalysisColumns/);
+  assert.doesNotMatch(table, /deleteProfile|api\.delete|Trash2/);
+  assert.match(data, /Promise\.allSettled/);
+  assert.match(data, /"partial"/);
+  assert.match(data, /"stale"/);
 });

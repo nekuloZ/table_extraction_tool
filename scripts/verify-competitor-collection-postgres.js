@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { Pool } = require("pg");
 const { migrate } = require("../src/db/migrate");
 const { createCompetitorCollectionRepository } = require("../src/db/repositories/competitor-collection-repository");
+const { createCompetitorRepository } = require("../src/db/repositories/competitor-repository");
 
 function gateConnectionString() {
   const value = String(process.env.POSTGRES_GATE_URL || "").trim();
@@ -21,9 +22,22 @@ async function main() {
   const pool = new Pool({ connectionString: gateConnectionString(), max: 3 });
   try {
     await migrate(pool);
+    const noteColumn = await pool.query(`
+      SELECT is_nullable, column_default
+      FROM information_schema.columns
+      WHERE table_schema = 'public'
+        AND table_name = 'competitor_profiles'
+        AND column_name = 'account_note'
+    `);
+    assert.equal(noteColumn.rowCount, 1, 'account_note migration must create the column');
+    assert.equal(noteColumn.rows[0].is_nullable, 'NO', 'account_note must remain non-null');
+    assert.match(String(noteColumn.rows[0].column_default || ''), /''/, 'account_note must default to an empty string');
+
     await pool.query(`
       TRUNCATE TABLE
         competitor_collection_run_events,
+        competitor_live_sessions,
+        competitor_profiles,
         competitor_collection_runs,
         competitor_watch_targets,
         competitor_collection_session_capabilities,
@@ -46,6 +60,26 @@ async function main() {
       INSERT INTO browser_session_devices (id, label, credential_hash, status)
       VALUES ('gate-device', 'PG Gate 终端', 'gate-hash', 'authorized')
     `);
+
+    const profileRepository = createCompetitorRepository(pool);
+    const seededProfile = await profileRepository.upsertProfile({
+      uid: 'gate-note-profile',
+      name: 'PG Gate 备注达人',
+      avatar: '',
+      summary: '1000',
+      profileUrl: 'https://example.test/competitor?uid=gate-note-profile',
+      sourceKeyword: 'gate-note-account',
+      overview: {},
+      rawPayload: {},
+    });
+    assert.equal(seededProfile.account_note, '', 'new profile must receive the default account note');
+    const savedNote = await profileRepository.updateProfileNote(seededProfile.uid, '重点复盘晚场转化');
+    assert.equal(savedNote?.account_note, '重点复盘晚场转化');
+    const listedProfile = (await profileRepository.listProfiles({ keyword: 'gate-note-account' }))
+      .find((profile) => profile.uid === seededProfile.uid);
+    assert.equal(listedProfile?.account_note, '重点复盘晚场转化', 'repository list must round-trip account_note');
+    const clearedNote = await profileRepository.updateProfileNote(seededProfile.uid, '');
+    assert.equal(clearedNote?.account_note, '', 'account_note must support clearing');
 
     const repository = createCompetitorCollectionRepository(pool);
     const now = new Date();

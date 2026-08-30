@@ -45,6 +45,7 @@ import {
   getCompetitorSessions,
   removeCompetitorProfile,
   clearCompetitors,
+  updateCompetitorProfileNote,
 } from "./fixtures/competitors";
 import {
   buildCaptureRuns,
@@ -765,12 +766,17 @@ function handleComparison(method, pathname, searchParams) {
   return null;
 }
 
-function handleCompetitors(method, pathname) {
+function handleCompetitors(method, pathname, _searchParams, body = {}) {
   if (method === "GET" && pathname === "/api/competitors/profiles") {
     return ok(getCompetitorProfiles());
   }
   if (method === "GET" && pathname === "/api/competitors/sessions") {
     return ok(getCompetitorSessions());
+  }
+  if (method === "PATCH" && /^\/api\/competitors\/profiles\/[^/]+\/note$/.test(pathname)) {
+    const uid = decodeURIComponent(pathname.split("/")[4]);
+    const profile = updateCompetitorProfileNote(uid, body.note);
+    return profile ? ok(profile) : notFound();
   }
   if (method === "DELETE" && pathname.startsWith("/api/competitors/profiles/")) {
     const uid = decodeURIComponent(pathname.split("/").pop());
@@ -811,21 +817,33 @@ function collectionDemoData() {
   const targets = [
     {
       id: 101,
-      douyinAccountId: "enterprise-demo-101",
+      douyinAccountId: "beauty_live_a",
       targetKind: "enterprise",
-      name: "智能家居严选",
+      name: "美妆直播间 A",
       collectionSessionId: 11,
       collectionSessionLabel: "水泵抖店",
       platformCategoryPath,
+      analysisSegment: "彩妆",
     },
     {
       id: 102,
-      douyinAccountId: "居家好物研究所",
+      douyinAccountId: "beauty_live_b",
       targetKind: "creator",
+      name: "美妆直播间 B",
       collectionSessionId: 11,
       collectionSessionLabel: "水泵抖店",
       platformCategoryPath,
-      analysisSegment: "水泵竞品",
+      analysisSegment: "护肤",
+    },
+    {
+      id: 103,
+      douyinAccountId: "skincare_live_c",
+      targetKind: "creator",
+      name: "护肤直播间 C",
+      collectionSessionId: 11,
+      collectionSessionLabel: "水泵抖店",
+      platformCategoryPath,
+      analysisSegment: "护肤",
     },
   ];
 

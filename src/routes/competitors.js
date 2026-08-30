@@ -40,6 +40,16 @@ function createCompetitorsRouter({ service, collectionRouter }) {
     }
   });
 
+  router.patch("/profiles/:uid/note", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.updateProfileNote(req.params.uid, req.body || {}),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.delete("/profiles/:uid", async (req, res, next) => {
     try {
       res.json({ data: await service.deleteProfile(req.params.uid) });

@@ -342,6 +342,8 @@ export default function DataTable({
   tableId = "",
   enableColumnSettings,
   getSubRows,
+  renderExpandedContent,
+  showExpandToggle = true,
   getRowClassName,
   getRowKey,
   maxHeight = "",
@@ -502,7 +504,7 @@ export default function DataTable({
             rowKey,
             ...buildAnomalyMeta(row, subRows),
           };
-          if (!expanded) return [parent];
+          if (!expanded || typeof renderExpandedContent === "function") return [parent];
           return [
             parent,
             ...subRows.map((subRow, subIndex) => ({
@@ -525,7 +527,7 @@ export default function DataTable({
         });
 
     return assertUniqueComparisonRowKeys(entries);
-  }, [expandedKeys, getRowKey, getSubRows, sortedRows]);
+  }, [expandedKeys, getRowKey, getSubRows, renderExpandedContent, sortedRows]);
 
   const renderGroups = useMemo(() => {
     const groups = [];
@@ -787,7 +789,7 @@ export default function DataTable({
                   isFirstColumn ? "w-full" : "",
                 ].join(" ")}
               >
-                {isFirstColumn && entry.hasSubRows ? (
+                {isFirstColumn && entry.hasSubRows && showExpandToggle ? (
                   <button
                     type="button"
                     aria-expanded={entry.expanded}
@@ -1142,9 +1144,18 @@ export default function DataTable({
             <Fragment key={group.groupId}>
               <tbody>{renderTableRow(group.parentEntry)}</tbody>
               <tbody id={group.groupId}>
-                {group.childEntries.length
-                  ? group.childEntries.map(renderTableRow)
-                  : null}
+                {typeof renderExpandedContent === "function" && group.parentEntry.expanded ? (
+                  <tr className="border-b border-ed-border bg-ed-surface-soft/40 last:border-b-0">
+                    <td colSpan={Math.max(displayColumns.length, 1)} className="p-0">
+                      {renderExpandedContent(group.parentEntry.row, {
+                        entry: group.parentEntry,
+                        subRows: group.parentEntry.subRows || [],
+                      })}
+                    </td>
+                  </tr>
+                ) : group.childEntries.length ? (
+                  group.childEntries.map(renderTableRow)
+                ) : null}
               </tbody>
             </Fragment>
           )) : (

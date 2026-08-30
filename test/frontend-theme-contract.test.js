@@ -991,17 +991,28 @@ test("九个核心工作面共享语义主题且保留汇总与宽表职责", ()
   assert.doesNotMatch(routeSources[6], /ComparisonApp/);
   assert.match(routeSources[7], /DataTable/);
 
-  const competitorView = routeSources[8];
+  const competitorAnalysisWorkspace = readSource(
+    "src",
+    "competitors",
+    "analysis",
+    "CompetitorAnalysisWorkspace.jsx"
+  );
+  const competitorAnalysisTable = readSource(
+    "src",
+    "competitors",
+    "analysis",
+    "competitorAnalysisTable.jsx"
+  );
   const materialTables = readSource(
     "src",
     "qianchuan-data",
     "components",
     "QianchuanMaterialsTables.jsx"
   );
-  for (const source of [competitorView, materialTables]) {
-    assert.match(source, /DataTable/);
+  assert.match(competitorAnalysisWorkspace, /DataTable/);
+  assert.match(competitorAnalysisWorkspace, /getSubRows/);
+  for (const source of [competitorAnalysisTable, materialTables]) {
     assert.match(source, /fixed: true/);
     assert.match(source, /hideable: false/);
-    assert.match(source, /getSubRows/);
   }
 });

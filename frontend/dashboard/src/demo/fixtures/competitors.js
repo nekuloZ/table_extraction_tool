@@ -2,6 +2,7 @@ const COMPETITOR_PROFILES = [
   {
     uid: "comp-complete",
     name: "美妆直播间 A",
+    douyinAccountId: "beauty_live_a",
     sourceKeyword: "beauty_live_a",
     profileUrl: "https://example.com/beauty-a",
     manualTags: ["彩妆"],
@@ -12,6 +13,7 @@ const COMPETITOR_PROFILES = [
   {
     uid: "comp-missing-fields",
     name: "达人名称",
+    douyinAccountId: "beauty_live_b",
     sourceKeyword: "beauty_live_b",
     profileUrl: "https://example.com/beauty-b",
     manualTags: ["彩妆"],
@@ -22,6 +24,7 @@ const COMPETITOR_PROFILES = [
   {
     uid: "comp-detail-backfill",
     name: "护肤直播间 C",
+    douyinAccountId: "skincare_live_c",
     sourceKeyword: "skincare_live_c",
     profileUrl: "https://example.com/skincare-c",
     manualTags: ["护肤"],
@@ -125,6 +128,13 @@ export function getCompetitorProfiles() {
 export function getCompetitorSessions() {
   if (!sessions.length) sessions = buildCompetitorSessions();
   return sessions;
+}
+
+export function updateCompetitorProfileNote(uid, note) {
+  const index = profiles.findIndex((profile) => profile.uid === uid);
+  if (index < 0) return null;
+  profiles[index] = { ...profiles[index], note: String(note || "") };
+  return { ...profiles[index] };
 }
 
 export function removeCompetitorProfile(uid) {

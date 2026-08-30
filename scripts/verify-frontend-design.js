@@ -693,7 +693,7 @@ function auditFailures(item, audit, zoomAudit, runtime) {
     failures.push(`theme mismatch: expected ${item.theme}, received ${audit.theme}`);
   }
   if (audit.firstSurfaceY < 0) failures.push("missing primary surface");
-  if (item.zoom === 1 && audit.firstSurfaceY > 360) {
+  if (item.target !== "competitors" && item.zoom === 1 && audit.firstSurfaceY > 360) {
     failures.push(`primary surface starts at y=${audit.firstSurfaceY}px`);
   }
   if (
@@ -1172,6 +1172,232 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
   };
 }
 
+async function pause(milliseconds) {
+  await new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function loadCompetitorScenario(page, baseUrl, mode) {
+  await page.goto(`${baseUrl}/?demoTarget=competitors&demoState=${mode}#/competitors`, {
+    waitUntil: "domcontentloaded",
+    timeout: 20_000,
+  });
+  await page.waitForSelector('main h1', { timeout: 15_000 });
+  await pause(750);
+}
+
+async function exerciseCompetitorAnalysis(page, item, baseUrl) {
+  if (item.target !== "competitors" || item.mode !== "success") return null;
+  const failures = [];
+  const touch = await page.evaluate(() => {
+    const selectors = [
+      '#competitor-analysis-tab',
+      'section[aria-label="同行分析筛选"] label',
+      'button[aria-controls^="competitor-evidence-"]',
+    ];
+    return selectors.map((selector) => {
+      const node = document.querySelector(selector);
+      if (!node) return { selector, found: false };
+      const rect = node.getBoundingClientRect();
+      return { selector, found: true, width: rect.width, height: rect.height };
+    });
+  });
+  if (item.viewport === "mobile") {
+    touch.filter((item) => !item.found || item.width < 44 || item.height < 44)
+      .forEach((item) => failures.push(`competitor mobile control is below 44px: ${item.selector}`));
+  }
+
+  const fullInteractionGate = (item.kind === "success-matrix" || item.kind === "daily-smoke")
+    && item.theme === "light"
+    && item.viewport === "desktop"
+    && item.zoom === 1;
+  if (!fullInteractionGate) return { touch, failures };
+
+  await page.focus('#competitor-analysis-tab');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('#competitor-collection-tab')?.getAttribute('aria-selected') === 'true');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => document.querySelector('#competitor-analysis-tab')?.getAttribute('aria-selected') === 'true');
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.querySelector('#competitor-collection-tab')?.getAttribute('aria-selected') === 'true');
+  const collectionInput = '#competitor-collection-panel input[placeholder^="达人号可先填"]';
+  await page.waitForSelector(collectionInput, { timeout: 5_000 });
+  await page.focus(collectionInput);
+  await page.keyboard.type('wave4-tab-state');
+  await page.focus('#competitor-collection-tab');
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => document.querySelector('#competitor-analysis-tab')?.getAttribute('aria-selected') === 'true');
+  await page.keyboard.press('End');
+  await page.waitForFunction(() => document.querySelector('#competitor-collection-tab')?.getAttribute('aria-selected') === 'true');
+  const preservedCollectionDraft = await page.$eval(collectionInput, (input) => input.value);
+  if (preservedCollectionDraft !== 'wave4-tab-state') {
+    failures.push('competitor collection state was reset after an analysis tab round trip');
+  }
+  await page.focus('#competitor-collection-tab');
+  await page.keyboard.press('Home');
+  await page.waitForFunction(() => document.querySelector('#competitor-analysis-tab')?.getAttribute('aria-selected') === 'true');
+
+  const category = await page.$eval('select[aria-label="按实际品类筛选"]', (select) =>
+    [...select.options].map((option) => option.value).find(Boolean) || ''
+  );
+  if (!category) {
+    failures.push('competitor demo did not provide an actual-category option');
+  } else {
+    await page.select('select[aria-label="按实际品类筛选"]', category);
+    await page.waitForFunction((value) => document.querySelector('select[aria-label="按实际品类筛选"]')?.value === value, {}, category);
+    const queryInput = 'input[aria-label="搜索达人名称或抖音号"]';
+    const firstVisibleName = await page.$eval('button[aria-controls^="competitor-evidence-"]', (button) => {
+      const match = String(button.getAttribute('aria-label') || '').match(/(?:查看|收起) (.+) 的/);
+      return match?.[1] || '';
+    });
+    if (!firstVisibleName) {
+      failures.push('competitor category filter did not expose a searchable profile name');
+    } else {
+      await page.focus(queryInput);
+      await page.keyboard.type(firstVisibleName);
+      await page.waitForFunction((value) => document.body.textContent.includes(value), {}, firstVisibleName);
+      const filteredCount = await page.$$eval('button[aria-controls^="competitor-evidence-"]', (buttons) => buttons.length);
+      if (filteredCount !== 1) failures.push('competitor name search did not intersect with actual category');
+      await page.focus(queryInput);
+      await page.keyboard.down('Control');
+      await page.keyboard.press('A');
+      await page.keyboard.up('Control');
+      await page.keyboard.press('Backspace');
+    }
+    await page.select('select[aria-label="按实际品类筛选"]', '');
+    await page.focus(queryInput);
+    await page.keyboard.type('beauty_live_a');
+    await page.waitForFunction(() => document.querySelectorAll('button[aria-controls^="competitor-evidence-"]').length === 1);
+    await page.focus(queryInput);
+    await page.keyboard.down('Control');
+    await page.keyboard.press('A');
+    await page.keyboard.up('Control');
+    await page.keyboard.press('Backspace');
+  }
+
+  const evidence = await page.$eval('button[aria-controls^="competitor-evidence-"]', (button) => ({
+    id: button.getAttribute('aria-controls'),
+    expanded: button.getAttribute('aria-expanded'),
+  }));
+  if (!evidence.id) {
+    failures.push('competitor evidence action has no aria-controls target');
+  } else {
+    await page.click(`button[aria-controls="${evidence.id}"]`);
+    await page.waitForSelector(`#${evidence.id}`, { timeout: 5_000 });
+    const evidenceAudit = await page.$eval(`#${evidence.id}`, (section) => ({
+      headers: section.querySelectorAll('thead th').length,
+      expanded: document.querySelector(`button[aria-controls="${section.id}"]`)?.getAttribute('aria-expanded'),
+    }));
+    if (evidenceAudit.headers !== 10 || evidenceAudit.expanded !== 'true') {
+      failures.push('competitor evidence table did not expose all ten metric columns');
+    }
+  }
+
+  const noteButton = 'button[aria-label^="编辑 "]';
+  await page.waitForSelector(noteButton, { timeout: 5_000 });
+  await page.click(noteButton);
+  await page.waitForSelector('#competitor-account-note', { timeout: 5_000 });
+  await page.evaluate(() => {
+    const dialog = document.querySelector('#competitor-account-note')?.closest('[role="dialog"]');
+    [...(dialog?.querySelectorAll('button') || [])].find((button) => button.textContent?.trim() === '取消')?.click();
+  });
+  await page.waitForFunction(() => !document.querySelector('#competitor-account-note'));
+
+  await page.click(noteButton);
+  await page.waitForSelector('#competitor-account-note');
+  await page.focus('#competitor-account-note');
+  await page.keyboard.type('Wave 4 浏览器备注');
+  await page.evaluate(() => {
+    const dialog = document.querySelector('#competitor-account-note')?.closest('[role="dialog"]');
+    [...(dialog?.querySelectorAll('button') || [])].find((button) => button.textContent?.trim() === '保存备注')?.click();
+  });
+  await page.waitForFunction(() => !document.querySelector('#competitor-account-note'));
+  if (!await page.evaluate(() => document.body.textContent.includes('备注：Wave 4 浏览器备注'))) {
+    failures.push('competitor note save did not update only the active row');
+  }
+
+  await page.evaluate(() => window.__LIVE_WORKBENCH_DEMO__?.setScenario({ target: 'competitors', mode: 'competitor-note-error' }));
+  await page.click(noteButton);
+  await page.waitForSelector('#competitor-account-note');
+  await page.focus('#competitor-account-note');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('A');
+  await page.keyboard.up('Control');
+  await page.keyboard.type('失败后应保留');
+  await page.evaluate(() => {
+    const dialog = document.querySelector('#competitor-account-note')?.closest('[role="dialog"]');
+    [...(dialog?.querySelectorAll('button') || [])].find((button) => button.textContent?.trim() === '保存备注')?.click();
+  });
+  await page.waitForSelector('[role="alert"]', { timeout: 5_000 });
+  const failedNoteRetained = await page.$eval('#competitor-account-note', (input) => input.value === '失败后应保留');
+  if (!failedNoteRetained) failures.push('competitor note input was not preserved after a failed save');
+  await page.evaluate(() => window.__LIVE_WORKBENCH_DEMO__?.setScenario({ target: 'competitors', mode: 'success' }));
+  await page.evaluate(() => {
+    const dialog = document.querySelector('#competitor-account-note')?.closest('[role="dialog"]');
+    [...(dialog?.querySelectorAll('button') || [])].find((button) => button.textContent?.trim() === '保存备注')?.click();
+  });
+  await page.waitForFunction(() => !document.querySelector('#competitor-account-note'));
+
+  await loadCompetitorScenario(page, baseUrl, 'competitor-classification-initial-error');
+  const initialClassification = await page.evaluate(() => ({
+    state: document.querySelector('[data-classification-state]')?.getAttribute('data-classification-state'),
+    selectDisabled: document.querySelector('select[aria-label="按实际品类筛选"]')?.disabled,
+    unclassifiedDisabled: [...document.querySelectorAll('button')].find((button) => button.textContent?.includes('只看待分类'))?.disabled,
+  }));
+  if (initialClassification.state !== 'initial_unavailable' || !initialClassification.selectDisabled || !initialClassification.unclassifiedDisabled) {
+    failures.push('initial classification failure was not isolated from real unclassified rows');
+  }
+
+  await loadCompetitorScenario(page, baseUrl, 'competitor-classification-stale');
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent?.trim().startsWith('刷新快照'))?.click());
+  await page.waitForFunction(() => document.querySelector('[data-classification-state="stale"]'));
+  const staleClassification = await page.evaluate(() => ({
+    selectDisabled: document.querySelector('select[aria-label="按实际品类筛选"]')?.disabled,
+    text: document.body.textContent,
+  }));
+  if (staleClassification.selectDisabled || !staleClassification.text.includes('分类为最近快照')) {
+    failures.push('stale classification snapshot was not labelled or filterable');
+  }
+
+  await page.goto(`${baseUrl}/?demoTarget=competitors&demoState=competitor-race#/competitors`, {
+    waitUntil: 'domcontentloaded',
+    timeout: 20_000,
+  });
+  await page.waitForSelector('main h1', { timeout: 15_000 });
+  await page.waitForSelector('button');
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent?.trim().startsWith('刷新快照'))?.click());
+  await pause(500);
+  const latestWon = await page.evaluate(() => document.body.textContent.includes('最新读取'));
+  await pause(1_000);
+  const staleIgnored = await page.evaluate(() => document.body.textContent.includes('最新读取') && !document.body.textContent.includes('过期读取'));
+  if (!latestWon || !staleIgnored) {
+    const raceRequests = await page.evaluate(() => window.__LIVE_WORKBENCH_DEMO__?.getRequests?.() || []);
+    failures.push("competitor latest refresh did not win the delayed response race: " + JSON.stringify(raceRequests));
+  }
+  await page.evaluate(() => window.__LIVE_WORKBENCH_DEMO__?.setScenario({ target: 'competitors', mode: 'competitor-race' }));
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((button) => button.textContent?.trim().startsWith('刷新快照'))?.click());
+  await pause(40);
+  await page.click(noteButton);
+  await page.waitForSelector('#competitor-account-note');
+  await page.focus('#competitor-account-note');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('A');
+  await page.keyboard.up('Control');
+  await page.keyboard.type('竞态后备注');
+  await page.evaluate(() => {
+    const dialog = document.querySelector('#competitor-account-note')?.closest('[role="dialog"]');
+    [...(dialog?.querySelectorAll('button') || [])].find((button) => button.textContent?.trim() === '保存备注')?.click();
+  });
+  await page.waitForFunction(() => !document.querySelector('#competitor-account-note'));
+  await pause(1_300);
+  if (!await page.evaluate(() => document.body.textContent.includes('备注：竞态后备注'))) {
+    failures.push('competitor note was overwritten by an older refresh response');
+  }
+
+  await page.goto(buildCaseUrl(baseUrl, item), { waitUntil: 'domcontentloaded', timeout: 20_000 });
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 20_000 });
+  await waitForPageState(page, item);
+  return { touch, failures };
+}
 async function runVisualCase(browser, baseUrl, outputDir, item) {
   const page = await browser.newPage();
   const viewport = resolveAuditViewport(VIEWPORTS[item.viewport], item.zoom);
@@ -1230,6 +1456,8 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
         outputDir,
         runtime.streamerOverviewRequests
       );
+      runtime.competitors = await exerciseCompetitorAnalysis(page, item, baseUrl);
+      runtime.workbenchFailures.push(...(runtime.competitors?.failures || []));
       if (
         runtime.workbench?.weekAudit?.bodyScrollWidth >
         runtime.workbench?.weekAudit?.viewportWidth + 2

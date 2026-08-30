@@ -1,8 +1,3 @@
-export function matchesCompetitorProductTag(tagMap, identity, activeTag, unknownTag) {
-  const tags = tagMap.get(identity);
-  if (tags) return tags.has(activeTag);
-  return activeTag === unknownTag;
-}
 
 const INVALID_COMPETITOR_NAMES = new Set([
   "达人主页",
@@ -32,52 +27,19 @@ function textValue(value) {
   return String(value || "").trim();
 }
 
-function classificationForTarget(sourceKeyword, classificationsByDouyinId = {}) {
-  const key = textValue(sourceKeyword).toLowerCase();
+
+function classificationForTarget(douyinAccountId, classificationsByDouyinId = {}) {
+  const key = textValue(douyinAccountId).toLowerCase();
   const value = key && classificationsByDouyinId && typeof classificationsByDouyinId === "object"
     ? classificationsByDouyinId[key]
     : null;
-  const platformCategoryPath =
-    value?.platformCategoryPath && typeof value.platformCategoryPath === "object"
-      ? value.platformCategoryPath
-      : null;
-  const platformCategoryNodes = Array.isArray(platformCategoryPath?.nodes)
-    ? platformCategoryPath.nodes
-        .map((node) => ({
-          id: textValue(node?.id),
-          parentId: textValue(node?.parentId) || null,
-          name: textValue(node?.name),
-          level: Number(node?.level) || null,
-        }))
-        .filter((node) => node.id && node.name)
-    : [];
 
   return {
-    platformCategoryPath,
-    platformCategoryNodes,
-    platformCategoryNodeIds: platformCategoryNodes.map((node) => node.id),
     analysisSegment: textValue(value?.analysisSegment),
-    // 历史目标未迁移到平台目录时仍可查看；新筛选优先使用 platformCategoryNodes。
-    industry: textValue(value?.industry),
-    primaryCategory: textValue(value?.primaryCategory),
-    subCategory: textValue(value?.subCategory),
   };
 }
-
 export function competitorClassificationLabel(row = {}) {
-  const categoryNames = Array.isArray(row.platformCategoryNodes)
-    ? row.platformCategoryNodes.map((node) => textValue(node?.name)).filter(Boolean)
-    : Array.isArray(row.platformCategoryPath?.nodes)
-      ? row.platformCategoryPath.nodes.map((node) => textValue(node?.name)).filter(Boolean)
-      : [];
-  if (categoryNames.length) {
-    const category = categoryNames.join(" / ");
-    return row.analysisSegment ? `${category} · ${row.analysisSegment}` : category;
-  }
-  const industry = textValue(row.industry) || "待归类";
-  const primaryCategory = textValue(row.primaryCategory) || "未配置一级品类";
-  const subCategory = textValue(row.subCategory);
-  return subCategory ? `${industry} / ${primaryCategory} / ${subCategory}` : `${industry} / ${primaryCategory}`;
+  return textValue(row.analysisSegment) || "待分类";
 }
 
 function numberValue(value) {
@@ -136,20 +98,6 @@ function displayName(profile, session) {
     textValue(session?.profileUid) ||
     "未命名达人"
   );
-}
-
-function normalizeTags(value) {
-  if (!Array.isArray(value)) return [];
-  const seen = new Set();
-  return value
-    .map((tag) => textValue(tag?.tag || tag?.label || tag?.name || tag))
-    .filter((tag) => {
-      const key = tag.toLowerCase();
-      if (!tag || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, 8);
 }
 
 function profileIdentity(profile, index) {
@@ -245,7 +193,7 @@ function groupSortValue(group, sortKey) {
   return numberValue(group[sortKey || "totalTransactions"]) || 0;
 }
 
-function createSessionRow(session, parentKey, index, recaptureProfile, classification = {}) {
+function createSessionRow(session, parentKey, index, recaptureProfile) {
   const viewers = numberValue(session.viewers);
   const transactions = numberValue(session.transactionUsers);
   const exposure = numberValue(session.exposedViewers);
@@ -259,13 +207,7 @@ function createSessionRow(session, parentKey, index, recaptureProfile, classific
     rawSession: session,
     recaptureProfile,
     profileLabel: session.liveStartedAt || `session-${stableId}`,
-    platformCategoryPath: classification.platformCategoryPath || null,
-    platformCategoryNodes: classification.platformCategoryNodes || [],
-    platformCategoryNodeIds: classification.platformCategoryNodeIds || [],
-    analysisSegment: classification.analysisSegment || "",
-    industry: classification.industry || "",
-    primaryCategory: classification.primaryCategory || "",
-    subCategory: classification.subCategory || "",
+
     liveStartedAt: session.liveStartedAt || null,
     latestLiveStartedAt: session.liveStartedAt || null,
     durationSeconds: numberValue(session.durationSeconds),
@@ -279,6 +221,7 @@ function createSessionRow(session, parentKey, index, recaptureProfile, classific
       viewers > 0 && transactions !== null ? transactions / viewers : null,
     maxViewerPeak: numberValue(session.viewerPeak),
     averageOnlineUsers: numberValue(session.averageOnlineUsers),
+    productsText: textValue(session.productsText),
     issueLabels: issues.issueLabels,
     issueFieldKeys: issues.issueFieldKeys,
     isAnomaly: issues.issueLabels.length > 0,
@@ -398,10 +341,8 @@ export function buildCompetitorTableRows({
             : latest;
         }, null) || null;
       const display = displayName(profile, seedSession);
-      const classification = classificationForTarget(
-        profile.sourceKeyword || seedSession?.sourceKeyword,
-        classificationsByDouyinId
-      );
+      const douyinAccountId = textValue(profile.douyinAccountId);
+      const classification = classificationForTarget(douyinAccountId, classificationsByDouyinId);
       const uid =
         textValue(profile.uid) ||
         textValue(seedSession?.profileUid) ||
@@ -411,14 +352,24 @@ export function buildCompetitorTableRows({
         (session) => sessionIssueState(session).issueLabels.length > 0
       ).length;
       const key = `competitor-profile-${group.identity}`;
+      const profileUrl = profile.profileUrl || seedSession?.profileUrl || "";
+      const reportedSessionCount = numberValue(profile.sessionCount);
+      const missingProfileUrl = !textValue(profileUrl);
+      const needsDetailBackfill = Boolean(profileUrl) && (
+        sortedSessions.length === 0 || reportedSessionCount === 20
+      );
+      const attentionReasons = [
+        ...(dirtyName ? ["达人名称待修"] : []),
+        ...(issueSessionCount ? [`${issueSessionCount} 场缺字段`] : []),
+        ...(missingProfileUrl ? ["缺达人详情页"] : []),
+        ...(needsDetailBackfill ? ["待补详情"] : []),
+      ];
       const row = {
         key,
         id: key,
         uid,
-        douyinId:
-          textValue(profile.sourceKeyword) ||
-          textValue(seedSession?.sourceKeyword),
-        productTags: normalizeTags(profile.manualTags),
+        douyinAccountId,
+        accountNote: textValue(profile.note),
         followerText:
           profile.followerCount === null || profile.followerCount === undefined || profile.followerCount === ""
             ? profile.summary || ""
@@ -431,18 +382,10 @@ export function buildCompetitorTableRows({
         displayName: display,
         profileLabel: display,
         profileAvatar: profile.avatar || seedSession?.profileAvatar || "",
-        profileUrl: profile.profileUrl || seedSession?.profileUrl || "",
-        sourceKeyword:
-          profile.sourceKeyword || seedSession?.sourceKeyword || "",
-        platformCategoryPath: classification.platformCategoryPath,
-        platformCategoryNodes: classification.platformCategoryNodes,
-        platformCategoryNodeIds: classification.platformCategoryNodeIds,
+        profileUrl,
         analysisSegment: classification.analysisSegment,
-        industry: classification.industry,
-        primaryCategory: classification.primaryCategory,
-        subCategory: classification.subCategory,
         sessionCount: sortedSessions.length,
-        reportedSessionCount: numberValue(profile.sessionCount),
+        reportedSessionCount,
         totalDurationSeconds: sumMetric(sortedSessions, "durationSeconds"),
         totalExposedViewers,
         totalViewers,
@@ -460,15 +403,15 @@ export function buildCompetitorTableRows({
         latestLiveStartedAt,
         dirtyName,
         issueSessionCount,
-        isAnomaly: dirtyName || issueSessionCount > 0,
-        anomalyReasons: [
-          ...(dirtyName ? ["达人名称待修"] : []),
-          ...(issueSessionCount ? [`${issueSessionCount} 场缺字段`] : []),
-        ],
+        isProfileUrlMissing: missingProfileUrl,
+        needsDetailBackfill,
+        isAnomaly: attentionReasons.length > 0,
+        attentionReasons,
+        anomalyReasons: attentionReasons,
         sessions: sortedSessions,
       };
       row.detailRows = sortedSessions.map((session, index) =>
-        createSessionRow(session, key, sourceIndexBySession.get(session) ?? index, profile, classification)
+        createSessionRow(session, key, sourceIndexBySession.get(session) ?? index, profile)
       );
       row.sortValue = groupSortValue(row, sortKey);
       return row;
@@ -481,6 +424,7 @@ export function buildCompetitorTableRows({
 }
 
 export function needsCompetitorDetailBackfill(row = {}) {
+  if (typeof row.needsDetailBackfill === "boolean") return row.needsDetailBackfill;
   if (!String(row.profileUrl || row.profile?.profileUrl || "").trim()) return false;
   const sessionCount = numberValue(row.sessionCount) ?? 0;
   const reportedSessionCount = numberValue(row.reportedSessionCount);
@@ -489,10 +433,12 @@ export function needsCompetitorDetailBackfill(row = {}) {
 }
 
 export function isCompetitorProfileUrlMissing(row = {}) {
+  if (typeof row.isProfileUrlMissing === "boolean") return row.isProfileUrlMissing;
   return !String(row.profileUrl || row.profile?.profileUrl || "").trim();
 }
 
 export function hasCompetitorAttention(row = {}) {
+  if (Array.isArray(row.attentionReasons)) return row.attentionReasons.length > 0;
   return Boolean(
     row.dirtyName ||
       Number(row.issueSessionCount || 0) > 0 ||
@@ -505,26 +451,21 @@ export function filterCompetitorAttentionRows(rows = []) {
   return normalizeArray(rows).filter(hasCompetitorAttention);
 }
 
-export function filterCompetitorClassificationRows(
-  rows = [],
-  { platformCategoryNodeId = "", analysisSegment = "", industry = "", primaryCategory = "", subCategory = "" } = {}
-) {
-  const expectedNodeId = textValue(platformCategoryNodeId);
+export function filterCompetitorClassificationRows(rows = [], { analysisSegment = "" } = {}) {
+  return filterCompetitorAnalysisRows(rows, { analysisSegment });
+}
+
+export function filterCompetitorAnalysisRows(rows = [], { analysisSegment = "", query = "" } = {}) {
   const expectedSegment = textValue(analysisSegment).toLowerCase();
-  const expected = [industry, primaryCategory, subCategory].map((value) => textValue(value).toLowerCase());
+  const normalizedQuery = textValue(query).toLowerCase();
   return normalizeArray(rows).filter((row) => {
-    const nodeIds = Array.isArray(row.platformCategoryNodeIds)
-      ? row.platformCategoryNodeIds.map((value) => textValue(value))
-      : [];
-    if (expectedNodeId === "__unclassified__" && nodeIds.length) return false;
-    if (expectedNodeId && expectedNodeId !== "__unclassified__" && !nodeIds.includes(expectedNodeId)) return false;
-    if (expectedSegment && expectedSegment !== textValue(row.analysisSegment).toLowerCase()) return false;
-    const actual = [row.industry, row.primaryCategory, row.subCategory].map((value) => textValue(value).toLowerCase());
-    return expected.every((value, index) => {
-      if (!value) return true;
-      if (value === "__unclassified__") return !actual[index];
-      return value === actual[index];
-    });
+    const actualSegment = textValue(row.analysisSegment).toLowerCase();
+    const categoryMatches = expectedSegment === "__unclassified__"
+      ? !actualSegment
+      : !expectedSegment || expectedSegment === actualSegment;
+    if (!categoryMatches || !normalizedQuery) return categoryMatches;
+    return [row.displayName, row.douyinAccountId]
+      .some((value) => textValue(value).toLowerCase().includes(normalizedQuery));
   });
 }
 
@@ -554,5 +495,9 @@ export function buildCompetitorAnalysisSummary(rows = []) {
     missingProfileUrlCount,
     dirtyProfileCount,
     attentionProfileCount,
+    totalViewers: sumMetric(parentRows, "totalViewers"),
+    totalTransactions: sumMetric(parentRows, "totalTransactions"),
+    classifiedProfileCount: parentRows.filter((row) => textValue(row.analysisSegment)).length,
+    unclassifiedProfileCount: parentRows.filter((row) => !textValue(row.analysisSegment)).length,
   };
 }

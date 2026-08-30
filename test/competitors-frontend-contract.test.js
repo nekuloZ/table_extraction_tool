@@ -13,6 +13,42 @@ const viewFile = path.join(
   "views",
   "CompetitorsView.jsx"
 );
+const analysisWorkspaceFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "competitors",
+  "analysis",
+  "CompetitorAnalysisWorkspace.jsx"
+);
+const analysisDataFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "competitors",
+  "analysis",
+  "useCompetitorAnalysisData.js"
+);
+const analysisTableFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "competitors",
+  "analysis",
+  "competitorAnalysisTable.jsx"
+);
+const noteDialogFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "competitors",
+  "analysis",
+  "CompetitorNoteDialog.jsx"
+);
 const modelFile = path.join(
   root,
   "frontend",
@@ -21,14 +57,7 @@ const modelFile = path.join(
   "competitors",
   "competitorTableModel.js"
 );
-const categoryCascadeFile = path.join(
-  root,
-  "frontend",
-  "dashboard",
-  "src",
-  "competitors",
-  "PlatformCategoryCascade.jsx"
-);
+
 const fixtureFile = path.join(
   root,
   "frontend",
@@ -39,118 +68,121 @@ const fixtureFile = path.join(
   "competitors.js"
 );
 
-test("同行达人和场景证据只使用一个父子 DataTable", () => {
+test("同行路由壳保持两个工作面挂载，并保留 Tab 返回状态", () => {
   const view = fs.readFileSync(viewFile, "utf8");
-  const dataTableCount = (view.match(/<DataTable\b/g) || []).length;
 
-  assert.equal(dataTableCount, 1);
-  assert.match(view, /tableId="competitor-analysis"/);
-  assert.match(view, /getSubRows/);
-  for (const label of [
-    "抖音号",
-    "平台类目 / 实际品类",
-    "完整状态",
-    "最近开播",
-    "场景 / 成交",
-    "曝光",
-    "观看",
-    "转化率",
-    "粉丝",
-    "操作",
-  ]) {
-    assert.match(view, new RegExp(label));
+  assert.match(view, /CompetitorAnalysisWorkspace/);
+  assert.match(view, /CompetitorCollectionManagement/);
+  assert.match(view, /role="tablist"/);
+  assert.match(view, /role="tabpanel"/);
+  assert.match(view, /tabIndex=\{isActive \? 0 : -1\}/);
+  assert.match(view, /ArrowRight|ArrowLeft|Home|End/);
+  assert.match(view, /aria-controls=\{tab\.panelId\}/);
+  assert.match(view, /hidden=\{!isAnalysis\}/);
+  assert.match(view, /hidden=\{isAnalysis\}/);
+  assert.match(view, /onOpenCollection=\{openCollection\}/);
+  assert.doesNotMatch(view, /\{isAnalysis \? null : <CompetitorCollectionManagement \/>\}/);
+  assert.doesNotMatch(view, /api\.get\("\/api\/competitors/);
+  assert.doesNotMatch(view, /<DataTable\b/);
+  assert.doesNotMatch(view, /deleteProfile|clearCompetitorData|CompetitorTaskDrawer/);
+});
+
+test("同行分析复用 DataTable，并按确认版展示父行和单场证据", () => {
+  const workspace = fs.readFileSync(analysisWorkspaceFile, "utf8");
+  const table = fs.readFileSync(analysisTableFile, "utf8");
+  const dataTable = fs.readFileSync(
+    path.join(root, "frontend", "dashboard", "src", "comparison", "components", "DataTable.jsx"),
+    "utf8"
+  );
+
+  assert.equal((workspace.match(/<DataTable\b/g) || []).length, 1);
+  assert.match(workspace, /tableId="competitor-analysis-wave4"/);
+  assert.match(workspace, /getSubRows/);
+  assert.match(workspace, /renderExpandedContent/);
+  assert.match(workspace, /showExpandToggle=\{false\}/);
+  assert.match(workspace, /同行分析/);
+  assert.match(workspace, /真实样本摘要/);
+  assert.match(workspace, /场次完整率/);
+  assert.match(workspace, /全部实际品类/);
+  assert.doesNotMatch(workspace, /PlatformCategoryCascade|platformCategoryFilter|平台类目/);
+  assert.doesNotMatch(workspace, /找同类产品|filterCompetitorProductRows|buildCompetitorProductOptions/);
+  assert.match(workspace, /CompetitorNoteDialog/);
+  assert.match(workspace, /buildCompetitorAnalysisSummary/);
+  assert.match(workspace, /filterCompetitorAnalysisRows/);
+  assert.match(workspace, /搜索达人名称或抖音号/);
+  assert.match(workspace, /expandedProfileKey/);
+  assert.match(workspace, /canFilterClassification/);
+  assert.match(workspace, /classificationState/);
+  assert.match(workspace, /sceneSort/);
+  for (const label of ["达人 / 实际品类", "场次 / 最近开播", "累计曝光", "累计观看", "累计成交", "观看→成交", "峰值 / 均在线", "完整状态", "证据", "观看 / 曝光", "成交 / 观看", "成交 / 小时", "商品数"]) {
+    assert.match(table, new RegExp(label));
   }
-  assert.match(view, /单场证据/);
-  assert.match(view, /buildCompetitorTableRows/);
-  assert.doesNotMatch(view, /tableId="competitor-scene-analysis"/);
-  assert.doesNotMatch(view, /profileViewMode/);
-  assert.doesNotMatch(view, /<table\b/);
+  assert.match(table, /PencilLine|备注/);
+  assert.match(table, /原始字段 \+ 复算指标/);
+  assert.match(table, /productsText/);
+  assert.match(dataTable, /renderExpandedContent/);
+  assert.match(dataTable, /showExpandToggle/);
+  const noteDialog = fs.readFileSync(noteDialogFile, "utf8");
+  assert.match(noteDialog, /账号备注/);
+  assert.match(noteDialog, /maxLength=\{500\}/);
+  assert.match(noteDialog, /不参与同类产品筛选/);
+  assert.doesNotMatch(table, /api\.delete|deleteProfile|Trash2|商品标签|profileTagEditor/);
 });
+test("同行分析读取模型区分初始失败、空态、部分结果与保留旧数据的刷新失败", () => {
+  const data = fs.readFileSync(analysisDataFile, "utf8");
+  const workspace = fs.readFileSync(analysisWorkspaceFile, "utf8");
 
-test("合并表保留查看与删除操作，并把采集控制收敛到采集管理", () => {
-  const view = fs.readFileSync(viewFile, "utf8");
-
-  assert.match(view, /deleteProfile/);
-  assert.match(view, /打开达人页|达人主页|打开/);
-  assert.match(view, /UID：/);
-  assert.doesNotMatch(view, /const captureProfileDetail|function captureProfileDetail/);
-  assert.doesNotMatch(view, /const retryCaptureFailure|function retryCaptureFailure/);
-  assert.match(view, /点击率|峰值在线|平均在线/);
-  assert.doesNotMatch(view, /商品标签/);
-  assert.doesNotMatch(view, /profileTagEditor/);
-  assert.match(view, /aria-busy=\{loading\}/);
-  assert.match(view, /部分缺失/);
-  assert.match(view, /seconds === null/);
-  assert.match(view, /expansionInitializedRef/);
-  assert.match(view, /row\.hasPersistedProfile/);
-  assert.match(view, /aria-label=\{`删除/);
-  assert.match(view, /对应的同行目标、未执行采集任务和已抓到的同行场次都会一起删除/);
+  assert.match(data, /COMPETITOR_ANALYSIS_VIEW_STATES/);
+  for (const state of ["loading", "initial_error", "empty", "partial", "success", "stale"]) {
+    assert.match(data, new RegExp(`"${state}"`));
+  }
+  assert.match(data, /Promise\.allSettled/);
+  assert.match(data, /\/api\/competitors\/profiles/);
+  assert.match(data, /\/api\/competitors\/sessions/);
+  assert.match(data, /\/api\/competitors\/collection\/targets/);
+  assert.match(data, /COMPETITOR_CLASSIFICATION_STATES/);
+  assert.match(data, /"initial_unavailable"/);
+  assert.match(data, /classificationTargetsRef/);
+  assert.match(data, /hasSuccessfulClassificationRef/);
+  assert.match(data, /hasPreviousData \? "stale" : "initial_error"/);
+  assert.match(data, /saveProfileNote/);
+  assert.match(data, /\/profiles\/\$\{encodeURIComponent\(profileUid\)\}\/note/);
+  assert.match(workspace, /data-view-state=\{viewState\}/);
+  assert.match(workspace, /viewState !== "partial" && viewState !== "stale"/);
+  assert.match(workspace, /同行数据暂时无法读取/);
+  assert.match(workspace, /当前实际品类范围没有直播证据/);
+  assert.match(workspace, /重试读取/);
 });
-
-test("同行分析按判断优先展示最近直播、概览和待处理入口", () => {
-  const view = fs.readFileSync(viewFile, "utf8");
-
-  assert.match(view, /同行直播证据/);
-  assert.match(view, /同行概览/);
-  assert.match(view, /完整率/);
-  assert.match(view, /列表刷新于/);
-  assert.match(view, /只看待处理/);
-  assert.match(view, /前往采集管理/);
-  assert.match(view, /visibleCompetitorRows/);
-  assert.match(view, /buildCompetitorAnalysisSummary/);
-  assert.match(view, /filterCompetitorAttentionRows/);
-  assert.match(view, /needsCompetitorDetailBackfill\(row\)/);
-  assert.match(view, /待补详情/);
-  assert.match(view, /默认按最近开播排序/);
-  assert.doesNotMatch(view, /管理同行配置/);
-  assert.match(view, /全部实际品类/);
-  assert.match(view, /platformCategoryFilter/);
-  assert.match(view, /PlatformCategoryCascade/);
-  assert.doesNotMatch(view, /aria-pressed=\{platformCategoryFilter === "__unclassified__"\}/);
-  assert.match(view, /hasExpandedVisibleProfiles/);
-  assert.match(view, /filterCompetitorClassificationRows/);
-  assert.match(view, /hasSuccessfullyLoaded/);
-  assert.match(view, /hasInitialLoadError/);
-  assert.match(view, /同行数据暂时无法读取/);
-  assert.match(view, /重试读取/);
-  assert.doesNotMatch(view, /ProductTagBoard/);
-});
-
-test("同行分析只读取同行目标的行业层级，未匹配历史保持待归类", async () => {
+test("同行分析只按稳定抖音号关联实际品类，未配置实际品类保持待分类", async () => {
   const { buildCompetitorTableRows, competitorClassificationLabel, filterCompetitorClassificationRows } = await import(pathToFileURL(modelFile).href);
   const rows = buildCompetitorTableRows({
     profiles: [
-      { uid: "mapped", name: "已归类达人", sourceKeyword: "douyin-1" },
+      { uid: "mapped", name: "已归类达人", douyinAccountId: "douyin-1", sourceKeyword: "旧关键词-a" },
+      { uid: "keyword-collision", name: "关键词碰撞达人", douyinAccountId: "douyin-2", sourceKeyword: "douyin-1" },
       { uid: "legacy", name: "历史达人", sourceKeyword: "douyin-2" },
     ],
     sessions: [],
     classificationsByDouyinId: {
-      "douyin-1": { industry: "家居生活", primaryCategory: "智能家居", subCategory: "智能水泵" },
+      "douyin-1": { analysisSegment: "智能水泵" },
     },
   });
   const mapped = rows.find((row) => row.uid === "mapped");
+  const collision = rows.find((row) => row.uid === "keyword-collision");
   const legacy = rows.find((row) => row.uid === "legacy");
-  assert.equal(competitorClassificationLabel(mapped), "家居生活 / 智能家居 / 智能水泵");
-  assert.equal(competitorClassificationLabel(legacy), "待归类 / 未配置一级品类");
-  assert.deepEqual(filterCompetitorClassificationRows(rows, { industry: "家居生活" }).map((row) => row.uid), ["mapped"]);
-  assert.deepEqual(filterCompetitorClassificationRows(rows, { industry: "__unclassified__" }).map((row) => row.uid), ["legacy"]);
+  assert.equal(competitorClassificationLabel(mapped), "智能水泵");
+  assert.equal(competitorClassificationLabel(collision), "待分类");
+  assert.equal(competitorClassificationLabel(legacy), "待分类");
+  assert.deepEqual(filterCompetitorClassificationRows(rows, { analysisSegment: "智能水泵" }).map((row) => row.uid), ["mapped"]);
+  assert.deepEqual(filterCompetitorClassificationRows(rows, { analysisSegment: "__unclassified__" }).map((row) => row.uid).sort(), ["keyword-collision", "legacy"]);
 });
 
-test("平台类目级联不固定层级，支持父级选择、窄屏列表和 Esc 关闭", () => {
-  const cascade = fs.readFileSync(categoryCascadeFile, "utf8");
-
-  assert.match(cascade, /buildPlatformCategoryTree/);
-  assert.match(cascade, /tree\.pathFor\(nodeId\)/);
-  assert.match(cascade, /全部平台类目/);
-  assert.match(cascade, /选择任一级平台类目，父级会包含其后代/);
-  assert.match(cascade, /event\.key === "Escape"/);
-  assert.match(cascade, /flex-col[\s\S]*sm:flex-row/);
-});
-
-test("同行分析优先使用已确认的平台类目路径，并可按任意目录层级筛选", async () => {
+test("同行分析忽略采集号的平台目录，只认实际品类", async () => {
   const { buildCompetitorTableRows, competitorClassificationLabel, filterCompetitorClassificationRows } = await import(pathToFileURL(modelFile).href);
   const rows = buildCompetitorTableRows({
-    profiles: [{ uid: "catalogued", name: "平台类目达人", sourceKeyword: "douyin-catalogued" }],
+    profiles: [
+      { uid: "catalogued", name: "平台类目达人", douyinAccountId: "douyin-catalogued", sourceKeyword: "旧关键词" },
+      { uid: "unmapped", name: "未分类达人", douyinAccountId: "douyin-unmapped" },
+    ],
     sessions: [],
     classificationsByDouyinId: {
       "douyin-catalogued": {
@@ -164,23 +196,79 @@ test("同行分析优先使用已确认的平台类目路径，并可按任意�
           ],
         },
         analysisSegment: "水泵",
-        industry: "过期行业",
       },
     },
   });
-  const row = rows[0];
-  assert.equal(competitorClassificationLabel(row), "智能家居 / 五金/工具 / 机电五金 · 水泵");
-  assert.deepEqual(row.platformCategoryNodeIds, ["home", "tools", "hardware"]);
-  assert.deepEqual(
-    filterCompetitorClassificationRows(rows, { platformCategoryNodeId: "tools" }).map((item) => item.uid),
-    ["catalogued"]
-  );
-  assert.deepEqual(
-    filterCompetitorClassificationRows(rows, { platformCategoryNodeId: "home", analysisSegment: "水泵" }).map((item) => item.uid),
-    ["catalogued"]
-  );
+  const row = rows.find((item) => item.uid === "catalogued");
+  assert.equal(competitorClassificationLabel(row), "水泵");
+  assert.deepEqual(filterCompetitorClassificationRows(rows, { analysisSegment: "水泵" }).map((item) => item.uid), ["catalogued"]);
+  assert.deepEqual(filterCompetitorClassificationRows(rows, { analysisSegment: "__unclassified__" }).map((item) => item.uid), ["unmapped"]);
+  assert.deepEqual(filterCompetitorClassificationRows(rows, { platformCategoryNodeId: "tools" }).map((item) => item.uid), ["catalogued", "unmapped"]);
 });
 
+test("同类产品定位按实际品类与达人名称或抖音号取交集，不保留商品标签筛选", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const rows = model.buildCompetitorTableRows({
+    profiles: [
+      { uid: "dryer-1", name: "高速吹风机厂家", douyinAccountId: "dy-dryer", sourceKeyword: "旧关键词" },
+      { uid: "pump-1", name: "水泵工厂", douyinAccountId: "dy-pump" },
+    ],
+    classificationsByDouyinId: {
+      "dy-dryer": { analysisSegment: "华强北吹风机" },
+      "dy-pump": { analysisSegment: "无线水泵" },
+    },
+  });
+
+  assert.deepEqual(
+    model.filterCompetitorAnalysisRows(rows, { analysisSegment: "华强北吹风机", query: "高速" }).map((row) => row.uid),
+    ["dryer-1"]
+  );
+  assert.deepEqual(
+    model.filterCompetitorAnalysisRows(rows, { analysisSegment: "无线水泵", query: "dy-pump" }).map((row) => row.uid),
+    ["pump-1"]
+  );
+  assert.deepEqual(
+    model.filterCompetitorAnalysisRows(rows, { analysisSegment: "华强北吹风机", query: "dy-pump" }),
+    []
+  );
+  assert.equal("matchesCompetitorProductTag" in model, false);
+  assert.equal("filterCompetitorProductRows" in model, false);
+  assert.equal("buildCompetitorProductOptions" in model, false);
+});
+test("同行父行并列保留名称、字段、详情页和详情回填四类待处理原因", async () => {
+  const { buildCompetitorTableRows, hasCompetitorAttention } = await import(pathToFileURL(modelFile).href);
+  const [row] = buildCompetitorTableRows({
+    profiles: [{ uid: "attention", name: "达人名称", sourceKeyword: "attention", profileUrl: "", sessionCount: 20 }],
+    sessions: [{
+      id: "attention-session",
+      profileUid: "attention",
+      profileName: "达人名称",
+      sourceKeyword: "attention",
+      liveStartedAt: "2026-08-30T12:00:00.000Z",
+      durationSeconds: 3600,
+      exposedViewers: null,
+      viewers: 100,
+      transactionUsers: 10,
+      viewerPeak: 20,
+      averageOnlineUsers: 10,
+    }],
+  });
+
+  assert.deepEqual(row.attentionReasons, ["达人名称待修", "1 场缺字段", "缺达人详情页"]);
+  assert.equal(row.needsDetailBackfill, false, "没有详情页时不应伪造待补详情");
+  assert.equal(hasCompetitorAttention(row), true);
+});
+
+test("同行分析的证据操作与备注展示具有稳定可访问关联", () => {
+  const table = fs.readFileSync(analysisTableFile, "utf8");
+  const noteDialog = fs.readFileSync(noteDialogFile, "utf8");
+
+  assert.match(table, /competitorEvidenceRegionId/);
+  assert.match(table, /aria-controls=\{competitorEvidenceRegionId\(row\.key\)\}/);
+  assert.match(table, /onClick=\{\(\) => onEditNote\(row\)\}/);
+  assert.match(table, /attentionReasons/);
+  assert.match(noteDialog, /displayName/);
+});
 test("同行 demo fixture 覆盖完整、待补详情、缺字段和空筛选，并保持确定性", () => {
   const fixture = fs.readFileSync(fixtureFile, "utf8");
 
@@ -203,8 +291,8 @@ test("合并模型保留无场次达人并把场次作为证据子行", async ()
       {
         uid: "u-1",
         name: "小周测评",
-        sourceKeyword: "douyin-1001",
-        manualTags: ["水泵"],
+        douyinAccountId: "douyin-1001",
+        sourceKeyword: "旧关键词",
         followerCount: "12.3万",
         profileUrl: "https://example.com/u-1",
         sessionCount: 2,
@@ -238,8 +326,7 @@ test("合并模型保留无场次达人并把场次作为证据子行", async ()
   assert.equal(rows.length, 2);
   const parent = rows.find((row) => row.uid === "u-1");
   const profileOnly = rows.find((row) => row.uid === "u-2");
-  assert.equal(parent.douyinId, "douyin-1001");
-  assert.deepEqual(parent.productTags, ["水泵"]);
+  assert.equal(parent.douyinAccountId, "douyin-1001");
   assert.equal(parent.followerText, "12.3万");
   assert.equal(parent.totalTransactions, 25);
   assert.equal(parent.detailRows.length, 1);
@@ -287,10 +374,8 @@ test("合并模型保留缺字段和会话孤儿，不伪造零值", async () =>
   assert.equal(rows[0].hasPersistedProfile, false);
 });
 
-test("零粉丝和未打标签孤儿保留真实语义", async () => {
-  const { buildCompetitorTableRows, matchesCompetitorProductTag } = await import(
-    pathToFileURL(modelFile).href
-  );
+test("零粉丝达人保留真实语义", async () => {
+  const { buildCompetitorTableRows } = await import(pathToFileURL(modelFile).href);
   const rows = buildCompetitorTableRows({
     profiles: [
       {
@@ -304,11 +389,6 @@ test("零粉丝和未打标签孤儿保留真实语义", async () => {
   });
 
   assert.equal(rows[0].followerText, 0);
-  assert.equal(
-    matchesCompetitorProductTag(new Map(), "orphan", "__unknown__", "__unknown__"),
-    true
-  );
-  assert.equal(matchesCompetitorProductTag(new Map(), "orphan", "水泵", "__unknown__"), false);
 });
 
 test("同行分析概览只派生已有证据，并可筛选待处理达人", async () => {
@@ -375,6 +455,10 @@ test("同行分析概览只派生已有证据，并可筛选待处理达人", as
     missingProfileUrlCount: 0,
     dirtyProfileCount: 0,
     attentionProfileCount: 2,
+    totalViewers: 80,
+    totalTransactions: 7,
+    classifiedProfileCount: 0,
+    unclassifiedProfileCount: 3,
   });
   assert.deepEqual(
     filterCompetitorAttentionRows(rows).map((row) => row.uid).sort(),

@@ -206,6 +206,7 @@ function createMemoryRepository() {
           profile.sourceKeyword
         ),
         manual_tags: duplicate?.manual_tags || [],
+        account_note: duplicate?.account_note || "",
         overview: profile.overview,
         raw_payload: profile.rawPayload,
         last_scraped_at: new Date("2026-07-06T12:00:00.000Z"),
@@ -220,6 +221,17 @@ function createMemoryRepository() {
       const row = {
         ...profile,
         manual_tags: tags,
+        updated_at: new Date("2026-07-06T12:30:00.000Z"),
+      };
+      profiles.set(uid, row);
+      return row;
+    },
+    async updateProfileNote(uid, note = "") {
+      const profile = profiles.get(uid);
+      if (!profile) return null;
+      const row = {
+        ...profile,
+        account_note: note,
         updated_at: new Date("2026-07-06T12:30:00.000Z"),
       };
       profiles.set(uid, row);
@@ -589,6 +601,29 @@ test("同行达人商品标签由用户手动维护并去重保存", async () =>
   ]);
 });
 
+test("同行账号备注持久化、可清空且不接受超长或非文本内容", async () => {
+  const service = createCompetitorService({
+    repository: createMemoryRepository(),
+  });
+  await service.importPayload(sampleSearchListPayload());
+
+  const saved = await service.updateProfileNote("uid-list-1", {
+    note: "  主推高速水泵\r\n晚间场重点观察  ",
+  });
+  const cleared = await service.updateProfileNote("uid-list-1", { note: "" });
+
+  assert.equal(saved.note, "主推高速水泵\n晚间场重点观察");
+  assert.equal(cleared.note, "");
+  await assert.rejects(
+    () => service.updateProfileNote("uid-list-1", { note: "x".repeat(501) }),
+    /不能超过 500/
+  );
+  await assert.rejects(
+    () => service.updateProfileNote("uid-list-1", { note: { text: "不是文本" } }),
+    /必须是文本/
+  );
+});
+
 test("同行服务支持列表导入、详情导入和删除达人", async () => {
   const service = createCompetitorService({
     repository: createMemoryRepository(),
@@ -642,6 +677,15 @@ test("同行 API 暴露导入、查询和删除入口，不再暴露旧任务入
   const tagResponse = await request(app)
     .put("/api/competitors/profiles/uid-1/tags")
     .send({ tags: ["水泵", "水泵", { tag: "高速泵" }, {}] });
+  const noteResponse = await request(app)
+    .patch("/api/competitors/profiles/uid-1/note")
+    .send({ note: "关注夜间转化" });
+  const invalidNoteResponse = await request(app)
+    .patch("/api/competitors/profiles/uid-1/note")
+    .send({ note: { text: "不是文本" } });
+  const missingNoteResponse = await request(app)
+    .patch("/api/competitors/profiles/missing-profile/note")
+    .send({ note: "关注夜间转化" });
   const deleteResponse = await request(app).delete("/api/competitors/profiles/uid-1");
   const clearResponse = await request(app).delete("/api/competitors");
   const afterClearProfiles = await request(app).get("/api/competitors/profiles");
@@ -655,6 +699,12 @@ test("同行 API 暴露导入、查询和删除入口，不再暴露旧任务入
   assert.equal(sessionResponse.body.data[0].profileUrl, samplePayload().opened.profileUrl);
   assert.equal(profileResponse.body.data[0].profileUrl, samplePayload().opened.profileUrl);
   assert.deepEqual(tagResponse.body.data.manualTags, ["水泵", "高速泵"]);
+  assert.equal(noteResponse.status, 200);
+  assert.equal(noteResponse.body.data.note, "关注夜间转化");
+  assert.equal(invalidNoteResponse.status, 400);
+  assert.match(invalidNoteResponse.body.error, /必须是文本/);
+  assert.equal(missingNoteResponse.status, 404);
+  assert.match(missingNoteResponse.body.error, /没有找到/);
   assert.equal(deleteResponse.status, 200);
   assert.equal(clearResponse.status, 200);
   assert.equal(clearResponse.body.data.cleared, true);

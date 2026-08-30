@@ -2984,6 +2984,10 @@ WHERE container_id IS NULL
           AND occupied.douyin_account_id = matched.canonical_platform_uid
       )
   `,
+  `
+    ALTER TABLE competitor_profiles
+      ADD COLUMN IF NOT EXISTS account_note TEXT NOT NULL DEFAULT ''
+  `,
 ];
 
 const QUICK_REPLY_MIGRATIONS = [

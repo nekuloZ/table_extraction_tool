@@ -12,6 +12,10 @@ export const DEMO_SCENARIO_MODES = Object.freeze([
   "streamer-availability-race",
   "streamer-availability-error",
   "streamer-current-only",
+  "competitor-classification-initial-error",
+  "competitor-classification-stale",
+  "competitor-note-error",
+  "competitor-race",
 ]);
 
 export const DEMO_SCENARIO_TARGETS = Object.freeze([
@@ -138,6 +142,15 @@ function mapResultData(result, transformArray) {
 }
 
 function applyScenarioResult(result, effect) {
+  if (effect.isCompetitorRace && effect.pathname === "/api/competitors/profiles" && Array.isArray(result?.data)) {
+    const snapshotName = effect.attempt === 1 ? "过期读取" : "最新读取";
+    return {
+      ...result,
+      data: result.data.map((profile, index) => index === 0
+        ? { ...profile, name: snapshotName }
+        : profile),
+    };
+  }
   if (effect.isStreamerCurrentOnly) {
     if (!result?.data) return result;
     if (effect.pathname === "/api/streamer-comparison/availability") {
@@ -307,6 +320,7 @@ export function createDemoScenarioController({ search = "" } = {}) {
       const pathname = new URL(path, "http://localhost").pathname;
       const availabilityRace = state.mode === "streamer-availability-race"
         && pathname === "/api/streamer-comparison/availability";
+      const competitorRace = state.mode === "competitor-race" && target === "competitors" && method.toUpperCase() === "GET";
       const liveAvailabilityRequest = new URL(path, "http://localhost").searchParams.get("source") === "live";
       const fallbackDelay =
         state.mode === "loading" ? Math.max(asDelay(delay, 250), 5_000) : delay;
@@ -316,14 +330,24 @@ export function createDemoScenarioController({ search = "" } = {}) {
         mode: state.mode,
         delay: availabilityRace
           ? (liveAvailabilityRequest ? 1_200 : 0)
-          : asDelay(state.delay, asDelay(fallbackDelay, 250)),
+          : competitorRace && attempt === 1
+            ? 1_200
+            : asDelay(state.delay, asDelay(fallbackDelay, 250)),
         attempt,
         shouldError:
           state.mode === "first-error" ||
           (state.mode === "stale-refresh-error" && attempt > 1)
           || (state.mode === "streamer-availability-error"
             && pathname === "/api/streamer-comparison/availability"
-            && attempt === 1),
+            && attempt === 1)
+          || ((state.mode === "competitor-classification-initial-error"
+            || (state.mode === "competitor-classification-stale" && attempt > 1))
+            && target === "competitors"
+            && pathname === "/api/competitors/collection/targets")
+          || (state.mode === "competitor-note-error"
+            && target === "competitors"
+            && method.toUpperCase() === "PATCH"
+            && /\/note$/.test(pathname)),
         isEmpty:
           state.mode === "system-empty" || state.mode === "filter-empty",
         isPartial: state.mode === "partial",
@@ -331,6 +355,7 @@ export function createDemoScenarioController({ search = "" } = {}) {
           target === "comparison" && state.mode === "comparison-chains-empty",
         isStreamerCurrentOnly:
           target === "streamer-comparison" && state.mode === "streamer-current-only",
+        isCompetitorRace: competitorRace,
         pathname,
       };
       requests.push({ method: method.toUpperCase(), path, target, mode: state.mode, attempt });

@@ -18,6 +18,18 @@ function normalizeText(value) {
   return String(value || "").trim();
 }
 
+function normalizeProfileNote(value) {
+  if (value === null || value === undefined) return "";
+  if (typeof value !== "string") {
+    throw competitorError("同行账号备注必须是文本");
+  }
+  const note = value.replace(/\r\n?/g, "\n").trim();
+  if (note.length > 500) {
+    throw competitorError("同行账号备注不能超过 500 个字符");
+  }
+  return note;
+}
+
 function uniqueProfilesByUid(profiles = []) {
   const seen = new Set();
   const result = [];
@@ -140,6 +152,15 @@ function createCompetitorService({ repository }) {
         uid: normalizedUid,
         manualTags: serializeProfile(profile).manualTags,
       };
+    },
+
+    async updateProfileNote(uid, body = {}) {
+      const normalizedUid = normalizeText(uid);
+      if (!normalizedUid) throw competitorError("达人 uid 缺失");
+      const note = normalizeProfileNote(body.note);
+      const profile = await repository.updateProfileNote(normalizedUid, note);
+      if (!profile) throw competitorError("没有找到这个同行达人", 404);
+      return serializeProfile(profile);
     },
 
     async clearAllData() {

@@ -165,7 +165,7 @@
 使用要求：
 
 - 抽屉只负责 Dialog、overlay、响应式宽度和焦点生命周期。
-- profiles、sessions、插件状态、采集进度和错误仍由 `CompetitorsView` 持有。
+- Wave 4.a 后该抽屉不再由 `/competitors` 调用；同行分析的读取与展示由 `competitors/analysis/` 承担，采集管理继续由 `CompetitorCollectionManagement` 承担。此组件保留仅作历史兼容，删除须另开清理切片。
 - 内容通过 `children` 复用原操作区；不要在抽屉内复制请求或业务状态。
 
 ### 主播 desktop / mobile 视图偏好

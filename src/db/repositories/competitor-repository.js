@@ -516,6 +516,19 @@ function createCompetitorRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async updateProfileNote(uid, note = "") {
+      const result = await pool.query(
+        `
+          UPDATE competitor_profiles
+          SET account_note = $2, updated_at = NOW()
+          WHERE uid = $1
+          RETURNING *
+        `,
+        [uid, note]
+      );
+      return result.rows[0] || null;
+    },
+
     async deleteProfile(uid) {
       return withTransaction(pool, async (client) => {
         const profileResult = await client.query(
@@ -672,6 +685,7 @@ function serializeProfile(row) {
     douyinAccountId: row.douyin_account_id || "",
     sourceKeyword: row.source_keyword || "",
     manualTags: mergeManualTags(row.manual_tags),
+    note: row.account_note || "",
     overview: row.overview || {},
     sessionCount: Number(row.session_count || 0),
     lastScrapedAt: row.last_scraped_at || null,
