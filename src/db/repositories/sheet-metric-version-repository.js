@@ -138,9 +138,13 @@ function createSheetMetricVersionRepository(pool) {
       causedByMetricVersionId = null,
       sheetStatus = null,
       markConfirmed = false,
+      markActualInput = false,
+      actualInputAt = null,
       }) {
         const owner = ownerFor(sheetType);
         const append = async (queryable) => {
+          const shouldMarkLiveActualInput =
+            sheetType === "live" && Boolean(markActualInput);
           const fields = metricPayloadFields(versionData);
           const normalizedOrigin = normalizeOrigin(origin);
           const normalizedCalculationVersion = normalizeCalculationVersion(
@@ -185,24 +189,38 @@ function createSheetMetricVersionRepository(pool) {
             const shouldConfirm = Boolean(markConfirmed) &&
               Number(currentSheet.confirmed_version_id) !== Number(currentSheet.current_version_id);
             const shouldUpdateStatus = sheetStatus && String(currentSheet.status) !== String(sheetStatus);
+            const shouldUpdateActualInput = shouldMarkLiveActualInput &&
+              (!currentSheet.has_actual_input || !currentSheet.actual_input_at);
             if (currentFingerprint === requestedFingerprint) {
-              if (!shouldConfirm && !shouldUpdateStatus) {
+              if (!shouldConfirm && !shouldUpdateStatus && !shouldUpdateActualInput) {
                 return {
                   version: { ...currentSheet, id: currentSheet.metric_version_id },
                   sheet: currentSheet,
                 };
               }
+              const reconciliationValues = [sheetId, shouldConfirm, sheetStatus || null];
+              const reconciliationActualInput = shouldMarkLiveActualInput
+                ? `
+                      has_actual_input = TRUE,
+                      actual_input_at = COALESCE(
+                        actual_input_at,
+                        $${reconciliationValues.length + 1}::timestamptz,
+                        NOW()
+                      ),`
+                : "";
+              if (shouldMarkLiveActualInput) reconciliationValues.push(actualInputAt || null);
               const reconciled = await queryable.query(
                 `
                   UPDATE ${owner.table}
                   SET confirmed_version_id = CASE WHEN $2 THEN current_version_id ELSE confirmed_version_id END,
                       status = COALESCE($3, status),
+                      ${reconciliationActualInput}
                       updated_at = NOW(),
                       revision = revision + 1
                   WHERE id = $1
                   RETURNING *
                 `,
-                [sheetId, shouldConfirm, sheetStatus || null]
+                reconciliationValues
               );
               return {
                 version: { ...currentSheet, id: currentSheet.metric_version_id },
@@ -242,6 +260,18 @@ function createSheetMetricVersionRepository(pool) {
           ]
         );
         const version = inserted.rows[0];
+        const updateValues = [version.id, sheetStatus, Boolean(markConfirmed)];
+        const updateActualInput = shouldMarkLiveActualInput
+          ? `
+              has_actual_input = TRUE,
+              actual_input_at = COALESCE(
+                actual_input_at,
+                $${updateValues.length + 1}::timestamptz,
+                NOW()
+              ),`
+          : "";
+        if (shouldMarkLiveActualInput) updateValues.push(actualInputAt || null);
+        updateValues.push(sheetId);
         const updated = await queryable.query(
           `
           UPDATE ${owner.table}
@@ -251,12 +281,13 @@ function createSheetMetricVersionRepository(pool) {
                 ELSE confirmed_version_id
               END,
               status = COALESCE($2, status),
+              ${updateActualInput}
               updated_at = NOW(),
               revision = revision + 1
-          WHERE id = $4
+          WHERE id = $${updateValues.length}
           RETURNING *
         `,
-          [version.id, sheetStatus, Boolean(markConfirmed), sheetId]
+          updateValues
         );
         return {
           version,

@@ -74,6 +74,98 @@ test("插件来源校验失败时保留候选，但不自动采用", async () =>
   assert.equal(persisted[0].reviewReasonCode, "SHEET_INPUT_SOURCE_UNVERIFIED");
 });
 
+test("plugin_auto 自动采用把输入创建时间传给实际输入保护", async () => {
+  const sheet = {
+    id: 18,
+    revision: 7,
+    status: "pending",
+    business_date: "2026-08-31",
+    room_id: 2,
+    account_name: "小号",
+    start_minute: 600,
+    end_minute: 720,
+  };
+  const candidate = {
+    id: 413,
+    sheet_type: "live",
+    live_data_sheet_id: 18,
+    source_type: "plugin_auto",
+    created_at: "2026-08-31T04:05:16.000Z",
+    base_patch: { liveRevenue: { value: 100 } },
+  };
+  const appended = [];
+  const repository = {
+    async getSheet() {
+      return sheet;
+    },
+    async listActualTopologyCandidates() {
+      return [sheet];
+    },
+  };
+  const service = createSheetInputAdoptionService({
+    pool: { connect() {} },
+    sheetType: "live",
+    repository,
+    inputService: {
+      verifyPluginToken() {
+        return {
+          sheetId: 18,
+          sheetType: "live",
+          baseRevision: 7,
+          submissionKey: "live-18",
+          inputSchemaVersion: "live-v1",
+        };
+      },
+      normalizeSubmission(input) {
+        return { ...input, inputSchemaVersion: "live-v1", schemaSupported: true };
+      },
+      async persistRootCandidate() {
+        return { input: candidate, idempotent: false, submissionConflict: false };
+      },
+    },
+    inputRepository: {
+      withClient: () => ({
+        async getAdoptedMetricVersionId() {
+          return null;
+        },
+      }),
+    },
+    versionRepository: {
+      async findCurrentVersion() {
+        return null;
+      },
+      async appendCurrentVersion(input) {
+        appended.push(input);
+        return { version: { id: 201 }, sheet: { ...sheet, has_actual_input: true } };
+      },
+    },
+    getSheet: async () => sheet,
+    canWriteSheet: () => true,
+    validatePluginSubmission: async () => {},
+    runLifecycle: async (_sheetId, _options, operation) => operation({
+      client: {},
+      repository,
+      sheet,
+      lockedSheets: [sheet],
+    }),
+    calculate: async ({ baseMetrics }) => ({ metrics: baseMetrics, warnings: [] }),
+    calculationVersion: "test-v1",
+  });
+
+  const result = await service.submitPlugin({
+    operationToken: "signed-token",
+    submissionKey: "live-18",
+    inputSchemaVersion: "live-v1",
+    basePatch: candidate.base_patch,
+    sourceMetadata: { executionContext: { captureContext: { containerId: "container-1" } } },
+  });
+
+  assert.equal(result.code, "SHEET_INPUT_ADOPTED");
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].markActualInput, true);
+  assert.equal(appended[0].actualInputAt, candidate.created_at);
+});
+
 test("OCR 补录在生命周期事务内校验 expectedRevision 后仅创建候选", async () => {
   const calls = [];
   const sheet = { id: 18, revision: 7, status: "pending" };
@@ -299,7 +391,7 @@ test("候选证据不可读时采用在写入指标版本前被阻断", async ()
   assert.deepEqual(calls, ["evidence-check"]);
 });
 
-test("采用候选显式使用领域 repository 读取实际时间拓扑", async () => {
+test("plugin_auto 采用在根数据单原子写入实际输入保护", async () => {
   const sheet = {
     id: 18,
     revision: 7,
@@ -316,10 +408,12 @@ test("采用候选显式使用领域 repository 读取实际时间拓扑", async
     id: 95,
     sheet_type: "live",
     live_data_sheet_id: 18,
-    source_type: "manual_calculated",
+    source_type: "plugin_auto",
+    created_at: "2026-08-31T04:05:16.000Z",
     base_patch: { liveRevenue: { value: 100 } },
   };
   const calls = [];
+  const appended = [];
   const service = createSheetInputAdoptionService({
     pool: { connect() {} },
     sheetType: "live",
@@ -349,6 +443,7 @@ test("采用候选显式使用领域 repository 读取实际时间拓扑", async
         return null;
       },
       async appendCurrentVersion(input) {
+        appended.push(input);
         calls.push(`append:${input.origin}`);
         return { version: { id: 201 }, sheet };
       },
@@ -373,4 +468,6 @@ test("采用候选显式使用领域 repository 读取实际时间拓扑", async
   assert.equal(result.code, "SHEET_INPUT_ADOPTED");
   assert.deepEqual(result.affectedSheetIds, [18]);
   assert.deepEqual(calls, ["sheet:18", "topology:2026-08-18", "append:input_adoption"]);
+  assert.equal(appended[0].markActualInput, true);
+  assert.equal(appended[0].actualInputAt, candidate.created_at);
 });

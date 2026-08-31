@@ -234,6 +234,9 @@ function createSheetInputAdoptionService({
       inputVersionId: effectiveInputVersionId,
       causedByMetricVersionId,
       sheetStatus: status,
+      // 仅根数据单实际采用输入时写入保护标记；接播重算没有新的实际输入。
+      markActualInput: sheetType === "live" && Boolean(input),
+      actualInputAt: input?.created_at || null,
     });
     return {
       version: saved.version,
