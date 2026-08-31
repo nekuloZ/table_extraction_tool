@@ -23,8 +23,8 @@ test("同行数据路由壳只切换分析与采集管理，分析读取留在�
   assert.match(view, /hidden=\{!isAnalysis\}/);
   assert.doesNotMatch(view, /api\.get\("\/api\/competitors/);
   assert.doesNotMatch(view, /CompetitorTaskDrawer|requestCapturePlugin|COMPETITOR_CAPTURE_ACTIVE_TAB/);
-  assert.match(workspace, /达人累计表现与全量场次证据/);
-  assert.match(workspace, /tableId="competitor-analysis-wave4"/);
+  assert.match(workspace, /最近开播日表现、较昨日趋势与单场证据/);
+  assert.match(workspace, /tableId="competitor-analysis-wave4-daily-trend-v4"/);
   assert.match(data, /\/api\/competitors\/profiles/);
   assert.match(data, /\/api\/competitors\/sessions/);
   assert.match(data, /\/api\/competitors\/collection\/targets/);

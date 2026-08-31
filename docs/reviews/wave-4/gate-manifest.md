@@ -1,6 +1,6 @@
 # Wave 4 门禁清单
 
-状态：`delivery_verified`
+状态：`daily_ledger_eng_reviewed_verified_not_released`（工程评审项已实施并复验；未提交、未部署）
 
 ## Discovery 退出门禁
 
@@ -61,4 +61,30 @@
 - 候选包以本地静态托管、仅代理这三条只读 API 到受管服务进行浏览器采样（未部署）：三条资源在浏览器内完成于 `243 / 283 / 689 ms`，最后 API 完成到 11 行表格可交互为 `23 ms`，导航到表格可交互为 `712 ms`；单达人证据可展开。该记录是发布前真实数据基线，不代表生产前端已发布本候选包。
 - 已获授权将生产 API 返回的 11/582 快照仅复放到自动清理的本地 PostgreSQL 16 容器：复放计数一致。`listProfiles` 等价读取 SQL 的 `EXPLAIN (ANALYZE, BUFFERS)` 为 `Limit / 11 rows / 0.478 ms / 74 shared hit / 0 shared read`；`listSessions` 等价读取 SQL 为 `Sort / 582 rows / 0.822 ms / 74 shared hit / 0 shared read`。容器已停止并由 `--rm` 删除。
 - `npm run verify:frontend-design:smoke` 的同行分析两种视口和全部新增交互均通过；全局 31 例中另有 2 例 `streamer-comparison` 失败，均为其既有“数据单选择器未出现 `[role="dialog"]`”断言，未触及 Wave 4 同行分析代码路径，作为独立回归风险保留。
-Wave 4 范围内的验证与性能证据均已关闭，状态为 `delivery_verified`；本次不执行生产部署。全局 smoke 的两个非 Wave 4 失败仍作为独立回归风险保留。
+上述验证与性能证据保留为工程评审前基线；2026-08-31 工程评审项已完成后续复验，但本次仍不执行提交或生产部署。全局 smoke 的两个非 Wave 4 失败仍作为独立回归风险保留。
+
+## 2026-08-31 日级运营账本追加门禁（当前优先）
+
+1. **数据口径：** 近 7/30 天以最新开播日锚定上海自然日；顶部是范围级综合数据，父行只显示最近开播日；同日多场先聚合，再与前一自然日聚合比较。
+2. **增长判断：** 连续 3 个可比日的成交人数与成交/小时双升才是“持续变强”。无昨日基线、缺指标、频次驱动、回落和分化均需显示准确文字状态。
+3. **交互与可访问性：** 达人名旁展开；移动端保留完整父子宽表的横向访问和至少 `44x44px` 主控件；趋势不可只靠颜色表达。
+4. **验证：** 本轮必须重新执行 `git diff --check`、`node --test test/competitors-frontend-contract.test.js`、`npm run build:dashboard`，并以真实数据预览核验近 7/30 天、持续变强筛选与展开证据。
+5. **延后：** 折线图不是本门禁的交付项，见 [TODOS.md](TODOS.md)。
+
+## 2026-08-31 工程评审实施与复验（当前优先）
+
+下列工程评审项已经实施；既有基线记录仍保留，当前复验证据补充在本节：
+
+- [x] 对比源只读取所选期间与首日前一上海自然日，排除更早历史；不得在每次筛选或刷新时重建全量历史。
+- [x] 日环比对比源与 `sceneSort` 解耦，排序只影响父表显示。
+- [x] 删除未调用的周期环比导出，避免“每日环比”与“前一周期环比”两套口径并存。
+- [x] 新增首日基线/更早历史排除的纯模型回归测试。
+- [x] 重新执行 `git diff --check`、`node --test test/competitors-frontend-contract.test.js`、`npm run build:dashboard`，并以真实数据验证近 7/30 天、持续变强筛选和展开证据。
+
+当前复验：定向测试 22/22 通过，完整 `npm test` 1199/1199 通过，构建通过（仅保留既有 chunk 大小提示），`git diff --check` 无空白错误；真实 API 11 位达人/592 场中，近 7 天显示 73 场、环比源 81 场，近 30 天显示 345 场、环比源 359 场。本地 Vite HMR 已提供本 worktree 的范围收敛与排序解耦源码。
+## 2026-08-31 日级运营账本基线验证（工程评审前）
+
+- `node --test test/competitors-frontend-contract.test.js`：22 passed，0 failed；覆盖范围边界、上海自然日、同日多场、前一自然日、无基线、频次驱动、连续双升与父子同指标。
+- `npm run build:dashboard`：通过（Vite 构建成功）。保留既有的 `index` chunk 大于 700 kB 提示；它不是本轮新增构建错误。
+- `git diff --check`：通过；仅有 Git 的 LF→CRLF 工作区提示，无空白错误。
+- 当前工作树仍未提交、未部署；折线图待办不在本轮验证范围。

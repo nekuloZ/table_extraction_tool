@@ -75,10 +75,81 @@ function maxMetric(items, key) {
   return values.length ? Math.max(...values) : null;
 }
 
+function perHourMetric(count, durationSeconds) {
+  const numericCount = numberValue(count);
+  const numericDuration = numberValue(durationSeconds);
+  if (numericCount === null || numericDuration === null || numericDuration <= 0) return null;
+  return numericCount / (numericDuration / 3600);
+}
+
+const ANALYSIS_DAY_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Shanghai",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function analysisDayKey(value) {
+  const timestamp = timestampValue(value);
+  if (!timestamp) return "";
+  const parts = ANALYSIS_DAY_FORMATTER.formatToParts(new Date(timestamp));
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function analysisDayStartTimestamp(dayKey) {
+  const matched = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey || "");
+  if (!matched) return 0;
+  return Date.UTC(Number(matched[1]), Number(matched[2]) - 1, Number(matched[3])) - 8 * 60 * 60 * 1000;
+}
+
 export function timestampValue(value) {
   if (!value) return 0;
   const time = new Date(value).getTime();
   return Number.isFinite(time) ? time : 0;
+}
+
+export function resolveCompetitorAnalysisTimeRange(sessions = [], { days = 7 } = {}) {
+  const normalizedDays = Number(days) === 30 ? 30 : 7;
+  const latestTimestamp = normalizeArray(sessions).reduce(
+    (latest, session) => Math.max(latest, timestampValue(session?.liveStartedAt)),
+    0
+  );
+  if (!latestTimestamp) return { days: normalizedDays, startAt: null, endAt: null };
+
+  const latestDayKey = analysisDayKey(latestTimestamp);
+  const startDayKey = previousAnalysisDay(latestDayKey, normalizedDays - 1);
+  const startTimestamp = analysisDayStartTimestamp(startDayKey);
+  return {
+    days: normalizedDays,
+    startAt: startTimestamp ? new Date(startTimestamp).toISOString() : null,
+    endAt: new Date(latestTimestamp).toISOString(),
+  };
+}
+
+export function filterCompetitorSessionsByTimeRange(sessions = [], timeRange = {}) {
+  const startTimestamp = timestampValue(timeRange?.startAt);
+  const endTimestamp = timestampValue(timeRange?.endAt);
+  if (!startTimestamp || !endTimestamp) return [];
+  return normalizeArray(sessions).filter((session) => {
+    const timestamp = timestampValue(session?.liveStartedAt);
+    return timestamp >= startTimestamp && timestamp <= endTimestamp;
+  });
+}
+
+export function resolveCompetitorDailyComparisonTimeRange(timeRange = {}) {
+  const startTimestamp = timestampValue(timeRange?.startAt);
+  const endTimestamp = timestampValue(timeRange?.endAt);
+  if (!startTimestamp || !endTimestamp || endTimestamp < startTimestamp) {
+    return { startAt: null, endAt: null };
+  }
+
+  const startDayKey = analysisDayKey(startTimestamp);
+  const baselineStartTimestamp = analysisDayStartTimestamp(previousAnalysisDay(startDayKey, 1));
+  return {
+    startAt: baselineStartTimestamp ? new Date(baselineStartTimestamp).toISOString() : null,
+    endAt: new Date(endTimestamp).toISOString(),
+  };
 }
 
 function isDirtyName(value) {
@@ -177,6 +248,9 @@ function sessionSortValue(session, sortKey) {
     const viewers = numberValue(session.viewers);
     return exposure > 0 && viewers !== null ? viewers / exposure : 0;
   }
+  if (sortKey === "transactionsPerHour") {
+    return perHourMetric(session.transactionUsers, session.durationSeconds) || 0;
+  }
   const sourceKey = {
     totalExposedViewers: "exposedViewers",
     totalViewers: "viewers",
@@ -219,6 +293,7 @@ function createSessionRow(session, parentKey, index, recaptureProfile) {
     totalTransactions: transactions,
     conversionRate:
       viewers > 0 && transactions !== null ? transactions / viewers : null,
+    transactionsPerHour: perHourMetric(transactions, session.durationSeconds),
     maxViewerPeak: numberValue(session.viewerPeak),
     averageOnlineUsers: numberValue(session.averageOnlineUsers),
     productsText: textValue(session.productsText),
@@ -333,13 +408,14 @@ export function buildCompetitorTableRows({
       const totalViewers = sumMetric(sortedSessions, "viewers");
       const totalTransactions = sumMetric(sortedSessions, "transactionUsers");
       const totalExposedViewers = sumMetric(sortedSessions, "exposedViewers");
-      const latestLiveStartedAt =
-        sortedSessions.reduce((latest, session) => {
-          if (!session.liveStartedAt) return latest;
-          return timestampValue(session.liveStartedAt) > timestampValue(latest)
-            ? session.liveStartedAt
-            : latest;
-        }, null) || null;
+      const totalDurationSeconds = sumMetric(sortedSessions, "durationSeconds");
+      const latestSession = sortedSessions.reduce((latest, session) => {
+        if (!latest || timestampValue(session.liveStartedAt) > timestampValue(latest.liveStartedAt)) {
+          return session;
+        }
+        return latest;
+      }, null);
+      const latestLiveStartedAt = latestSession?.liveStartedAt || null;
       const display = displayName(profile, seedSession);
       const douyinAccountId = textValue(profile.douyinAccountId);
       const classification = classificationForTarget(douyinAccountId, classificationsByDouyinId);
@@ -386,7 +462,7 @@ export function buildCompetitorTableRows({
         analysisSegment: classification.analysisSegment,
         sessionCount: sortedSessions.length,
         reportedSessionCount,
-        totalDurationSeconds: sumMetric(sortedSessions, "durationSeconds"),
+        totalDurationSeconds,
         totalExposedViewers,
         totalViewers,
         totalTransactions,
@@ -398,8 +474,10 @@ export function buildCompetitorTableRows({
           totalExposedViewers > 0 && totalViewers !== null
             ? totalViewers / totalExposedViewers
             : null,
+        transactionsPerHour: perHourMetric(totalTransactions, totalDurationSeconds),
         maxViewerPeak: maxMetric(sortedSessions, "viewerPeak"),
         averageOnlineUsers: averageMetric(sortedSessions, "averageOnlineUsers"),
+        productsText: textValue(latestSession?.productsText),
         latestLiveStartedAt,
         dirtyName,
         issueSessionCount,
@@ -423,6 +501,225 @@ export function buildCompetitorTableRows({
     });
 }
 
+const COMPARISON_METRIC_KEYS = [
+  "totalExposedViewers",
+  "totalViewers",
+  "totalTransactions",
+  "transactionsPerHour",
+];
+
+function aggregateCompetitorDetailRows(detailRows = []) {
+  const rows = normalizeArray(detailRows);
+  const latestSession = rows.reduce((latest, session) => {
+    if (!latest || timestampValue(session.liveStartedAt) > timestampValue(latest.liveStartedAt)) {
+      return session;
+    }
+    return latest;
+  }, null);
+  const totalDurationSeconds = sumMetric(rows, "totalDurationSeconds");
+  const totalExposedViewers = sumMetric(rows, "totalExposedViewers");
+  const totalViewers = sumMetric(rows, "totalViewers");
+  const totalTransactions = sumMetric(rows, "totalTransactions");
+
+  return {
+    sessionCount: rows.length,
+    totalDurationSeconds,
+    totalExposedViewers,
+    totalViewers,
+    totalTransactions,
+    clickRate:
+      totalExposedViewers > 0 && totalViewers !== null
+        ? totalViewers / totalExposedViewers
+        : null,
+    conversionRate:
+      totalViewers > 0 && totalTransactions !== null
+        ? totalTransactions / totalViewers
+        : null,
+    transactionsPerHour: perHourMetric(totalTransactions, totalDurationSeconds),
+    maxViewerPeak: maxMetric(rows, "maxViewerPeak"),
+    averageOnlineUsers: averageMetric(rows, "averageOnlineUsers"),
+    productsText: textValue(latestSession?.productsText),
+  };
+}
+
+function previousAnalysisDay(dayKey, days) {
+  const matched = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey || "");
+  if (!matched) return "";
+  const timestamp = Date.UTC(Number(matched[1]), Number(matched[2]) - 1, Number(matched[3]));
+  return new Date(timestamp - Number(days || 0) * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+}
+
+function comparisonMetrics(source = {}) {
+  return {
+    sessionCount: numberValue(source?.sessionCount) || 0,
+    totalExposedViewers: numberValue(source?.totalExposedViewers),
+    totalViewers: numberValue(source?.totalViewers),
+    totalTransactions: numberValue(source?.totalTransactions),
+    transactionsPerHour: numberValue(source?.transactionsPerHour),
+  };
+}
+
+function buildMetricDelta(currentValue, baselineValue) {
+  if (currentValue === null || baselineValue === null) return null;
+  return {
+    currentValue,
+    baselineValue,
+    deltaValue: currentValue - baselineValue,
+    deltaRate: baselineValue === 0 ? null : (currentValue - baselineValue) / baselineValue,
+  };
+}
+
+export function buildCompetitorMetricComparison(current = {}, baseline = null, {
+  isBaselineComplete = true,
+  comparisonDays = 1,
+} = {}) {
+  const currentMetrics = comparisonMetrics(current);
+  const baselineMetrics = baseline ? comparisonMetrics(baseline) : null;
+  const state = !isBaselineComplete
+    ? "no_baseline"
+    : !baselineMetrics || !baselineMetrics.sessionCount
+      ? "no_activity"
+      : "comparable";
+
+  return {
+    state,
+    comparisonDays,
+    currentSessionCount: currentMetrics.sessionCount,
+    baselineSessionCount: baselineMetrics?.sessionCount || 0,
+    metrics: Object.fromEntries(
+      COMPARISON_METRIC_KEYS.map((key) => [
+        key,
+        buildMetricDelta(currentMetrics[key], baselineMetrics?.[key] ?? null),
+      ])
+    ),
+  };
+}
+
+function groupDetailRowsByAnalysisDay(detailRows = []) {
+  return normalizeArray(detailRows).reduce((groups, detailRow) => {
+    const dayKey = analysisDayKey(detailRow?.liveStartedAt) || "unknown";
+    if (!groups.has(dayKey)) groups.set(dayKey, []);
+    groups.get(dayKey).push(detailRow);
+    return groups;
+  }, new Map());
+}
+
+export function buildCompetitorDailyComparisonGroups(row = {}, baselineRow = null, {
+  comparisonDays = 1,
+  isBaselineComplete = true,
+} = {}) {
+  const currentByDay = groupDetailRowsByAnalysisDay(row?.detailRows);
+  const baselineByDay = groupDetailRowsByAnalysisDay(baselineRow?.detailRows);
+
+  return Array.from(currentByDay.entries())
+    .map(([dayKey, sessions]) => {
+      const baselineDayKey = previousAnalysisDay(dayKey, comparisonDays);
+      const current = aggregateCompetitorDetailRows(sessions);
+      const baselineSessions = baselineByDay.get(baselineDayKey) || [];
+      const baseline = baselineSessions.length
+        ? aggregateCompetitorDetailRows(baselineSessions)
+        : null;
+      const comparison = buildCompetitorMetricComparison(current, baseline, {
+        comparisonDays,
+        isBaselineComplete,
+      });
+      return {
+        key: `${row.key}-day-${dayKey}`,
+        dayKey,
+        baselineDayKey,
+        sessions,
+        ...current,
+        comparison,
+        growthState: buildCompetitorDailyGrowthState(comparison),
+      };
+    })
+    .sort((left, right) => right.dayKey.localeCompare(left.dayKey));
+}
+
+function comparisonMetricDelta(comparison, key) {
+  const delta = comparison?.metrics?.[key]?.deltaValue;
+  return Number.isFinite(delta) ? delta : null;
+}
+
+export function buildCompetitorDailyGrowthState(comparison = {}) {
+  if (comparison?.state === "no_activity") return "no_activity";
+  if (comparison?.state !== "comparable") return "no_baseline";
+
+  const transactionsDelta = comparisonMetricDelta(comparison, "totalTransactions");
+  const hourlyTransactionsDelta = comparisonMetricDelta(comparison, "transactionsPerHour");
+  if (transactionsDelta === null || hourlyTransactionsDelta === null) return "metrics_missing";
+  if (transactionsDelta > 0 && hourlyTransactionsDelta > 0) return "growing";
+  if (comparison.currentSessionCount > comparison.baselineSessionCount && hourlyTransactionsDelta <= 0) {
+    return "frequency_driven";
+  }
+  if (transactionsDelta < 0 && hourlyTransactionsDelta < 0) return "declining";
+  return "mixed";
+}
+
+function consecutiveGrowthDays(dailyComparisonGroups = []) {
+  let count = 0;
+  for (const dayGroup of normalizeArray(dailyComparisonGroups)) {
+    if (dayGroup.growthState !== "growing") break;
+    count += 1;
+  }
+  return count;
+}
+
+export function buildCompetitorDailyTrendRows(rows = [], comparisonRows = []) {
+  const comparisonByIdentity = new Map();
+  normalizeArray(comparisonRows).forEach((row) => {
+    comparisonByIdentity.set(`key:${row.key}`, row);
+    if (row.uid) comparisonByIdentity.set(`uid:${row.uid}`, row);
+  });
+
+  return normalizeArray(rows).map((row) => {
+    const comparisonRow = comparisonByIdentity.get(`key:${row.key}`) || comparisonByIdentity.get(`uid:${row.uid}`) || null;
+    const dailyComparisonGroups = buildCompetitorDailyComparisonGroups(row, comparisonRow, {
+      comparisonDays: 1,
+      isBaselineComplete: true,
+    });
+    const growthStreak = consecutiveGrowthDays(dailyComparisonGroups);
+    return {
+      ...row,
+      activeDayCount: dailyComparisonGroups.length,
+      dailyComparisonGroups,
+      growthStreak,
+      isContinuouslyGrowing: growthStreak >= 3,
+    };
+  });
+}
+
+export function buildCompetitorLatestDayRows(rows = []) {
+  return normalizeArray(rows).map((row) => {
+    const sessions = normalizeArray(row?.detailRows);
+    const latestSession = sessions.reduce((latest, session) => {
+      if (!latest || timestampValue(session.liveStartedAt) > timestampValue(latest.liveStartedAt)) {
+        return session;
+      }
+      return latest;
+    }, null);
+    if (!latestSession) return row;
+
+    const latestDay = analysisDayKey(latestSession.liveStartedAt);
+    const latestDaySessions = latestDay
+      ? sessions.filter((session) => analysisDayKey(session.liveStartedAt) === latestDay)
+      : [latestSession];
+    const { sessionCount: latestDaySessionCount, ...latestDayMetrics } = aggregateCompetitorDetailRows(latestDaySessions);
+
+    const latestDayGroup = normalizeArray(row.dailyComparisonGroups)
+      .find((dayGroup) => dayGroup.dayKey === latestDay) || null;
+    return {
+      ...row,
+      latestDaySessionCount,
+      latestDayKey: latestDay,
+      latestDayComparison: latestDayGroup?.comparison || { state: "no_baseline" },
+      latestDayGrowthState: latestDayGroup?.growthState || "no_baseline",
+      ...latestDayMetrics,
+    };
+  });
+}
 export function needsCompetitorDetailBackfill(row = {}) {
   if (typeof row.needsDetailBackfill === "boolean") return row.needsDetailBackfill;
   if (!String(row.profileUrl || row.profile?.profileUrl || "").trim()) return false;
@@ -495,6 +792,7 @@ export function buildCompetitorAnalysisSummary(rows = []) {
     missingProfileUrlCount,
     dirtyProfileCount,
     attentionProfileCount,
+    totalExposedViewers: sumMetric(parentRows, "totalExposedViewers"),
     totalViewers: sumMetric(parentRows, "totalViewers"),
     totalTransactions: sumMetric(parentRows, "totalTransactions"),
     classifiedProfileCount: parentRows.filter((row) => textValue(row.analysisSegment)).length,

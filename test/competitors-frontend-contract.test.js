@@ -102,13 +102,29 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   );
 
   assert.equal((workspace.match(/<DataTable\b/g) || []).length, 1);
-  assert.match(workspace, /tableId="competitor-analysis-wave4"/);
+  assert.match(workspace, /tableId="competitor-analysis-wave4-daily-trend-v4"/);
   assert.match(workspace, /getSubRows/);
   assert.match(workspace, /renderExpandedContent/);
   assert.match(workspace, /showExpandToggle=\{false\}/);
   assert.match(workspace, /同行分析/);
   assert.match(workspace, /真实样本摘要/);
-  assert.match(workspace, /场次完整率/);
+  assert.match(workspace, /持续变强/);
+  assert.match(workspace, /分析时间范围/);
+  assert.match(workspace, /近7天/);
+  assert.match(workspace, /近30天/);
+  assert.match(workspace, /resolveCompetitorAnalysisTimeRange/);
+  assert.match(workspace, /resolveCompetitorDailyComparisonTimeRange/);
+  assert.match(workspace, /filterCompetitorSessionsByTimeRange/);
+  const comparisonSourceDeclaration = workspace.slice(
+    workspace.indexOf("const comparisonSourceRows"),
+    workspace.indexOf("const periodCompetitorRows")
+  );
+  assert.doesNotMatch(comparisonSourceDeclaration, /sceneSort/);
+  assert.match(workspace, /buildCompetitorLatestDayRows/);
+  assert.match(workspace, /buildCompetitorDailyTrendRows/);
+  assert.match(workspace, /最近开播日/);
+  assert.match(workspace, /每日与前一自然日比较/);
+  assert.match(workspace, /showGrowingOnly/);
   assert.match(workspace, /全部实际品类/);
   assert.doesNotMatch(workspace, /PlatformCategoryCascade|platformCategoryFilter|平台类目/);
   assert.doesNotMatch(workspace, /找同类产品|filterCompetitorProductRows|buildCompetitorProductOptions/);
@@ -120,11 +136,34 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.match(workspace, /canFilterClassification/);
   assert.match(workspace, /classificationState/);
   assert.match(workspace, /sceneSort/);
-  for (const label of ["达人 / 实际品类", "场次 / 最近开播", "累计曝光", "累计观看", "累计成交", "观看→成交", "峰值 / 均在线", "完整状态", "证据", "观看 / 曝光", "成交 / 观看", "成交 / 小时", "商品数"]) {
+  for (const label of ["达人 / 实际品类", "场次 / 覆盖天数", "较昨日 / 趋势", "曝光", "观看", "观看 / 曝光", "成交人数", "成交 / 观看", "成交 / 小时", "峰值", "均在线", "商品数", "完整状态", "备注"]) {
     assert.match(table, new RegExp(label));
   }
   assert.match(table, /PencilLine|备注/);
-  assert.match(table, /原始字段 \+ 复算指标/);
+  assert.match(table, /ChevronDown|ChevronUp/);
+  assert.doesNotMatch(table, /label: "证据"/);
+  for (const [key, label] of [
+    ["totalExposedViewers", "曝光"],
+    ["totalViewers", "观看"],
+    ["clickRate", "观看 / 曝光"],
+    ["totalTransactions", "成交人数"],
+    ["conversionRate", "成交 / 观看"],
+    ["transactionsPerHour", "成交 / 小时"],
+    ["maxViewerPeak", "峰值"],
+    ["averageOnlineUsers", "均在线"],
+    ["productsText", "商品数"],
+  ]) {
+    assert.match(table, new RegExp(`key: "${key}",\\s+label: "${label}"`));
+  }
+  assert.match(table, /DailyTrendCell/);
+  assert.match(table, /较昨日 \/ 趋势/);
+  assert.match(table, /DailyComparisonCell/);
+  assert.match(table, /昨日未开播/);
+  assert.match(table, /成交 \{formatComparisonRate/);
+  assert.match(table, /时产 \{formatComparisonRate/);
+  assert.match(table, /双升/);
+  assert.match(table, /同日多场先汇总/);
+  assert.match(table, /rowSpan=\{dayGroup\.sessions\.length\}/);
   assert.match(table, /productsText/);
   assert.match(dataTable, /renderExpandedContent/);
   assert.match(dataTable, /showExpandToggle/);
@@ -159,6 +198,153 @@ test("同行分析读取模型区分初始失败、空态、部分结果与保�
   assert.match(workspace, /当前实际品类范围没有直播证据/);
   assert.match(workspace, /重试读取/);
 });
+test("同行分析按最新采集日锚定近7天或近30个上海自然日，并只聚合窗口内数据", async () => {
+  const {
+    filterCompetitorSessionsByTimeRange,
+    resolveCompetitorAnalysisTimeRange,
+    resolveCompetitorDailyComparisonTimeRange,
+  } = await import(pathToFileURL(modelFile).href);
+  const sessions = [
+    { id: "before-baseline", liveStartedAt: "2026-08-22T15:59:59.000Z" },
+    { id: "baseline-start", liveStartedAt: "2026-08-22T16:00:00.000Z" },
+    { id: "before-window", liveStartedAt: "2026-08-23T15:59:59.000Z" },
+    { id: "window-start", liveStartedAt: "2026-08-23T16:00:00.000Z" },
+    { id: "latest", liveStartedAt: "2026-08-30T12:30:00.000Z" },
+  ];
+  const sevenDayRange = resolveCompetitorAnalysisTimeRange(sessions, { days: 7 });
+  const comparisonRange = resolveCompetitorDailyComparisonTimeRange(sevenDayRange);
+  assert.equal(sevenDayRange.startAt, "2026-08-23T16:00:00.000Z");
+  assert.equal(sevenDayRange.endAt, "2026-08-30T12:30:00.000Z");
+  assert.deepEqual(
+    filterCompetitorSessionsByTimeRange(sessions, sevenDayRange).map((session) => session.id),
+    ["window-start", "latest"]
+  );
+  assert.deepEqual(comparisonRange, {
+    startAt: "2026-08-22T16:00:00.000Z",
+    endAt: "2026-08-30T12:30:00.000Z",
+  });
+  assert.deepEqual(
+    filterCompetitorSessionsByTimeRange(sessions, comparisonRange).map((session) => session.id),
+    ["baseline-start", "before-window", "window-start", "latest"]
+  );
+  assert.equal(resolveCompetitorAnalysisTimeRange(sessions, { days: 14 }).days, 7);
+  assert.equal(resolveCompetitorAnalysisTimeRange(sessions, { days: 30 }).days, 30);
+});
+
+test("同行按前一自然日环比，同日多场先汇总并以连续3个增长日识别持续变强", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const sessions = [
+    { id: "day-27", profileUid: "peer", liveStartedAt: "2026-08-27T12:00:00.000Z", durationSeconds: 3600, exposedViewers: 100, viewers: 50, transactionUsers: 5, viewerPeak: 30, averageOnlineUsers: 10 },
+    { id: "day-28", profileUid: "peer", liveStartedAt: "2026-08-28T12:00:00.000Z", durationSeconds: 3600, exposedViewers: 120, viewers: 60, transactionUsers: 6, viewerPeak: 35, averageOnlineUsers: 12 },
+    { id: "day-29", profileUid: "peer", liveStartedAt: "2026-08-29T12:00:00.000Z", durationSeconds: 3600, exposedViewers: 140, viewers: 70, transactionUsers: 7, viewerPeak: 40, averageOnlineUsers: 15 },
+    { id: "day-30-1", profileUid: "peer", liveStartedAt: "2026-08-30T11:00:00.000Z", durationSeconds: 3600, exposedViewers: 160, viewers: 80, transactionUsers: 8, viewerPeak: 50, averageOnlineUsers: 20 },
+    { id: "day-30-2", profileUid: "peer", liveStartedAt: "2026-08-30T12:30:00.000Z", durationSeconds: 3600, exposedViewers: 180, viewers: 90, transactionUsers: 8, viewerPeak: 55, averageOnlineUsers: 22 },
+  ];
+  const currentRange = model.resolveCompetitorAnalysisTimeRange(sessions, { days: 7 });
+  const currentRows = model.buildCompetitorTableRows({
+    profiles: [{ uid: "peer", name: "多场达人" }],
+    sessions: model.filterCompetitorSessionsByTimeRange(sessions, currentRange),
+  }).filter((row) => row.uid === "peer");
+  const comparisonRows = model.buildCompetitorTableRows({
+    profiles: [{ uid: "peer", name: "多场达人" }],
+    sessions,
+  }).filter((row) => row.uid === "peer");
+  const [trendRow] = model.buildCompetitorDailyTrendRows(currentRows, comparisonRows);
+  const [latestDayRow] = model.buildCompetitorLatestDayRows([trendRow]);
+  const latestDay = trendRow.dailyComparisonGroups.find((group) => group.dayKey === "2026-08-30");
+
+  assert.deepEqual(
+    [latestDay.sessionCount, latestDay.comparison.baselineSessionCount, latestDay.totalTransactions, latestDay.transactionsPerHour, latestDay.growthState],
+    [2, 1, 16, 8, "growing"]
+  );
+  assert.equal(trendRow.activeDayCount, 4, "父表的场次与覆盖天数分开保留");
+  assert.deepEqual(
+    [latestDayRow.latestDaySessionCount, latestDayRow.latestDayComparison.comparisonDays, latestDayRow.growthStreak, latestDayRow.isContinuouslyGrowing],
+    [2, 1, 3, true]
+  );
+});
+
+test("同行昨日未开播或频次驱动时不伪造持续增长", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const sessions = [
+    { id: "previous", profileUid: "peer", liveStartedAt: "2026-08-29T12:00:00.000Z", durationSeconds: 3600, exposedViewers: 100, viewers: 50, transactionUsers: 8, viewerPeak: 30, averageOnlineUsers: 10 },
+    { id: "current-1", profileUid: "peer", liveStartedAt: "2026-08-30T11:00:00.000Z", durationSeconds: 3600, exposedViewers: 100, viewers: 50, transactionUsers: 5, viewerPeak: 30, averageOnlineUsers: 10 },
+    { id: "current-2", profileUid: "peer", liveStartedAt: "2026-08-30T12:00:00.000Z", durationSeconds: 3600, exposedViewers: 100, viewers: 50, transactionUsers: 5, viewerPeak: 30, averageOnlineUsers: 10 },
+  ];
+  const rows = model.buildCompetitorTableRows({ profiles: [{ uid: "peer", name: "频次达人" }], sessions });
+  const [trendRow] = model.buildCompetitorDailyTrendRows(rows, rows);
+  const [latestDayRow] = model.buildCompetitorLatestDayRows([trendRow]);
+
+  assert.equal(latestDayRow.latestDayGrowthState, "frequency_driven");
+  assert.equal(latestDayRow.growthStreak, 0);
+  assert.equal(latestDayRow.isContinuouslyGrowing, false);
+  assert.equal(trendRow.dailyComparisonGroups.find((group) => group.dayKey === "2026-08-29").growthState, "no_activity");
+});
+
+test("同行父子表使用同名指标，并按父表聚合口径展示", async () => {
+  const { buildCompetitorTableRows } = await import(pathToFileURL(modelFile).href);
+  const [row] = buildCompetitorTableRows({
+    profiles: [{ uid: "unified-metrics", name: "统一指标达人" }],
+    sessions: [
+      {
+        id: "latest", profileUid: "unified-metrics", liveStartedAt: "2026-08-30T12:00:00.000Z",
+        durationSeconds: 3600, exposedViewers: 200, viewers: 100, transactionUsers: 20,
+        viewerPeak: 100, averageOnlineUsers: 50, productsText: "+12",
+      },
+      {
+        id: "previous", profileUid: "unified-metrics", liveStartedAt: "2026-08-28T12:00:00.000Z",
+        durationSeconds: 7200, exposedViewers: 100, viewers: 50, transactionUsers: 10,
+        viewerPeak: 90, averageOnlineUsers: 30, productsText: "+8",
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    {
+      totalExposedViewers: row.totalExposedViewers,
+      totalViewers: row.totalViewers,
+      clickRate: row.clickRate,
+      totalTransactions: row.totalTransactions,
+      conversionRate: row.conversionRate,
+      transactionsPerHour: row.transactionsPerHour,
+      maxViewerPeak: row.maxViewerPeak,
+      averageOnlineUsers: row.averageOnlineUsers,
+      productsText: row.productsText,
+    },
+    {
+      totalExposedViewers: 300,
+      totalViewers: 150,
+      clickRate: 0.5,
+      totalTransactions: 30,
+      conversionRate: 0.2,
+      transactionsPerHour: 10,
+      maxViewerPeak: 100,
+      averageOnlineUsers: 40,
+      productsText: "+12",
+    }
+  );
+  assert.equal(row.detailRows[0].transactionsPerHour, 20);
+  assert.equal(row.detailRows[0].productsText, "+12");
+});
+
+test("同行父表取最近开播日，顶部仍可使用所选时段汇总", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const [periodRow] = model.buildCompetitorTableRows({
+    profiles: [{ uid: "latest-day", name: "最近日达人" }],
+    sessions: [
+      { id: "latest", profileUid: "latest-day", liveStartedAt: "2026-08-30T12:00:00.000Z", durationSeconds: 3600, exposedViewers: 200, viewers: 100, transactionUsers: 20, viewerPeak: 100, averageOnlineUsers: 50, productsText: "+12" },
+      { id: "previous", profileUid: "latest-day", liveStartedAt: "2026-08-28T12:00:00.000Z", durationSeconds: 7200, exposedViewers: 100, viewers: 50, transactionUsers: 10, viewerPeak: 90, averageOnlineUsers: 30, productsText: "+8" },
+    ],
+  });
+  const [latestDayRow] = model.buildCompetitorLatestDayRows([periodRow]);
+
+  assert.equal(periodRow.totalExposedViewers, 300, "时段汇总仍取全部场次");
+  assert.deepEqual(
+    [latestDayRow.latestDaySessionCount, latestDayRow.totalExposedViewers, latestDayRow.totalViewers, latestDayRow.totalTransactions, latestDayRow.transactionsPerHour, latestDayRow.maxViewerPeak, latestDayRow.averageOnlineUsers, latestDayRow.productsText],
+    [1, 200, 100, 20, 20, 100, 50, "+12"]
+  );
+});
+
 test("同行分析只按稳定抖音号关联实际品类，未配置实际品类保持待分类", async () => {
   const { buildCompetitorTableRows, competitorClassificationLabel, filterCompetitorClassificationRows } = await import(pathToFileURL(modelFile).href);
   const rows = buildCompetitorTableRows({
@@ -461,6 +647,7 @@ test("同行分析概览只派生已有证据，并可筛选待处理达人", as
     missingProfileUrlCount: 0,
     dirtyProfileCount: 0,
     attentionProfileCount: 2,
+    totalExposedViewers: 100,
     totalViewers: 80,
     totalTransactions: 7,
     classifiedProfileCount: 0,

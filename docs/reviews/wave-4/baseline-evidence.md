@@ -72,3 +72,18 @@ node --test test\browser-session-container-domain.test.js test\browser-session-c
 - 六态：`loading`、`initial_error`、`empty`、`success`、`partial` 和 `stale` 均由 Demo scenario/内存态驱动并在浏览器呈现。`partial` 仅拒绝 targets 分类读取，资料/场次仍显示；`stale` 仅在已有成功数据后拒绝刷新，列表保持可用并显示重试提示。
 - 控制台：0 errors；唯一 warning 是第三方 `React Router` v7 future flag 提示，非本切片新增错误。
 - 截图证据：`output/playwright/wave4analysis-desktop-light-success.png`、`wave4analysis-mobile-dark-pending-sorted.png`、`wave4analysis-loading.png`、`wave4analysis-desktop-initial-error.png`、`wave4analysis-empty.png`、`wave4analysis-partial.png`、`wave4analysis-stale.png`。
+
+## 2026-08-31 日级运营账本当前证据
+
+- 当前 HEAD 为 `793f325 chore(release): bump version to 1.1.236`；日级运营账本改动仍未提交。受影响的跟踪文件为 `CompetitorAnalysisWorkspace.jsx`、`competitorAnalysisTable.jsx`、`competitorTableModel.js` 与 `test/competitors-frontend-contract.test.js`。
+- 本机只读预览连接返回：11 位达人、592 场直播、11 个采集目标且均有已确认实际品类；最新开播为 `2026-08-30 20:30:20`（Asia/Shanghai）。
+- 以该日期锚定：近 7 天为 `2026-08-24` 至 `2026-08-30`、10 位达人/73 场/7 个自然日；近 30 天为 `2026-08-01` 至 `2026-08-30`、11 位达人/345 场/30 个自然日。
+- `resolveCompetitorAnalysisTimeRange` 与 `analysisDayKey` 定义上海自然日；`buildCompetitorDailyComparisonGroups` 同日聚合并比较前一日；`buildCompetitorLatestDayRows` 令父行展示最近开播日；`buildCompetitorDailyTrendRows` 计算连续双升。
+- 上述数量是动态设计样本，不是 fixture；本轮没有提交、部署、迁移、API 写入或采集操作。
+
+## 2026-08-31 本轮验证结果
+
+- `node --test test/competitors-frontend-contract.test.js`：22 passed，0 failed。
+- `npm run build:dashboard`：通过；仅有既有 bundle size 提示。
+- `git diff --check`：通过；无空白错误。
+- 未提交、未部署；浏览器真实数据预览的既有证据文件仍保留在工作树，未在本轮改动或删除。
