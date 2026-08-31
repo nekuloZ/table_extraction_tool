@@ -87,6 +87,12 @@ test("同行路由壳保持两个工作面挂载，并保留 Tab 返回状态", 
   assert.doesNotMatch(view, /deleteProfile|clearCompetitorData|CompetitorTaskDrawer/);
 });
 
+test("同行分析复用直播对比的宽屏正文，采集管理保留原有宽度", () => {
+  const view = fs.readFileSync(viewFile, "utf8");
+
+  assert.match(view, /layoutWidthClass = isAnalysis \? "max-w-\[1680px\]" : "max-w-7xl"/);
+  assert.match(view, /className=\{`mx-auto flex \$\{layoutWidthClass\} w-full flex-col gap-4 md:gap-5`\}/);
+});
 test("同行分析复用 DataTable，并按确认版展示父行和单场证据", () => {
   const workspace = fs.readFileSync(analysisWorkspaceFile, "utf8");
   const table = fs.readFileSync(analysisTableFile, "utf8");

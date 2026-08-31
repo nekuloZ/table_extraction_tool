@@ -14,6 +14,7 @@ export function CompetitorsView() {
   const activateTab = useCallback((tabKey) => setActiveTab(tabKey), []);
   const openCollection = useCallback(() => activateTab("collection"), [activateTab]);
   const isAnalysis = activeTab === "analysis";
+  const layoutWidthClass = isAnalysis ? "max-w-[1680px]" : "max-w-7xl";
   const handleTabKeyDown = useCallback((event, tabKey) => {
     const currentIndex = COMPETITOR_TABS.findIndex((tab) => tab.key === tabKey);
     if (currentIndex < 0) return;
@@ -32,7 +33,7 @@ export function CompetitorsView() {
 
   return (
     <Layout>
-      <div className="mx-auto flex max-w-7xl flex-col gap-4 md:gap-5">
+      <div className={`mx-auto flex ${layoutWidthClass} w-full flex-col gap-4 md:gap-5`}>
         <header className="border-b border-ed-border">
           <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
             <div className="flex items-baseline gap-2">
