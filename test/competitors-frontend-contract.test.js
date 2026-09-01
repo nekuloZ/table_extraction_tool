@@ -65,6 +65,7 @@ const viewportFitFile = path.join(
   "comparison",
   "tableViewportFit.js"
 );
+const visualVerifierFile = path.join(root, "scripts", "verify-frontend-design.js");
 
 const fixtureFile = path.join(
   root,
@@ -114,7 +115,7 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.match(workspace, /getSubRows/);
   assert.match(workspace, /renderExpandedContent/);
   assert.match(workspace, /showExpandToggle=\{false\}/);
-  assert.match(workspace, /viewportFit=\{\{ minHeight: 320, bottomInset: 16 \}\}/);
+  assert.doesNotMatch(workspace, /viewportFit=/);
   assert.match(workspace, /同行分析/);
   assert.match(workspace, /真实样本摘要/);
   assert.match(workspace, /持续变强/);
@@ -132,8 +133,15 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.match(workspace, /buildCompetitorLatestDayRows/);
   assert.match(workspace, /buildCompetitorDailyTrendRows/);
   assert.match(workspace, /最近开播日/);
-  assert.match(workspace, /每日与前一自然日比较/);
-  assert.match(workspace, /showGrowingOnly/);
+  assert.match(workspace, /· 更新/);
+  assert.match(workspace, /LedgerAttentionStrip/);
+  assert.match(workspace, /运营关注/);
+  assert.match(workspace, /全量运营账本/);
+  assert.match(workspace, /attentionFilter/);
+  assert.doesNotMatch(workspace, /showGrowingOnly/);
+  assert.doesNotMatch(workspace, /只看持续变强/);
+  assert.match(workspace, /classificationInlineDetail/);
+  assert.match(workspace, /showClassificationDetail/);
   assert.match(workspace, /全部实际品类/);
   assert.doesNotMatch(workspace, /PlatformCategoryCascade|platformCategoryFilter|平台类目/);
   assert.doesNotMatch(workspace, /找同类产品|filterCompetitorProductRows|buildCompetitorProductOptions/);
@@ -145,7 +153,7 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.match(workspace, /canFilterClassification/);
   assert.match(workspace, /classificationState/);
   assert.match(workspace, /sceneSort/);
-  for (const label of ["达人 / 实际品类", "场次 / 覆盖天数", "较昨日 / 趋势", "曝光", "观看", "观看 / 曝光", "成交人数", "成交 / 观看", "成交 / 小时", "峰值", "均在线", "商品数", "完整状态", "备注", "操作"]) {
+  for (const label of ["账号 / 实际品类", "备注", "观察范围", "较前日 / 走势", "曝光", "观看", "观看 / 曝光", "成交人数", "成交 / 观看", "成交 / 小时", "峰值", "均在线", "商品数", "状态"]) {
     assert.match(table, new RegExp(label));
   }
   assert.match(table, /PencilLine|备注/);
@@ -155,7 +163,7 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.doesNotMatch(table, /min-w-0 truncate font-semibold text-ed-ink">\{row\.displayName\}/);
   assert.match(table, /function AccountNoteCell/);
   assert.match(table, /key: "accountNote",\s+label: "备注"/);
-  assert.match(table, /key: "actions",\s+label: "操作"/);
+  assert.doesNotMatch(table, /key: "actions"/);
   assert.match(table, /break-words text-xs leading-5 text-ed-ink-soft/);
   assert.doesNotMatch(table, /备注：\{row\.accountNote\}/);
   assert.doesNotMatch(table, /label: "证据"/);
@@ -173,13 +181,18 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
     assert.match(table, new RegExp(`key: "${key}",\\s+label: "${label}"`));
   }
   assert.match(table, /DailyTrendCell/);
-  assert.match(table, /较昨日 \/ 趋势/);
+  assert.match(table, /较前日 \/ 走势/);
   assert.match(table, /DailyComparisonCell/);
-  assert.match(table, /昨日未开播/);
+  assert.match(table, /前一自然日未开播/);
   assert.match(table, /成交 \{formatComparisonRate/);
   assert.match(table, /时产 \{formatComparisonRate/);
   assert.match(table, /双升/);
   assert.match(table, /同日多场先汇总/);
+  assert.match(table, /row\.displayName \|\| "同行账号".*periodLabel.*sessions\.length/);
+  assert.match(table, /左右滑动账本查看完整单场指标/);
+  assert.doesNotMatch(table, /aria-describedby=\{scrollHintId\}/);
+  assert.match(table, /min-h-11 min-w-11/);
+  assert.match(table, /当日 \{formatNumber\(dayGroup\.sessionCount\)\} 场已汇总/);
   assert.match(table, /rowSpan=\{dayGroup\.sessions\.length\}/);
   assert.match(table, /productsText/);
   assert.match(dataTable, /renderExpandedContent/);
@@ -187,6 +200,7 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.match(dataTable, /viewportFit/);
   assert.match(dataTable, /scrollAreaRef/);
   assert.match(dataTable, /resolvedMaxHeight/);
+  assert.match(dataTable, /hasVerticalScroll \? "overflow-x-auto overflow-y-auto" : "overflow-x-auto"/);
   assert.doesNotMatch(table, /max-h-\[360px\]/);
   assert.doesNotMatch(table, /<thead className="sticky/);
   const noteDialog = fs.readFileSync(noteDialogFile, "utf8");
@@ -195,6 +209,24 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.match(noteDialog, /不参与同类产品筛选/);
   assert.doesNotMatch(table, /api\.delete|deleteProfile|Trash2|商品标签|profileTagEditor/);
 });
+test("同行浏览器验收同步日级运营账本当前契约", () => {
+  const visualVerifier = fs.readFileSync(visualVerifierFile, "utf8");
+
+  assert.match(visualVerifier, /\(\?:展开\|收起\)/);
+  assert.doesNotMatch(visualVerifier, /\(\?:查看\|收起\)/);
+  assert.match(visualVerifier, /headers !== 11/);
+  assert.doesNotMatch(visualVerifier, /headers !== 10/);
+  assert.match(visualVerifier, /readCompetitorAccountNote/);
+  assert.match(visualVerifier, /运营关注/);
+  assert.match(visualVerifier, /if \(attentionVisible\)/);
+  assert.match(visualVerifier, /aria-pressed="true"/);
+  assert.match(visualVerifier, /分析时间范围/);
+  assert.match(visualVerifier, /近30天/);
+  assert.doesNotMatch(visualVerifier, /备注：Wave 4 浏览器备注/);
+  assert.doesNotMatch(visualVerifier, /备注：竞态后备注/);
+  assert.match(visualVerifier, /unclassifiedVisible/);
+});
+
 test("共享表格 viewportFit 仅在桌面且剩余高度足够时启用", async () => {
   const { calculateViewportFitMaxHeight, normalizeViewportFit } = await import(
     pathToFileURL(viewportFitFile).href
@@ -295,6 +327,7 @@ test("同行按前一自然日环比，同日多场先汇总并以连续3个增�
     [latestDayRow.latestDaySessionCount, latestDayRow.latestDayComparison.comparisonDays, latestDayRow.growthStreak, latestDayRow.isContinuouslyGrowing],
     [2, 1, 3, true]
   );
+  assert.equal(latestDayRow.latestDayBaselineDayKey, "2026-08-29");
 });
 
 test("同行昨日未开播或频次驱动时不伪造持续增长", async () => {
@@ -491,6 +524,7 @@ test("同行分析的证据操作与备注展示具有稳定可访问关联", ()
   assert.match(table, /competitorEvidenceRegionId/);
   assert.match(table, /aria-controls=\{competitorEvidenceRegionId\(row\.key\)\}/);
   assert.match(table, /onClick=\{\(\) => onEditNote\(row\)\}/);
+  assert.match(table, /latestDayBaselineDayKey/);
   assert.match(table, /attentionReasons/);
   assert.match(noteDialog, /displayName/);
 });
@@ -503,6 +537,8 @@ test("同行 demo fixture 覆盖完整、待补详情、缺字段和空筛选，
   assert.match(fixture, /comp-missing-fields/);
   assert.match(fixture, /COMPETITOR_EMPTY_FILTER_TAG/);
   assert.match(fixture, /exposedViewers: null/);
+  assert.match(fixture, /demo-complete-4/);
+  assert.match(fixture, /sessionCount: 4/);
   assert.match(fixture, /sessionCount: 20/);
 });
 

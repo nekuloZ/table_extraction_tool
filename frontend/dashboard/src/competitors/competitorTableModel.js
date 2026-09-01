@@ -714,6 +714,7 @@ export function buildCompetitorLatestDayRows(rows = []) {
       ...row,
       latestDaySessionCount,
       latestDayKey: latestDay,
+      latestDayBaselineDayKey: latestDayGroup?.baselineDayKey || "",
       latestDayComparison: latestDayGroup?.comparison || { state: "no_baseline" },
       latestDayGrowthState: latestDayGroup?.growthState || "no_baseline",
       ...latestDayMetrics,

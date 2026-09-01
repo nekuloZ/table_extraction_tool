@@ -1,6 +1,6 @@
 # Wave 4.a 前端升级前置
 
-状态：`daily_ledger_eng_reviewed_verified_not_released`（设计与工程评审项已实施并复验；未提交、未部署）
+状态：`daily_ledger_design_follow_up_eng_review_test_gate_verified_not_released`（日级账本、设计细化与浏览器验收合同均已验证；未提交、未部署）
 
 本文件补齐 Live Workbench 既有模块前端升级 SOP 的第一步：在变更 UI 组件和布局前，冻结当前工作流、保留能力、优化边界、数据状态与验收目标。
 
@@ -13,10 +13,11 @@
 
 ### 1.1 已确认的信息架构
 
-1. **范围层：** 运营先选择“近 7 天”或“近 30 天”；它只定义观察样本，不定义父行指标口径。
+1. **范围层：** 运营先选择“近 7 天”或“近 30 天”，再按达人名、抖音号或实际品类收窄；它只定义观察样本，不定义父行指标口径。
 2. **综合层：** 顶部只显示所选时段内的达人、场次、曝光、观看、成交人数和“持续变强”数量，用于判断当前观察池的规模与活跃度。
-3. **账本层：** 每位达人父行只显示其在观察范围内的最近开播日；当天多场先汇总，再与前一上海自然日的汇总比较。
-4. **证据层：** 展开后保留该达人所选时段内全部单场，按自然日分组；每日首行说明当天汇总、昨日场次和较昨日表现，其余场次仅展示原始单场指标。
+3. **优先层：** 仅在存在走强或回落对象时显示紧凑“先看”条；它是“持续变强”的唯一筛选入口，列出可优先复核的账号并可直接筛选账本。
+4. **账本层：** 每位达人父行只显示其在观察范围内的最近开播日；当天多场先汇总，再与前一上海自然日的汇总比较。实际品类可信度正常时收进账本标题行，只有快照过期或首次不可读时才展开完整说明。
+5. **证据层：** 展开后保留该达人所选时段内全部单场，按自然日分组；标题必须保留账号全名、观察范围和场次数。每日首行说明当天汇总、昨日场次和较昨日表现，其余场次仅展示原始单场指标。
 
 ### 1.2 运营判断闭环
 
@@ -180,19 +181,139 @@
 
 复验结果：`node --test test/competitors-frontend-contract.test.js` 为 22/22 通过，完整 `npm test` 为 1199/1199 通过；`npm run build:dashboard` 通过（仅有既有 chunk 大小提示）；`git diff --check` 无空白错误。真实 API 当前为 11 位达人、592 场直播：近 7 天显示 73 场、日环比源 81 场；近 30 天显示 345 场、日环比源 359 场。本地 Vite HMR 已确认提供本 worktree 的更新源码。
 
+## 11. 2026-09-01 最终前端设计细化（已实施并复验）
+
+### 已确认决策
+
+1. **1A — 单一增长入口：** 移除顶部重复的“只看持续变强”按钮；账本上方的“先看”条是走强/回落的唯一快捷筛选入口。它只在有可关注账号时出现，避免抢占账本空间。
+2. **2A — 展开证据上下文：** 展开标题使用“账号全名 · 近 N 天单场证据 · N 场”，使 30 天长证据阅读始终保留对象。
+3. **3A — 分类可信度降噪：** 正常时将“分类已确认”及必要计数收进“全量运营账本”标题行；首次不可读或快照过期时才显示完整原因、影响与重试语义。
+4. **4A — 实际品类契约：** 同行分析只读取、展示和筛选 `analysisSegment`；平台类目留在采集管理。本条同时校正 `design.md` 的过期表述。
+5. **5A — 移动端证据入口：** 账号旁展开/收起按钮在 `<768px` 视口的实际触控区域不得小于 `44x44px`；桌面可保持紧凑。
+6. **6A — 子表横向提示：** 展开证据在移动端提供“左右滑动账本查看完整单场指标”的可见提示；横向访问继续由父 `DataTable` 的滚动区域及既有 `aria-describedby` 承接，不制造嵌套横向滚动。
+
+### 滚动与边界
+
+- 同行分析采用页面级纵向滚动；未传入 `viewportFit` 时共享 `DataTable` 仅承担横向滚动。展开区域自然延长页面，不产生嵌套纵向滚动。
+- 不在本轮用普通 CSS `sticky` 吸顶表头：它会受横向滚动容器约束，不能可靠跟随页面。需要同步表头的专门架构时另行评审。
+- 本轮不改同行采集管理、采集事实、指标公式、趋势折线图或共享 `DataTable` 的其他页面策略。
+
+## Implementation Tasks
+
+Synthesized from this review's findings. Each task derives from an approved design decision.
+
+- [x] **T1 (P2, human: ~45min / CC: ~10min)** — `CompetitorAnalysisWorkspace` — 收敛顶部筛选、先看条与分类可信度层级
+  - Surfaced by: Pass 1 / Pass 4 — 1A、3A
+  - Files: `frontend/dashboard/src/competitors/analysis/CompetitorAnalysisWorkspace.jsx`, `test/competitors-frontend-contract.test.js`
+  - Verify: 近 7 天、近 30 天、无走强账号、分类正常/过期/首次不可读的浏览器场景与定向契约测试
+- [x] **T2 (P2, human: ~45min / CC: ~10min)** — `CompetitorSessionEvidenceTable` — 补齐长证据上下文、移动触控与子表横向提示
+  - Surfaced by: Pass 3 / Pass 6 / Pass 7 — 2A、5A、6A
+  - Files: `frontend/dashboard/src/competitors/analysis/competitorAnalysisTable.jsx`, `test/competitors-frontend-contract.test.js`
+  - Verify: `390x844` 与 `320x844` 展开近 7 天、近 30 天；键盘展开；屏幕阅读器关联；`node --test test/competitors-frontend-contract.test.js`
+- [ ] **T3 (P3, human: ~2h / CC: ~20min)** — `DataTable` — 设计可同步横向滚动的页面级吸顶表头
+  - Surfaced by: TODO 1 — 长账本阅读时表头离开视野
+  - Files: `frontend/dashboard/src/comparison/components/DataTable.jsx`, `frontend/dashboard/src/comparison/tableViewportFit.js`
+  - Verify: 桌面与移动端的横向同步、展开态、键盘焦点、无嵌套纵向滚动和其他 DataTable 调用方回归
+
+- [x] **T4 (P1, human: ~40min / CC: ~12min)** — `verify-frontend-design` — 将同行分析浏览器验收同步为当前运营账本合同
+  - Surfaced by: `/plan-eng-review` D1（已确认 1A）— 原单场 smoke 为 `0/1`；脚本仍断言旧“查看/收起”、10 列与“备注：”前缀。
+  - Files: `scripts/verify-frontend-design.js`, `test/competitors-frontend-contract.test.js`, `frontend/dashboard/src/demo/fixtures/competitors.js`
+  - Done: 同步“展开/收起”、11 字段证据、独立备注列、初始分类不可用；增加近 7/30 天切换和“运营关注”选中/清除。demo 补齐连续 3 个可比较日走强样本，使该交互实际执行。
+  - Verify: `2026-09-01` 单场 smoke `1/1`、`node --test test/competitors-frontend-contract.test.js` `24/24`、`npm run build:dashboard` 通过；最终 `git diff --check` 在本段记录后重跑。
+
+### T1 / T2 实施复验
+
+- `node --test test/competitors-frontend-contract.test.js`：23/23 通过。
+- `npm run build:dashboard`：通过；仅保留既有的 bundle 大小提示。
+- `git diff --check`：通过。
+- 本地真实数据预览：唯一“持续走强”入口筛选后仅显示 1 行；390px 展开按钮实际为 `56x44px`；证据标题含账号全名、范围与场次数；证据横向访问继续由父 `DataTable` 承接，控制台无错误。
+
+## 12. 2026-09-01 提交前工程评审（当前）
+
+### Scope Challenge
+
+- 当前候选差异为 9 个已跟踪文件；`TODOS.md`、8 张 PNG 和 `output/` 是待办、预览/验收证据，不计入发布代码。
+- 未新增类、服务、API、数据库迁移或发布物，未触发“大于 8 个文件 / 大于 2 个新服务”的缩减门槛。
+- 继续复用 `DataTable`、`competitorTableModel`、`useCompetitorAnalysisData` 与现有前端视觉 runner；没有第二套表格或新的采集读取链。
+
+### What already exists
+
+- `DataTable` 提供固定识别列、展开承载、横向访问与 `viewportFit` 的可选高度策略；本页不传 `viewportFit`，页面承担纵向滚动。
+- `competitorTableModel` 已集中上海自然日聚合、前一自然日比较、同日多场汇总与持续走强判定；JSX 未重复计算指标。
+- `scripts/verify-frontend-design.js` 已有同行分析的真实浏览器交互、分类异常、备注失败及竞态场景；本次只需同步已改变的可见合同。
+
+### NOT in scope
+
+- 不改变 `CompetitorCollectionManagement`、采集任务、会话或指标公式：本轮只审同行分析和其验收。
+- 不实现趋势折线图或页面级同步吸顶表头：两项已在 `TODOS.md`，各自需要独立设计与工程评审。
+- 不在本次为前端引入新的单元 / E2E 框架：现有 Node 契约测试和 Playwright 驱动的视觉 runner 足以覆盖本次回归。
+
+### Test coverage diagram
+
+```text
+CODE PATHS                                           USER FLOWS
+[+] CompetitorAnalysisWorkspace                      [+] /competitors
+  ├─ [★★] 7/30 范围、分类、文本筛选                  ├─ [★★★] Tab 往返、分类筛选、展开、备注失败/竞态
+  ├─ [★★] 运营关注筛选与空态                         ├─ [★★★] 走强/回落快捷筛选与清除；无候选时不渲染
+  └─ [★★] 页面级纵向滚动装配                         └─ [★★★] 当前文案、独立备注列与 11 字段证据
+[+] competitorTableModel
+  ├─ [★★★] 上海自然日、首日前一日基线
+  ├─ [★★★] 同日多场汇总、频次驱动、连续 3 日
+  └─ [★★★] 最近日基线键投影
+[+] DataTable overflow policy
+  └─ [★★] 非 viewportFit 调用不请求内部限高
+[+] verify-frontend-design.js
+  └─ [★★★] 当前“展开/收起”、11 字段、独立备注、7/30 天和运营关注合同
+
+COVERAGE: 纯模型分支与浏览器主流程均覆盖当前运营账本合同。
+```
+
+### Failure modes
+
+| 代码路径 | 现实失败方式 | 当前情况 | 处理 |
+| --- | --- | --- | --- |
+| 浏览器验收脚本 | 产品合同更新后脚本仍检查旧 DOM 文案与字段数 | `2026-09-01` 单场 smoke `1/1` 通过 | **T4 P1 已关闭** |
+| 运营关注筛选 | UI 重构后不再能筛选走强/回落行 | demo 走强样本已执行筛选与清除 | **T4 已覆盖** |
+| 日级模型 | 同日多场或缺前一日被误标增长 | 已有纯模型测试 | 保持现有定向 Node 测试 |
+
+### 已确认工程决定
+
+- **D1 / 1A：** 不回退独立备注列、11 字段证据表或“展开”文案；同步现有浏览器视觉 runner，并把当前运营账本交互变成可执行回归合同。
+
+### Performance and parallelization
+
+- 三个读取请求并行结算；随后只对所选时间窗口做纯前端投影。父表一次仅允许一个展开行，未引入 N+1 请求、缓存失效或新内存热点。
+- 顺序实施，无安全的并行 worktree 切分：T4 同时修改 `scripts/` 验收逻辑与相关契约期望，必须在同一链路内完成后复验。
+
+### Outside voice
+
+- 独立复核未发现日级账本数据正确性的 P1/P2 问题，也未触碰冻结的采集管理工作面。
+- 与本评审无实质分歧：T4 基于实际 smoke 失败，属于测试合同过期，不是日级口径争议。
+
+### Completion summary
+
+- Step 0: scope accepted as-is。
+- Architecture Review: 0 个问题。
+- Code Quality Review: 0 个新增问题。
+- Test Review: 覆盖图与 T4 均完成；当前浏览器合同、模型与生产构建已通过。
+- Performance Review: 0 个问题。
+- TODOS.md: 无新增；既有两个待办不阻塞本次。
+- Failure modes: 0 个阻塞提交的 P1；仍需保持“未提交、未部署”边界，等待单独授权。
+- Lake Score: 1/1 选择完整方案。
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
-| CEO Review | `/plan-ceo-review` | Scope & strategy | — | NOT READ | 本轮未读取可用的 gstack 历史日志 |
-| Codex Review | `/codex review` | Independent 2nd opinion | — | NOT READ | 未执行独立 Codex diff 复核 |
-| Eng Review | `/plan-eng-review` | Architecture & tests | 1 | CLEAR | 4 项已确认实施项均完成，定向与完整测试通过，0 项 P1 |
-| Design Review | `/plan-design-review` | UI/UX gaps | 1 | TEXT_ONLY_COMPLETE | 日级运营账本、状态、响应式、组件边界与延后图表已确认 |
-| DX Review | `/plan-devex-review` | Developer experience gaps | — | NOT READ | 本轮未读取可用的 gstack 历史日志 |
+| CEO Review | `/plan-ceo-review` | Scope & strategy | — | NOT READ | 本轮为已确认 UI 的提交前工程门禁 |
+| Codex Review | `/codex review` | Independent 2nd opinion | — | NOT READ | 无独立 Codex diff 报告 |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 2 | CLEAR_AFTER_T4 | T4 已通过单场 smoke、定向 Node 测试和生产构建 |
+| Design Review | `/plan-design-review` | UI/UX gaps | 2 | TEXT_ONLY_COMPLETE | 已确认日级运营账本及 6 项细化决策 |
+| DX Review | `/plan-devex-review` | Developer experience gaps | — | NOT READ | 不属于本次 UI 回归范围 |
 
-**OUTSIDE VOICE:** 已执行冻结范围核对；未发现可归属到采集管理冻结工作面的 P1/P2，但该结果不替代本页日级账本的工程结论。
+**CROSS-MODEL:** 独立复核未见日级账本数据正确性 P1/P2；过期浏览器断言已由 T4 同步并通过当前 smoke。
 
-**VERDICT:** 设计与工程评审项均已完成并通过定向、完整测试和真实 API 范围复验；仍未提交、未部署。
+**VERDICT:** T4 已完成；单场 smoke、定向 Node 测试和生产构建均通过。重跑最终 `git diff --check` 后可提交；部署仍需单独授权。
 
 **REVIEW LOG:** 当前环境缺少 `gstack-review-log` 与 `gstack-review-read`，因此未伪造 `~/.gstack` 审查记录或仪表盘。
 

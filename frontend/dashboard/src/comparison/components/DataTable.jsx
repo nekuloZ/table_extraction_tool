@@ -1097,7 +1097,7 @@ export default function DataTable({
         tabIndex={0}
         aria-label={hasVerticalScroll ? "数据对比表滚动区域" : "数据对比表横向滚动区域"}
         aria-describedby={scrollHintId}
-        className="overflow-x-auto overflow-y-auto"
+        className={hasVerticalScroll ? "overflow-x-auto overflow-y-auto" : "overflow-x-auto"}
         style={resolvedMaxHeight ? { maxHeight: resolvedMaxHeight } : undefined}
       >
         <table className="w-full table-fixed text-sm" style={{ minWidth: `${tableMinWidth}px` }}>
