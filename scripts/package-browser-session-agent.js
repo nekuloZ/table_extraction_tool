@@ -6,7 +6,7 @@ const {
   BROWSER_SESSION_EXTENSION_DIRECTORY,
 } = require("./browser-session-agent");
 
-const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.39";
+const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.41";
 
 const LEGACY_BROWSER_SESSION_AGENT_ARTIFACTS = [
   "start-browser-session-agent.cmd",
@@ -77,7 +77,7 @@ function browserSessionAgentReadme() {
     "3. 抖店同行采集：在采集终端新建独立会话，在其中登录抖店。插件会确认登录，并读取精选联盟目录和电商罗盘可用类目后再执行任务。",
     "4. 回到工作台创建同行目标，选择已确认会话和该店可用的平台类目。达人会打开精选联盟，企业号会打开电商罗盘。",
     "5. 抖店登录态只归独立会话保存；不需要再选择或维护“访问账号”。",
-    "6. 罗盘和千川的数据连接仍在各自页面的右侧抽屉中按“平台 + 直播间 + 账号”创建。",
+    "6. 罗盘和千川的数据连接仍在各自页面的右侧抽屉中按“平台 + 全局账号”创建；直播间由排班自动判定。",
     "",
     "默认浏览器就是当前 Chrome；独立账号会话只保存独立 Chrome Profile 的登录态。",
     "一个会话最多一个罗盘连接，可有多个千川连接；抖店不能与罗盘或千川共用会话。",

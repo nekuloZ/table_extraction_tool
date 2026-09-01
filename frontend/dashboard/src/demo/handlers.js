@@ -62,7 +62,9 @@ import {
 } from "./fixtures/capture";
 import {
   getBrowserSessionConnections,
+  getBrowserSessionMigrationCandidates,
   getBrowserSessionDevices,
+  migrateBrowserSessionConnection,
   updateBrowserSessionDevice,
 } from "./fixtures/browserSessions";
 import { shanghaiBusinessDate } from "../competitors/collection/collectionModel";
@@ -967,12 +969,56 @@ function handleCapture(method, pathname, searchParams) {
   return null;
 }
 
-function handleBrowserSessions(method, pathname, searchParams) {
+function handleBrowserSessions(method, pathname, searchParams, body = {}) {
   if (method === "GET" && pathname === "/api/browser-sessions/devices") {
     return ok(getBrowserSessionDevices());
   }
   if (method === "GET" && pathname === "/api/browser-sessions/connections") {
     return ok(getBrowserSessionConnections());
+  }
+  if (method === "GET" && pathname === "/api/browser-sessions/connections/identity-audit") {
+    const connections = getBrowserSessionConnections();
+    const assigned = connections.filter((connection) => Number(connection.accountId) > 0);
+    const uniqueIds = new Set(
+      assigned.map((connection) => `${connection.sourceType}:${connection.accountId}`)
+    ).size;
+    return ok({
+      total: connections.length,
+      assigned: assigned.length,
+      uniqueIds,
+      missing: connections.length - assigned.length,
+      duplicates: assigned.length - uniqueIds,
+      isReady: assigned.length === connections.length && assigned.length === uniqueIds,
+    });
+  }
+  if (method === "POST" && pathname === "/api/browser-sessions/connection-identity-migrations/preview") {
+    const connectionId = Number(body?.sourceConnectionIds?.[0]);
+    const connection = getBrowserSessionConnections().find(
+      (item) => item.connectionId === connectionId
+    );
+    if (!connection) {
+      return ok({ sourceConnectionIds: [connectionId], items: [{ connectionId, status: "not_found" }] });
+    }
+    const candidateAccounts = getBrowserSessionMigrationCandidates(connectionId);
+    return ok({
+      sourceConnectionIds: [connectionId],
+      items: [{
+        connection,
+        previewRevision: `demo:${connectionId}:${connection.accountId || 0}`,
+        lifecycleState: "active",
+        candidateAccounts,
+        pendingCaptureCount: 0,
+        leaseActive: false,
+        status: connection.accountId ? "already_migrated" : "ready",
+      }],
+    });
+  }
+  if (method === "POST" && pathname === "/api/browser-sessions/connection-identity-migrations/apply") {
+    const source = migrateBrowserSessionConnection(body?.sourceConnectionId, {
+      accountId: body?.targetAccountId,
+    });
+    if (!source) return badRequest("请选择有效的全局账号");
+    return ok({ status: "upgraded", source, target: source, requiresRebind: false });
   }
   const actionMatch = pathname.match(
     /^\/api\/browser-sessions\/devices\/([^/]+)\/(authorize|revoke)$/

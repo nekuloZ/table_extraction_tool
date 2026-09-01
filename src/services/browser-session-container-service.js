@@ -18,6 +18,7 @@ const { randomUUID } = require("node:crypto");
 
 const DEFAULT_CONNECTION_LEASE_TTL_MS = 2 * 60 * 1000;
 const TERMINAL_CONTAINER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function browserSessionError(message, status = 400, code = "") {
   const error = new Error(message);
@@ -154,6 +155,10 @@ function serializeConnection(row) {
   const containerId = String(row.container_id || row.containerId || "");
   const ownerDeviceId = String(row.owner_device_id || row.ownerDeviceId || "");
   const accountId = Number(row.account_id ?? row.accountId);
+  const supersededByConnectionId = Number(
+    row.superseded_by_connection_id ?? row.supersededByConnectionId
+  );
+  const lifecycleState = String(row.lifecycle_state || row.lifecycleState || "").trim();
   const availableRoomNames = Array.isArray(row.available_room_names ?? row.availableRoomNames)
     ? (row.available_room_names ?? row.availableRoomNames)
         .map((name) => String(name || "").trim())
@@ -165,6 +170,13 @@ function serializeConnection(row) {
     roomName: String(row.room_name || row.roomName || ""),
     accountName: String(row.account_name || row.accountName || ""),
     ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
+    ...(lifecycleState ? { lifecycleState } : {}),
+    ...(Number.isSafeInteger(supersededByConnectionId) && supersededByConnectionId > 0
+      ? { supersededByConnectionId }
+      : {}),
+    ...((row.superseded_at || row.supersededAt)
+      ? { supersededAt: row.superseded_at || row.supersededAt }
+      : {}),
     availableRoomNames,
     containerId,
     ...(ownerDeviceId ? { ownerDeviceId } : {}),
@@ -204,6 +216,54 @@ function connectionIdentityMatches(saved, connection) {
     (connection.accountId === undefined ||
       Number(saved?.account_id ?? saved?.accountId) === Number(connection.accountId))
   );
+}
+
+function normalizeOptionalAccountId(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const accountId = Number(value);
+  if (!Number.isInteger(accountId) || accountId <= 0) {
+    throw browserSessionError("直播账号标识不正确");
+  }
+  return accountId;
+}
+
+function connectionLifecycleState(row) {
+  return String(row?.lifecycle_state || row?.lifecycleState || "active").trim() || "active";
+}
+
+function normalizeMigrationOperationId(value) {
+  const operationId = String(value || "").trim();
+  if (!UUID_PATTERN.test(operationId)) {
+    throw browserSessionError("迁移操作 ID 必须是 UUID");
+  }
+  return operationId;
+}
+
+function normalizeMigrationPreviewRevision(value) {
+  const revision = String(value || "").trim();
+  if (!revision || revision.length > 500) {
+    throw browserSessionError("迁移预览版本不正确");
+  }
+  return revision;
+}
+
+function normalizeMigrationTargetAccountId(value) {
+  const accountId = Number(value);
+  if (!Number.isSafeInteger(accountId) || accountId <= 0) {
+    throw browserSessionError("请选择全局账号");
+  }
+  return accountId;
+}
+
+function normalizeMigrationSourceConnectionIds(value) {
+  const source = Array.isArray(value) ? value : [];
+  const connectionIds = [...new Set(source.map((item) => Number(item)))]
+    .filter((connectionId) => Number.isSafeInteger(connectionId) && connectionId > 0)
+    .sort((left, right) => left - right);
+  if (!connectionIds.length) {
+    throw browserSessionError("至少选择一个待迁移的数据连接");
+  }
+  return connectionIds;
 }
 
 function connectionNameSnapshotMatches(saved, connection) {
@@ -417,6 +477,20 @@ function createBrowserSessionContainerService({
       if (!connectionId) return connection;
       throw browserSessionError("浏览器数据连接不存在", 404, "connection_not_found");
     }
+    if (connectionLifecycleState(saved) !== "active") {
+      const error = browserSessionError(
+        "该数据连接已迁移，请在目标电脑重新绑定后再上传",
+        409,
+        "CONNECTION_REBIND_REQUIRED"
+      );
+      const targetConnectionId = Number(
+        saved.superseded_by_connection_id ?? saved.supersededByConnectionId
+      );
+      if (Number.isSafeInteger(targetConnectionId) && targetConnectionId > 0) {
+        error.targetConnectionId = targetConnectionId;
+      }
+      throw error;
+    }
     const alias = connectionId && !connectionNameSnapshotMatches(saved, connection) &&
       typeof repository.getConnectionAlias === "function"
       ? await repository.getConnectionAlias(connection)
@@ -561,6 +635,9 @@ function createBrowserSessionContainerService({
     const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
     const connection = await repository.getConnectionById(connectionId);
     if (!connection) throw browserSessionError("浏览器数据连接不存在", 404, "connection_not_found");
+    if (connectionLifecycleState(connection) !== "active") {
+      throw browserSessionError("该数据连接已迁移，请在当前电脑重新绑定后再上传", 409, "CONNECTION_REBIND_REQUIRED");
+    }
     if (String(connection.source_type || connection.sourceType || "") !== "compass") {
       throw browserSessionError("插件账号目标只支持罗盘直播大屏", 409, "PLUGIN_TARGET_SOURCE_UNSUPPORTED");
     }
@@ -823,8 +900,8 @@ function createBrowserSessionContainerService({
       return serializeDevice(deleted, { now });
     },
 
-    async listConnections() {
-      const rows = await repository.listConnections();
+    async listConnections({ includeSuperseded = false } = {}) {
+      const rows = await repository.listConnections({ includeSuperseded: Boolean(includeSuperseded) });
       return rows.map(serializeConnection);
     },
 
@@ -845,6 +922,165 @@ function createBrowserSessionContainerService({
         missing,
         duplicates,
         isReady: missing === 0 && duplicates === 0,
+      };
+    },
+
+    async previewConnectionIdentityMigrations(input = {}) {
+      if (typeof repository.previewIdentityMigrations !== "function") {
+        throw browserSessionError("数据连接迁移中心尚未启用", 503);
+      }
+      const sourceConnectionIds = normalizeMigrationSourceConnectionIds(
+        input.sourceConnectionIds || input.connectionIds
+      );
+      const rows = await repository.previewIdentityMigrations({ sourceConnectionIds });
+      const rowsById = new Map(rows.map((row) => [Number(row.connection_id ?? row.connectionId), row]));
+      return {
+        sourceConnectionIds,
+        items: sourceConnectionIds.map((connectionId) => {
+          const row = rowsById.get(connectionId);
+          if (!row) return { connectionId, status: "not_found" };
+          const lifecycleState = connectionLifecycleState(row);
+          const leaseExpiresAt = new Date(row.lease_expires_at || row.leaseExpiresAt || "");
+          const leaseActive = Number.isFinite(leaseExpiresAt.getTime()) && leaseExpiresAt > now();
+          const pendingCaptureCount = Math.max(0, Number(row.pending_capture_count ?? row.pendingCaptureCount) || 0);
+          const candidateAccounts = Array.isArray(row.candidate_accounts ?? row.candidateAccounts)
+            ? (row.candidate_accounts ?? row.candidateAccounts)
+            : [];
+          return {
+            connection: serializeConnection(row),
+            previewRevision: String(row.preview_revision || row.previewRevision || ""),
+            lifecycleState,
+            candidateAccounts,
+            pendingCaptureCount,
+            leaseActive,
+            status: lifecycleState === "superseded"
+              ? "already_migrated"
+              : lifecycleState === "migration_pending_rebind"
+                ? "target_rebind_required"
+                : pendingCaptureCount > 0
+                  ? "pending_capture"
+                  : leaseActive
+                    ? "active_lease"
+                    : "ready",
+          };
+        }),
+      };
+    },
+
+    async applyConnectionIdentityMigration(input = {}) {
+      if (typeof repository.applyIdentityMigration !== "function") {
+        throw browserSessionError("数据连接迁移中心尚未启用", 503);
+      }
+      const sourceConnectionId = normalizeOptionalConnectionId(input.sourceConnectionId || input.connectionId);
+      if (!sourceConnectionId) throw browserSessionError("请选择待迁移的数据连接");
+      const result = await repository.applyIdentityMigration({
+        sourceConnectionId,
+        targetAccountId: normalizeMigrationTargetAccountId(input.targetAccountId),
+        operationId: normalizeMigrationOperationId(input.operationId),
+        previewRevision: normalizeMigrationPreviewRevision(input.previewRevision),
+        now: now(),
+      });
+      if (result.status === "not_found" || result.status === "target_account_not_found") {
+        throw browserSessionError(
+          result.status === "not_found" ? "待迁移的数据连接不存在" : "所选全局账号不存在",
+          404,
+          result.status
+        );
+      }
+      if (result.status === "stale_preview") {
+        throw browserSessionError("迁移预览已过期，请重新预览后再执行", 409, "MIGRATION_PREVIEW_STALE");
+      }
+      if (result.status === "active_lease") {
+        throw browserSessionError("该数据连接正在采集，不能迁移", 409, "MIGRATION_BLOCKED_ACTIVE_LEASE");
+      }
+      if (result.status === "pending_capture") {
+        throw browserSessionError("该数据连接仍有待处理采集，不能迁移", 409, "MIGRATION_BLOCKED_PENDING_CAPTURE");
+      }
+      if (result.status === "target_conflict") {
+        throw browserSessionError("目标账号连接当前不能接管，请先完成已有迁移", 409, "MIGRATION_TARGET_CONFLICT");
+      }
+      return {
+        status: result.status,
+        source: serializeConnection(result.source),
+        target: serializeConnection(result.target),
+        requiresRebind: result.status === "target_rebind_required",
+      };
+    },
+
+    async rebindConnectionIdentity(input = {}) {
+      if (input.confirmed !== true) {
+        throw browserSessionError("请在当前电脑确认所选账号后再重新绑定", 400);
+      }
+      if (typeof repository.rebindIdentityConnection !== "function") {
+        throw browserSessionError("数据连接重新绑定尚未启用", 503);
+      }
+      const requestedConnectionId = normalizeOptionalConnectionId(input.connectionId);
+      const requestedConnection = await repository.getConnectionById(requestedConnectionId);
+      if (!requestedConnection) throw browserSessionError("浏览器数据连接不存在", 404, "connection_not_found");
+      const supersedingConnectionId = Number(
+        requestedConnection.superseded_by_connection_id ?? requestedConnection.supersededByConnectionId
+      );
+      // 工作台合并账号后，旧连接会进入 migration_pending_rebind。插件本地仍会
+      // 保存旧 ID；只在用户明确确认重新绑定时，才沿着这条受控引用找到规范连接。
+      const connectionId = connectionLifecycleState(requestedConnection) === "active"
+        ? requestedConnectionId
+        : Number.isSafeInteger(supersedingConnectionId) && supersedingConnectionId > 0
+          ? supersedingConnectionId
+          : requestedConnectionId;
+      const connection = connectionId === requestedConnectionId
+        ? requestedConnection
+        : await repository.getConnectionById(connectionId);
+      if (!connection || connectionLifecycleState(connection) !== "active" || !Number(connection.account_id ?? connection.accountId)) {
+        throw browserSessionError("该数据连接需要先在工作台完成账号迁移", 409, "CONNECTION_REBIND_REQUIRED");
+      }
+      const selectedAccountId = normalizeOptionalAccountId(input.accountId);
+      const canonicalAccountId = Number(connection.account_id ?? connection.accountId);
+      if (selectedAccountId && selectedAccountId !== canonicalAccountId) {
+        throw browserSessionError("所选全局账号与待重新绑定的数据连接不一致", 409, "CONNECTION_IDENTITY_CONFLICT");
+      }
+      const selectedSourceType = String(input.sourceType || "").trim();
+      if (selectedSourceType && selectedSourceType !== String(connection.source_type || connection.sourceType || "")) {
+        throw browserSessionError("所选平台与待重新绑定的数据连接不一致", 409, "CONNECTION_IDENTITY_CONFLICT");
+      }
+      const containerId = String(input.containerId || "").trim();
+      if (!containerId) throw browserSessionError("缺少当前浏览器容器");
+      const installation = await requireInstallationForContainer(
+        normalizeInstallationId(input.installationId),
+        containerId
+      );
+      const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
+      const pageUrl = normalizeRuntimePageUrl(connection.source_type || connection.sourceType, input.pageUrl);
+      const candidate = { ...connectionScopeFromRow(connection), containerId };
+      await assertContainerHasNoCollectionSession(containerId, device.id);
+      const result = await repository.rebindIdentityConnection({
+        connectionId,
+        containerId,
+        deviceId: String(device.id),
+        pageUrl,
+        now: now(),
+        validateBinding: ({ container, existingConnections }) =>
+          connectionBindingDecision(container, existingConnections, candidate),
+      });
+      if (result.status === "container_missing") {
+        throw browserSessionError("当前浏览器容器不存在", 404);
+      }
+      if (result.status === "not_found") {
+        throw browserSessionError("浏览器数据连接不存在", 404, "connection_not_found");
+      }
+      if (result.status === "rebind_required") {
+        throw browserSessionError("该数据连接需要先在工作台完成账号迁移", 409, "CONNECTION_REBIND_REQUIRED");
+      }
+      if (result.status === "policy_conflict") {
+        throwConnectionBindingPolicyError({ ok: false, code: result.policyCode });
+      }
+      if (result.status === "active_lease") {
+        throw browserSessionError("该数据连接正在采集，不能重新绑定", 409, "MIGRATION_BLOCKED_ACTIVE_LEASE");
+      }
+      return {
+        status: result.status,
+        connection: serializeConnection(result.connection),
+        ...(connectionId !== requestedConnectionId ? { reboundFromConnectionId: requestedConnectionId } : {}),
+        cleanedConnections: (result.superseded || []).map(serializeConnection),
       };
     },
 
@@ -886,7 +1122,7 @@ function createBrowserSessionContainerService({
         throw browserSessionError("当前浏览器插件尚未登记会话容器", 409);
       }
       const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
-      const rows = await repository.listConnectionsByDevice(String(device.id));
+      const rows = await repository.listConnectionsByDevice(String(device.id), { activeOnly: true });
       return rows.map(serializeConnection);
     },
 
@@ -998,6 +1234,13 @@ function createBrowserSessionContainerService({
       }
       if (result.status === "conflict") {
         throw browserSessionError("该数据连接已归属另一台电脑或浏览器会话", 409);
+      }
+      if (result.status === "rebind_required") {
+        throw browserSessionError(
+          "该数据连接已迁移，请在当前电脑完成重新绑定",
+          409,
+          "CONNECTION_REBIND_REQUIRED"
+        );
       }
       if (result.status === "reservation_expired") {
         throw browserSessionError(
@@ -1160,75 +1403,6 @@ function createBrowserSessionContainerService({
         throw browserSessionError("当前浏览器容器不属于此数据连接", 409);
       }
       return serializeConnection(saved);
-    },
-
-    async migrateConnection(input = {}) {
-      if (!normalizeOptionalConnectionId(input.connectionId) && typeof repository.getConnectionAlias === "function") {
-        throw browserSessionError(
-          "旧版账号名称不能迁移唯一连接，请重新绑定后通过连接 ID 操作",
-          409,
-          "CONNECTION_MIGRATION_REBIND_REQUIRED"
-        );
-      }
-      const installationId = normalizeInstallationId(input.installationId);
-      const connection = await resolveConnectionIdentity(
-        input,
-        normalizeConnection(input),
-        { requireExisting: true }
-      );
-      const targetContainerId = String(input.targetContainerId || "").trim();
-      if (!targetContainerId) {
-        throw browserSessionError("缺少目标浏览器容器");
-      }
-      const installation = await requireInstallationForContainer(installationId, connection.containerId);
-      const device = await requireAuthorizedDevice(installation, input.deviceCredential);
-      await assertContainerHasNoCollectionSession(targetContainerId, device?.id);
-      const migrationInput = {
-        ...connection,
-        targetContainerId,
-        deviceId: device?.id || "",
-      };
-      let targetContainer;
-      let saved;
-      if (typeof repository.migrateConnectionWithBindingPolicy === "function") {
-        const result = await repository.migrateConnectionWithBindingPolicy({
-          ...migrationInput,
-          validateBinding: ({ container, existingConnections }) =>
-            connectionBindingDecision(container, existingConnections, connection),
-        });
-        if (result.status === "target_container_missing") {
-          throw browserSessionError("目标浏览器容器不存在", 404);
-        }
-        if (result.status === "policy_conflict") {
-          throwConnectionBindingPolicyError({ ok: false, code: result.policyCode });
-        }
-        if (result.status === "not_owned") {
-          throw browserSessionError(
-            result.reason === "owned_by_another_device"
-              ? "当前数据连接属于另一台电脑"
-              : "当前浏览器容器不属于此数据连接",
-            409
-          );
-        }
-        saved = result.connection;
-        targetContainer = result.targetContainer;
-      } else {
-        await requireOwnedConnection(connection, device);
-        targetContainer = await repository.getContainer(targetContainerId);
-        if (!targetContainer) {
-          throw browserSessionError("目标浏览器容器不存在", 404);
-        }
-        await assertConnectionBindingAllowed(targetContainerId, connection);
-        saved = await repository.migrateConnection(migrationInput);
-      }
-      if (!saved) {
-        throw browserSessionError("当前浏览器容器不属于此数据连接", 409);
-      }
-      return serializeConnection({
-        ...saved,
-        container_label: targetContainer.label,
-        container_mode: targetContainer.mode,
-      });
     },
 
     async unbindConnection(input = {}) {

@@ -246,12 +246,13 @@ test("P2 系统连接仍由直播大屏管理，并可在所属账号会话中�
   assert.match(contentScript, /liveDashboardDrawerConnectionList/);
   assert.doesNotMatch(popupHtml, /browserSessionConnectionList/);
 });
-test("P2 连接迁移仍要求原归属容器显式发起，账号会话面板不承担该操作", () => {
+test("P2 迁移后的连接只允许在插件显式重新绑定，账号会话面板不承担浏览器容器迁移", () => {
   const connectionSources = readLiveDashboardConnectionSources();
   const popup = read("popup.js");
-  assert.match(connectionSources, /BROWSER_SESSION_CONNECTION_MIGRATE/);
-  assert.match(connectionSources, /targetContainerId/);
-  assert.match(connectionSources, /\/api\/browser-sessions\/connections\/migrate/);
+  assert.match(connectionSources, /LIVE_DASHBOARD_CONNECTION_REBIND/);
+  assert.match(connectionSources, /connections\/\$\{connectionId\}\/rebind/);
+  assert.doesNotMatch(connectionSources, /BROWSER_SESSION_CONNECTION_MIGRATE/);
+  assert.doesNotMatch(connectionSources, /targetContainerId/);
   assert.doesNotMatch(popup, /data-browser-session-migrate-id/);
 });
 test("P2.1 账号会话代理使用 Native Messaging，并允许受信本机工作台配对", () => {

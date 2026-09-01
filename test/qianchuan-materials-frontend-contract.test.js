@@ -730,7 +730,9 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(popupScript, /updateExecutorNamePreview/);
   assert.match(popupScript, /直播间不在系统排班直播间中/);
   assert.match(popupScript, /currentCaptureLabExecutors/);
-  assert.match(contentScript, /function liveDashboardAccountOptionsForRoom/);
+  assert.match(contentScript, /function liveDashboardAccountOptions\(selectedSource = null\)/);
+  assert.match(contentScript, /function liveDashboardAccountRoomNames/);
+  assert.doesNotMatch(contentScript, /function liveDashboardAccountOptionsForRoom/);
   assert.match(contentScript, /accountNames/);
   assert.doesNotMatch(contentScript, /liveDashboardSourceDraft\.accountName \|\| "大号"/);
   assert.match(popupScript, /data-remove-instance/);

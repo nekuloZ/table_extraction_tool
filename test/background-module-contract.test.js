@@ -796,7 +796,7 @@ test("直播大屏目标解析网络错误时保留完整采集并等待重试�
     }),
     classifyBrowserSessionError: () => "unknown",
     browserSessionErrorMessage: (error) => error.message,
-    browserExtensionVersion: () => "0.2.43",
+    browserExtensionVersion: () => "0.2.44",
     requestJson: async (path, options = {}) => {
       requests.push({ path, options });
       if (path === "/api/live-data-sheets/plugin-targets/resolve") {

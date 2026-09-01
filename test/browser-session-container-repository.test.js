@@ -6,6 +6,23 @@ const {
 } = require("../src/db/repositories/browser-session-container-repository");
 const { createFakePool } = require("../test-support/fake-pool.cjs");
 
+test("连接身份对账只统计未收口的全局账号身份", async () => {
+  const calls = [];
+  const repository = createBrowserSessionContainerRepository({
+    async query(sql, params = []) {
+      calls.push({ statement: String(sql).replace(/\s+/g, " ").trim(), params });
+      return { rows: [{ total: 3, assigned: 2, unique_ids: 2 }] };
+    },
+  });
+
+  const result = await repository.getConnectionIdentityAudit();
+
+  assert.deepEqual(result, { total: 3, assigned: 2, unique_ids: 2 });
+  assert.match(calls[0].statement, /COUNT\(connection\.account_id\)::int AS assigned/);
+  assert.match(calls[0].statement, /DISTINCT \(connection\.source_type, connection\.account_id\)/);
+  assert.match(calls[0].statement, /lifecycle_state, 'active'\) <> 'superseded'/);
+});
+
 test("登记安装实例时会幂等写入容器和实例", async () => {
   const calls = [];
   const handler = (statement, params) => {
@@ -298,70 +315,6 @@ test("带策略的认领在同一事务内锁定容器、读取全量连接并�
   assert.equal(fake.released, true);
 });
 
-test("带策略的迁移按固定顺序锁定双容器，避免交叉迁移绕过校验", async () => {
-  const fake = createFakePool((statement, params) => {
-    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
-    if (statement.startsWith("SELECT * FROM browser_session_containers")) {
-      assert.deepEqual(params, [["container-a", "container-z"]]);
-      assert.match(statement, /ORDER BY id FOR UPDATE$/);
-      return {
-        rows: [
-          { id: "container-a", mode: "isolated" },
-          { id: "container-z", mode: "isolated" },
-        ],
-      };
-    }
-    if (statement.startsWith("SELECT * FROM browser_session_connections")) {
-      if (params.length === 3) {
-        assert.deepEqual(params, ["shop", "水泵直播间", "店铺号"]);
-        return {
-          rows: [{
-            source_type: "shop",
-            room_name: "水泵直播间",
-            account_name: "店铺号",
-            container_id: "container-a",
-            owner_device_id: "device-a",
-          }],
-        };
-      }
-      assert.deepEqual(params, ["container-z"]);
-      assert.match(statement, /container_id = \$1 .* FOR UPDATE$/);
-      return {
-        rows: [{
-          source_type: "qianchuan",
-          room_name: "另一个直播间",
-          account_name: "千川号",
-          container_id: "container-z",
-        }],
-      };
-    }
-    if (statement.startsWith("UPDATE")) {
-      throw new Error("policy conflict must not migrate the connection");
-    }
-    throw new Error(`unexpected sql: ${statement}`);
-  });
-  const repository = createBrowserSessionContainerRepository(fake.pool);
-
-  const result = await repository.migrateConnectionWithBindingPolicy({
-    sourceType: "shop",
-    roomName: "水泵直播间",
-    accountName: "店铺号",
-    containerId: "container-a",
-    targetContainerId: "container-z",
-    deviceId: "device-a",
-    validateBinding({ container, existingConnections }) {
-      assert.equal(container.id, "container-z");
-      assert.equal(existingConnections[0].source_type, "qianchuan");
-      return { ok: false, code: "shop_session_exclusive" };
-    },
-  });
-
-  assert.equal(result.status, "policy_conflict");
-  assert.equal(result.policyCode, "shop_session_exclusive");
-  assert.equal(fake.released, true);
-});
-
-
 test("心跳只更新安装实例和设备的最后活跃时间", async () => {
   const calls = [];
   const handler = (statement, params) => {
@@ -414,11 +367,11 @@ test("心跳返回 null 当安装实例不存在", async () => {
   assert.equal(installation, null);
 });
 
-test("连接仓储读取连接、只允许原容器更新地址和显式迁移", async () => {
+test("连接仓储读取连接、只允许原容器更新地址且不再公开容器迁移", async () => {
   const fake = createFakePool((statement, params) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
     if (statement.startsWith("SELECT connection.*, container.label AS container_label")) {
-      assert.deepEqual(params, []);
+      assert.deepEqual(params, [false]);
       return {
         rows: [
           {
@@ -452,24 +405,6 @@ test("连接仓储读取连接、只允许原容器更新地址和显式迁移",
         }],
       };
     }
-    if (statement.startsWith("UPDATE browser_session_connections SET container_id")) {
-      assert.deepEqual(params, [
-        "compass",
-        "水泵直播间",
-        "大号",
-        "container-big",
-        "container-small",
-        "device-big",
-      ]);
-      return {
-        rows: [{
-          source_type: "compass",
-          room_name: "水泵直播间",
-          account_name: "大号",
-          container_id: "container-small",
-        }],
-      };
-    }
     throw new Error(`unexpected sql: ${statement}`);
   });
   fake.pool.query = async (sql, params = []) => {
@@ -489,15 +424,8 @@ test("连接仓储读取连接、只允许原容器更新地址和显式迁移",
     deviceId: "device-big",
   });
   assert.equal(updated.page_url.endsWith("=2"), true);
-  const migrated = await repository.migrateConnection({
-    sourceType: "compass",
-    roomName: "水泵直播间",
-    accountName: "大号",
-    containerId: "container-big",
-    targetContainerId: "container-small",
-    deviceId: "device-big",
-  });
-  assert.equal(migrated.container_id, "container-small");
+  assert.equal(typeof repository.migrateConnection, "undefined");
+  assert.equal(typeof repository.migrateConnectionWithBindingPolicy, "undefined");
   assert.equal(fake.released, true);
 });
 

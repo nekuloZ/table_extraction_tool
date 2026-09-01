@@ -566,8 +566,8 @@ async function openLiveDashboardConnection(input = {}) {
   return liveDashboardConnectionController.openLiveDashboardConnection(input);
 }
 
-async function migrateLiveDashboardConnection(input = {}) {
-  return liveDashboardConnectionController.migrateLiveDashboardConnection(input);
+async function rebindLiveDashboardConnection(input = {}) {
+  return liveDashboardConnectionController.rebindLiveDashboardConnection(input);
 }
 async function saveWorkbenchSettings(input = {}) {
   const baseUrl = normalizeBaseUrl(input.baseUrl);
@@ -887,27 +887,29 @@ const captureExecutorController = CaptureExecutorController.create({
   requestJson,
 });
 
-async function listScheduleRoomOptions() {
+async function requestScheduleOptions(path) {
   const controller =
     typeof AbortController === "function" ? new AbortController() : null;
   const timer = controller
     ? setTimeout(() => controller.abort(), 1200)
     : null;
-  const rooms = await (async () => {
-    try {
-      const baseUrl = await getBaseUrl();
-      const response = await fetch(`${baseUrl}/api/schedules/rooms`, {
-        headers: { Accept: "application/json" },
-        signal: controller?.signal,
-      });
-      const data = await response.json().catch(() => ({}));
-      return response.ok ? data.data : [];
-    } catch {
-      return [];
-    } finally {
-      if (timer) clearTimeout(timer);
-    }
-  })();
+  try {
+    const baseUrl = await getBaseUrl();
+    const response = await fetch(`${baseUrl}${path}`, {
+      headers: { Accept: "application/json" },
+      signal: controller?.signal,
+    });
+    const data = await response.json().catch(() => ({}));
+    return response.ok ? data.data : [];
+  } catch {
+    return [];
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function listScheduleRoomOptions() {
+  const rooms = await requestScheduleOptions("/api/schedules/rooms");
   if (!Array.isArray(rooms)) return [];
   const seen = new Set();
   return rooms
@@ -940,6 +942,33 @@ async function listScheduleRoomOptions() {
       seen.add(room.name);
       return true;
     });
+}
+
+async function listLiveAccountOptions() {
+  const accounts = await requestScheduleOptions("/api/schedules/accounts");
+  if (!Array.isArray(accounts)) return [];
+  const seen = new Set();
+  return accounts
+    .map((account) => ({
+      id: Number(account?.id),
+      displayName: String(account?.displayName ?? account?.display_name ?? "").trim(),
+      status: String(account?.status || "").trim(),
+      roomIds: (Array.isArray(account?.roomIds) ? account.roomIds : account?.room_ids || [])
+        .map(Number)
+        .filter((roomId) => Number.isSafeInteger(roomId) && roomId > 0),
+      roomNames: (Array.isArray(account?.roomNames) ? account.roomNames : account?.room_names || [])
+        .map((roomName) => String(roomName || "").trim())
+        .filter(Boolean),
+    }))
+    .filter((account) => {
+      if (!Number.isSafeInteger(account.id) || account.id <= 0 || !account.displayName || account.status !== "confirmed") {
+        return false;
+      }
+      if (seen.has(account.id)) return false;
+      seen.add(account.id);
+      return true;
+    })
+    .sort((left, right) => left.displayName.localeCompare(right.displayName, "zh-Hans-CN") || left.id - right.id);
 }
 
 function shanghaiBusinessDate(value = new Date()) {
@@ -1166,7 +1195,7 @@ function normalizeLiveDashboardDataSource(input = {}) {
     ? input.container
     : {};
   return {
-    id: String(input.id || liveDashboardSourceId({ sourceType, roomName, accountName })),
+    id: String(input.id || liveDashboardSourceId({ sourceType, roomName, accountName, connectionId })),
     sourceType,
     ...(connectionId ? { connectionId } : {}),
     ...(accountId ? { accountId } : {}),
@@ -1709,6 +1738,10 @@ backgroundMessageDispatcher.registerMany({
   EXECUTOR_STATUS: async () => {
     const captureLabExecutors = await ensureCaptureLabAlarm();
     const captureLabExecutorStates = await captureLabExecutorsWithPageState(captureLabExecutors);
+    const [scheduleRooms, liveAccounts] = await Promise.all([
+      listScheduleRoomOptions(),
+      listLiveAccountOptions(),
+    ]);
     const captureLabSchedule =
       captureLabExecutorStates.find((executor) => executor.enabled) ||
       captureLabExecutorStates[0] ||
@@ -1718,7 +1751,8 @@ backgroundMessageDispatcher.registerMany({
       executor: await getExecutor(),
       baseUrl: await getBaseUrl(),
       captureProfiles: Object.values(CAPTURE_PAGE_PROFILES).map(captureProfileSummary),
-      scheduleRooms: await listScheduleRoomOptions(),
+      scheduleRooms,
+      liveAccounts,
       captureLabExecutors: captureLabExecutorStates,
       captureLabSchedule,
       captureLabPageState: captureLabSchedule?.pageState || null,
@@ -1810,8 +1844,8 @@ backgroundMessageDispatcher.registerMany({
   ),
   BROWSER_SESSION_CONNECTIONS_GET: dispatchData(() => getLiveDashboardConnectionSources()),
   BROWSER_SESSION_CONNECTION_OPEN: dispatchData((payload) => openLiveDashboardConnection(payload)),
-  BROWSER_SESSION_CONNECTION_MIGRATE: dispatchData((payload) =>
-    migrateLiveDashboardConnection(payload)
+  LIVE_DASHBOARD_CONNECTION_REBIND: dispatchData((payload) =>
+    rebindLiveDashboardConnection(payload)
   ),
   BROWSER_SESSION_CONNECTION_UNBIND: dispatchData((payload) =>
     unbindLiveDashboardConnection(payload)

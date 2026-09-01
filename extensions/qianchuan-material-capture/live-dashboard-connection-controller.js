@@ -55,6 +55,7 @@
       if (/该数据连接已归属另一个浏览器容器|当前浏览器容器不属于此数据连接|当前浏览器容器不属于此连接/.test(message)) {
         return "container_mismatch";
       }
+      if (/已迁移|重新绑定|CONNECTION_REBIND_REQUIRED/.test(message)) return "rebind_required";
       if (/工作台尚未部署浏览器会话代理接口/.test(message)) return "workbench_api_unavailable";
       return "unknown";
     }
@@ -65,8 +66,9 @@
         device_pending: "当前设备等待运营授权，请联系运营在「设备授权」页面授权。",
         device_revoked: "当前设备已被运营撤销，无法继续提交数据。",
         lease_missing: "当前设备没有有效采集租约，请在目标页面点击「连接当前页」后重试。",
-        lease_conflict: "该连接正被另一台已授权设备采集，请等待对方租约过期或联系运营迁移连接。",
+        lease_conflict: "该连接正被另一台已授权设备采集，请等待对方租约过期或联系运营协调连接。",
         container_mismatch: "当前浏览器容器不属于此连接，请打开已分配浏览器。",
+        rebind_required: "该连接已在工作台完成账号迁移，请确认平台和全局账号后重新绑定当前页。",
         workbench_api_unavailable: "工作台尚未部署浏览器会话代理接口，请更新工作台后重试。",
       };
       return messages[code] || String(error?.message || error || "浏览器会话请求失败");
@@ -138,7 +140,12 @@
           device: (await getBrowserSessionDeviceStatus()).device,
           error: null,
         });
-        return { source: boundSource, captureContext: confirmedCaptureContext, connection, lease };
+        return {
+          source: liveDashboardSourceFromConnection(connection) || boundSource,
+          captureContext: confirmedCaptureContext,
+          connection,
+          lease,
+        };
       } catch (error) {
         const deviceStatus = await getBrowserSessionDeviceStatus();
         await saveBrowserSessionDeviceStatus({
@@ -156,8 +163,8 @@
 
     async function reserveLiveDashboardConnection(input = {}) {
       const source = normalizeLiveDashboardDataSource(input);
-      if (!source.roomName || !source.accountName) {
-        throw new Error("请选择系统直播间和账号后再创建独立会话");
+      if (!Number.isSafeInteger(Number(source.accountId)) || Number(source.accountId) <= 0 || !source.accountName) {
+        throw new Error("请选择已确认的全局账号后再创建独立会话");
       }
       const context = await registerBrowserSessionInstallation();
       const connection = await requestBrowserSessionJson("/api/browser-sessions/connections/reserve", {
@@ -166,6 +173,7 @@
           sourceType: source.sourceType,
           roomName: source.roomName,
           accountName: source.accountName,
+          accountId: Number(source.accountId),
           installationId: context.installationId,
           deviceCredential: context.deviceCredential,
         },
@@ -182,7 +190,7 @@
     async function cancelLiveDashboardConnectionReservation(input = {}) {
       const source = normalizeLiveDashboardDataSource(input);
       const reservationToken = String(input.reservationToken || "").trim();
-      if (!source.roomName || !source.accountName) {
+      if (!source.accountName || !Number.isSafeInteger(Number(source.accountId)) || Number(source.accountId) <= 0) {
         throw new Error("待取消的数据连接信息不完整");
       }
       const context = await registerBrowserSessionInstallation();
@@ -192,6 +200,10 @@
           sourceType: source.sourceType,
           roomName: source.roomName,
           accountName: source.accountName,
+          accountId: Number(source.accountId),
+          ...(Number.isSafeInteger(Number(source.connectionId)) && Number(source.connectionId) > 0
+            ? { connectionId: Number(source.connectionId) }
+            : {}),
           installationId: context.installationId,
           deviceCredential: context.deviceCredential,
           ...(reservationToken ? { reservationToken } : {}),
@@ -229,33 +241,6 @@
       });
     }
 
-    async function migrateLiveDashboardConnection(input = {}) {
-      const sourceId = String(input.sourceId || "").trim();
-      const targetContainerId = String(input.targetContainerId || "").trim();
-      if (!sourceId || !targetContainerId) {
-        throw new Error("请选择要迁移到的浏览器容器");
-      }
-      const sources = await getLiveDashboardConnectionSources();
-      const source = sources.find((item) => item.id === sourceId) || null;
-      if (!source) throw new Error("数据连接不存在或已更新");
-      const context = await registerBrowserSessionInstallation();
-      if (source.sessionContainerId !== context.containerId) {
-        throw new Error("请在该连接当前归属的浏览器容器中执行迁移");
-      }
-      const captureContext = BrowserSessionContext.buildCaptureContext(source, context);
-      const connection = await requestBrowserSessionJson("/api/browser-sessions/connections/migrate", {
-        method: "POST",
-        body: {
-          ...captureContext,
-          targetContainerId,
-        },
-      });
-      return {
-        source: liveDashboardSourceFromConnection(connection),
-        sources: await getLiveDashboardConnectionSources(),
-      };
-    }
-
     async function unbindLiveDashboardConnection(input = {}) {
       const sourceId = String(input.sourceId || "").trim();
       const sources = await getLiveDashboardConnectionSources();
@@ -287,6 +272,12 @@
         roomName: source.roomName,
         accountName: source.accountName,
       });
+      if (Number.isSafeInteger(Number(source.connectionId)) && Number(source.connectionId) > 0) {
+        query.set("connectionId", String(Number(source.connectionId)));
+      }
+      if (Number.isSafeInteger(Number(source.accountId)) && Number(source.accountId) > 0) {
+        query.set("accountId", String(Number(source.accountId)));
+      }
       const connection = await requestBrowserSessionJson(
         "/api/browser-sessions/connections?" + query.toString(),
         { method: "DELETE" }
@@ -321,15 +312,71 @@
       };
     }
 
+    async function rebindLiveDashboardConnection(input = {}) {
+      const connectionId = Number(input.connectionId);
+      const accountId = Number(input.accountId);
+      const sourceType = String(input.sourceType || "").trim();
+      if (!Number.isSafeInteger(connectionId) || connectionId <= 0) {
+        throw new Error("缺少待重新绑定的数据连接");
+      }
+      if (!Number.isSafeInteger(accountId) || accountId <= 0 || !sourceType) {
+        throw new Error("请确认平台和全局账号后重新绑定");
+      }
+      if (!isLiveDashboardRuntimePage(sourceType, input.pageUrl)) {
+        throw new Error("请先打开所选平台的直播大屏页面");
+      }
+      const context = await registerBrowserSessionInstallation();
+      const connection = await requestBrowserSessionJson(
+        `/api/browser-sessions/connections/${connectionId}/rebind`,
+        {
+          method: "POST",
+          body: {
+            installationId: context.installationId,
+            deviceCredential: context.deviceCredential,
+            containerId: context.containerId,
+            sourceType,
+            accountId,
+            pageUrl: input.pageUrl,
+            confirmed: true,
+          },
+        }
+      );
+      const source = liveDashboardSourceFromConnection(connection?.connection || connection);
+      if (!source?.connectionId) throw new Error("重新绑定后未返回规范数据连接");
+      const captureContext = BrowserSessionContext.buildCaptureContext(source, context, {
+        includeDeviceCredential: true,
+      });
+      const lease = await requestBrowserSessionJson("/api/browser-sessions/connections/lease", {
+        method: "POST",
+        body: captureContext,
+      });
+      await updateCurrentBrowserSessionBindingIntent({
+        status: "ready",
+        pageUrl: String(source.pageUrl || input.pageUrl || ""),
+        errorCode: "",
+        errorMessage: "",
+      });
+      return {
+        source,
+        captureContext: {
+          ...captureContext,
+          connectionId: Number(source.connectionId),
+          accountId: Number(source.accountId),
+        },
+        connection: connection?.connection || connection,
+        lease,
+      };
+    }
+
     async function saveLiveDashboardDataSource(input = {}) {
       const draftSource = normalizeLiveDashboardDataSource(input);
-      if (!draftSource.roomName || !draftSource.accountName) {
-        throw new Error("请选择系统直播间和账号后再保存来源。");
+      if (!Number.isSafeInteger(Number(draftSource.accountId)) || Number(draftSource.accountId) <= 0 || !draftSource.accountName) {
+        throw new Error("请选择已确认的全局账号后再保存来源。");
       }
       const claimed = await claimLiveDashboardConnection(draftSource);
       let connection = claimed.connection;
       if (isLiveDashboardRuntimePage(draftSource.sourceType, input.pageUrl)) {
-        connection = (await syncLiveDashboardConnectionPage(draftSource, input.pageUrl)).connection;
+        connection = (await syncLiveDashboardConnectionPage(claimed.source, input.pageUrl)).connection;
       }
       const source = liveDashboardSourceFromConnection(connection);
       const sources = await getLiveDashboardConnectionSources();
@@ -346,9 +393,9 @@
       getLiveDashboardConnectionSources,
       getLiveDashboardDataSources,
       liveDashboardSourceFromConnection,
-      migrateLiveDashboardConnection,
       openLiveDashboardConnection,
       requestBrowserSessionJson,
+      rebindLiveDashboardConnection,
       reserveLiveDashboardConnection,
       saveLiveDashboardDataSource,
       syncLiveDashboardConnectionPage,

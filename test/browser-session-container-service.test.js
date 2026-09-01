@@ -621,14 +621,6 @@ function createP2MemoryRepository() {
       connections.set(key, row);
       return withContainer(row);
     },
-    async migrateConnection({ sourceType, roomName, accountName, containerId, targetContainerId }) {
-      const key = keyFor({ sourceType, roomName, accountName });
-      const existing = connections.get(key);
-      if (!existing || existing.container_id !== containerId) return null;
-      const row = { ...existing, container_id: targetContainerId };
-      connections.set(key, row);
-      return withContainer(row);
-    },
   };
 }
 
@@ -812,40 +804,10 @@ test("设备序列化包含在线状态", async () => {
   assert.equal(devices[0].instances[0].isOnline, true);
 });
 
-test("连接迁移必须由原归属容器显式发起，不能自动改写", async () => {
+test("旧浏览器容器迁移能力不再由服务层公开", () => {
   const repository = createP2MemoryRepository();
   const service = createBrowserSessionContainerService({ repository });
-  await register(service, "big");
-  await register(service, "small");
-  await service.claimConnection({
-    installationId: "install-big",
-    containerId: "container-big",
-    sourceType: "compass",
-    roomName: "水泵直播间",
-    accountName: "大号",
-  });
-
-  const migrated = await service.migrateConnection({
-    installationId: "install-big",
-    containerId: "container-big",
-    targetContainerId: "container-small",
-    sourceType: "compass",
-    roomName: "水泵直播间",
-    accountName: "大号",
-  });
-  assert.equal(migrated.containerId, "container-small");
-
-  await assert.rejects(
-    () => service.migrateConnection({
-      installationId: "install-big",
-      containerId: "container-big",
-      targetContainerId: "container-small",
-      sourceType: "compass",
-      roomName: "水泵直播间",
-      accountName: "大号",
-    }),
-    (error) => error.status === 409 && /不属于/.test(error.message)
-  );
+  assert.equal(typeof service.migrateConnection, "undefined");
 });
 
 test("上传尝试日志保存插件版本、结果和失败节点", async () => {

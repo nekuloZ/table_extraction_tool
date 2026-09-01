@@ -28,10 +28,14 @@ test("数据连接抽屉支持预留、解绑、删除、打开所属会话和�
   const contentScript = readContentPageSources();
 
   assert.match(connectionSources, /LIVE_DASHBOARD_SOURCE_RESERVE/);
+  assert.match(connectionSources, /请选择已确认的全局账号/);
+  assert.match(connectionSources, /accountId: Number\(source\.accountId\)/);
+  assert.match(connectionSources, /query\.set\("connectionId"/);
   assert.match(connectionSources, /installationId: context\.installationId/);
   assert.match(connectionSources, /deviceCredential: context\.deviceCredential/);
   assert.match(contentScript, /创建会话并预留连接/);
-  assert.match(contentScript, /!hasConnectionScope/);
+  assert.match(contentScript, /hasSelectedAccount/);
+  assert.doesNotMatch(contentScript, /暂不能创建数据连接/);
   assert.match(connectionSources, /BROWSER_SESSION_CONNECTION_UNBIND/);
   assert.match(connectionSources, /BROWSER_SESSION_CONNECTION_DELETE/);
   assert.match(connectionSources, /method: "DELETE"/);
@@ -48,6 +52,32 @@ test("数据连接抽屉支持预留、解绑、删除、打开所属会话和�
   assert.match(contentScript, /\.actions\{display:flex;flex:0 0 auto;align-items:center;gap:6px;white-space:nowrap\}/);
   assert.match(contentScript, /\.compact-button\{min-width:52px;padding:0 9px\}/);
 });
+
+test("迁移后的旧连接只允许显式确认重新绑定，且规范 ID 优先于旧自然键", () => {
+  const connectionSources = readLiveDashboardConnectionSources();
+  const background = readExtensionFile("background.js");
+  const contentScript = readContentPageSources();
+
+  assert.match(connectionSources, /rebindLiveDashboardConnection/);
+  assert.match(connectionSources, /connections\/\$\{connectionId\}\/rebind/);
+  assert.match(connectionSources, /confirmed: true/);
+  assert.match(background, /LIVE_DASHBOARD_CONNECTION_REBIND/);
+  assert.doesNotMatch(background, /BROWSER_SESSION_CONNECTION_MIGRATE/);
+  assert.match(background, /liveDashboardSourceId\(\{ sourceType, roomName, accountName, connectionId \}\)/);
+  assert.match(contentScript, /rebindRequiredSourceId/);
+  assert.match(contentScript, /LIVE_DASHBOARD_SELECTED_SOURCE_STORAGE_KEY/);
+  assert.match(contentScript, /persistLiveDashboardSelectedSource/);
+  assert.match(contentScript, /确认重新绑定当前页/);
+  assert.match(contentScript, /selectedSourceMissing/);
+});
+
+test("扩展清单与内容脚本声明同一版本，确保重新绑定逻辑会被 Chrome 刷新", () => {
+  const manifest = JSON.parse(readExtensionFile("manifest.json"));
+  const contentScript = readExtensionFile("content-script.js");
+
+  assert.match(contentScript, new RegExp(`BROWSER_EXTENSION_VERSION = "${manifest.version.replace(/\./g, "\\.")}"`));
+});
+
 test("账号会话打开已绑定网址，侧边抽屉覆盖平台内所有业务页", () => {
   const browserSessionSources = readBrowserSessionSources();
   const contentScript = readContentPageSources();

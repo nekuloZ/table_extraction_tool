@@ -123,8 +123,10 @@
     if (!SUPPORTED_SOURCE_TYPES.has(sourceType)) {
       throw new Error("不支持的数据来源");
     }
-    if (!roomName || !accountName) {
-      throw new Error("连接必须包含直播间和账号");
+    // 规范连接以平台 + 全局账号为主键。没有排班范围的账号也允许先完成
+    // 页面绑定；无 accountId 的旧调用仍保持直播间和账号均必填。
+    if (!accountName || (!roomName && !accountId)) {
+      throw new Error("连接必须包含全局账号；旧连接还需包含直播间");
     }
     return {
       installationId: current.installationId,

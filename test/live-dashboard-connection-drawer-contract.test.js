@@ -29,24 +29,35 @@ test("数据连接抽屉按连接而非浏览器会话导航", () => {
   assert.match(contentScript, /connectionMeta: app\.querySelector\("#liveDashboardDrawerConnectionMeta"\)/);
   assert.match(contentScript, /liveDashboardSourceBoundSession/);
   assert.match(contentScript, /当前所属会话/);
+  assert.match(contentScript, /liveDashboardDrawerUnbind/);
+  assert.match(contentScript, /确定解除“/);
+  assert.match(contentScript, /不会删除账号会话、浏览器登录态或历史数据/);
+  assert.match(contentScript, /refs\.drawerUnbind\.hidden = unbound \|\| !isCurrentSession/);
   assert.match(contentScript, /\*\[hidden\]\{display:none!important\}/);
   assert.doesNotMatch(contentScript, /sourceSessionPolicy\.parentElement\.insertBefore/);
 });
 
-test("数据连接侧栏按直播间收纳，并将当前页固定在顶部", () => {
+test("数据连接以平台和全局账号导航，直播间仅作为只读排班范围", () => {
   const contentScript = read("content-script.js");
+  const background = read("background.js");
 
-  assert.match(contentScript, /function liveDashboardConnectionRooms\(sources = \[\]\)/);
+  assert.match(contentScript, /function normalizeLiveDashboardBindingAccounts\(accounts = \[\]\)/);
+  assert.match(contentScript, /function liveDashboardConnectionGroups\(sources = \[\]\)/);
   assert.match(contentScript, /function liveDashboardConnectionButton\(source, \{ pinned = false \} = \{\}\)/);
-  assert.match(contentScript, /expandedRoomNames: new Set\(\)/);
-  assert.match(contentScript, /connectionGroupsInitialized: false/);
   assert.match(contentScript, /currentPageSource = sources\.find\(\(source\) => isSelectedLiveDashboardPageConnected\(source\)\)/);
   assert.match(contentScript, /label\.textContent = "当前页"/);
-  assert.match(contentScript, /listLabel\.textContent = "直播间（" \+ rooms\.length \+ "）"/);
-  assert.match(contentScript, /roomButton\.setAttribute\("aria-expanded", String\(expanded\)\)/);
-  assert.match(contentScript, /source\.id !== currentPageSource\?\.id/);
-  assert.match(contentScript, /connection-room-items/);
-  assert.match(contentScript, /当前页已置顶/);
+  assert.match(contentScript, /liveDashboardSourceTypeLabel\(group\.sourceType\) \+ "（" \+ group\.sources\.length \+ "）"/);
+  assert.match(contentScript, /refs\.sourceRoom\?\.closest\("label"\)\?\.remove\(\)/);
+  assert.doesNotMatch(contentScript, /refs\.sourceRoom\.addEventListener/);
+  assert.match(contentScript, /每个数据连接由“平台 \+ 全局账号”唯一确定/);
+  assert.match(contentScript, /liveDashboardSourceAccountScope/);
+  assert.match(contentScript, /请选择全局账号/);
+  assert.match(contentScript, /liveDashboardAccountById\(refs\.sourceAccount\.value\)/);
+  assert.match(contentScript, /function liveDashboardSchedulesForScope/);
+  assert.match(contentScript, /Number\(entry\.accountId\) === canonicalAccountId/);
+  assert.match(background, /async function listLiveAccountOptions\(\)/);
+  assert.match(background, /listLiveAccountOptions\(\),/);
+  assert.match(background, /liveAccounts,/);
 });
 
 test("账号会话只负责打开、重命名和删除本机 Chrome Profile，不提供假切换", () => {

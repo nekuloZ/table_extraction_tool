@@ -2,6 +2,30 @@ const { decideConnectionLease } = require("../../domain/browser-session-device")
 const { withTransaction } = require("./transaction");
 
 function createBrowserSessionContainerRepository(pool) {
+  const PENDING_CAPTURE_STATES = ["captured", "resolving", "auto_targeted", "manual_pending", "uploading"];
+
+  function connectionLifecycle(row) {
+    return String(row?.lifecycle_state || row?.lifecycleState || "active").trim() || "active";
+  }
+
+  function identityMigrationPreviewRevision(row) {
+    const updatedAt = row?.updated_at || row?.updatedAt || "";
+    return [
+      Number(row?.connection_id ?? row?.connectionId) || 0,
+      String(row?.source_type || row?.sourceType || ""),
+      Number(row?.account_id ?? row?.accountId) || 0,
+      connectionLifecycle(row),
+      String(row?.container_id || row?.containerId || ""),
+      String(row?.owner_device_id || row?.ownerDeviceId || ""),
+      String(updatedAt),
+    ].join(":");
+  }
+
+  function hasActiveLease(lease, now) {
+    const expiresAt = new Date(lease?.expires_at || lease?.expiresAt || "");
+    return Number.isFinite(expiresAt.getTime()) && expiresAt.getTime() > new Date(now).getTime();
+  }
+
   async function lockSessionContainers(client, containerIds) {
     const ids = [...new Set(containerIds.map((id) => String(id)))].sort();
     const result = await client.query(
@@ -90,6 +114,9 @@ function createBrowserSessionContainerRepository(pool) {
       [sourceType, roomName, accountName]
     );
     const existing = existingResult.rows[0] || null;
+    if (existing && connectionLifecycle(existing) !== "active") {
+      return { status: "rebind_required", connection: existing };
+    }
     const normalizedAccountId = Number.isSafeInteger(Number(accountId)) && Number(accountId) > 0
       ? Number(accountId)
       : null;
@@ -105,6 +132,9 @@ function createBrowserSessionContainerRepository(pool) {
         [sourceType, normalizedAccountId]
       );
       const assigned = accountIdentityResult.rows[0] || null;
+      if (assigned && connectionLifecycle(assigned) !== "active") {
+        return { status: "rebind_required", connection: assigned };
+      }
       if (assigned && Number(assigned.connection_id) !== Number(existing?.connection_id)) {
         const assignedOwnedByAnotherDevice =
           assigned.owner_device_id && deviceId && assigned.owner_device_id !== deviceId;
@@ -663,7 +693,7 @@ function createBrowserSessionContainerRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async listConnections() {
+    async listConnections({ includeSuperseded = false } = {}) {
       const result = await pool.query(
         `
           SELECT
@@ -679,8 +709,10 @@ function createBrowserSessionContainerRepository(pool) {
           FROM browser_session_connections AS connection
           LEFT JOIN browser_session_containers AS container
             ON container.id = connection.container_id
+          WHERE ($1::boolean = TRUE OR COALESCE(connection.lifecycle_state, 'active') <> 'superseded')
           ORDER BY connection.updated_at DESC, connection.source_type, connection.room_name, connection.account_name
-        `
+        `,
+        [Boolean(includeSuperseded)]
       );
       return result.rows;
     },
@@ -690,15 +722,17 @@ function createBrowserSessionContainerRepository(pool) {
         `
           SELECT
             COUNT(*)::int AS total,
-            COUNT(connection_id)::int AS assigned,
-            COUNT(DISTINCT connection_id)::int AS unique_ids
-          FROM browser_session_connections
+            COUNT(connection.account_id)::int AS assigned,
+            COUNT(DISTINCT (connection.source_type, connection.account_id))
+              FILTER (WHERE connection.account_id IS NOT NULL)::int AS unique_ids
+          FROM browser_session_connections AS connection
+          WHERE COALESCE(connection.lifecycle_state, 'active') <> 'superseded'
         `
       );
       return result.rows[0] || { total: 0, assigned: 0, unique_ids: 0 };
     },
 
-    async listConnectionsByDevice(deviceId) {
+    async listConnectionsByDevice(deviceId, { activeOnly = false } = {}) {
       const result = await pool.query(
         `
           SELECT
@@ -715,9 +749,11 @@ function createBrowserSessionContainerRepository(pool) {
           LEFT JOIN browser_session_containers AS container
             ON container.id = connection.container_id
           WHERE connection.owner_device_id = $1
+            AND COALESCE(connection.lifecycle_state, 'active') <> 'superseded'
+            AND ($2::boolean = FALSE OR COALESCE(connection.lifecycle_state, 'active') = 'active')
           ORDER BY connection.updated_at DESC, connection.source_type, connection.room_name, connection.account_name
         `,
-        [deviceId]
+        [deviceId, Boolean(activeOnly)]
       );
       return result.rows;
     },
@@ -735,6 +771,7 @@ function createBrowserSessionContainerRepository(pool) {
             ), ARRAY[]::text[]) AS available_room_names
           FROM browser_session_connections AS connection
           WHERE container_id = $1
+            AND COALESCE(lifecycle_state, 'active') <> 'superseded'
           ORDER BY updated_at DESC, source_type, room_name, account_name
         `,
         [containerId]
@@ -797,8 +834,369 @@ function createBrowserSessionContainerRepository(pool) {
       });
     },
 
-    async reserveConnection({ sourceType, roomName, accountName, deviceId, reservationToken }) {
+    async previewIdentityMigrations({ sourceConnectionIds = [] } = {}) {
+      const connectionIds = [...new Set(
+        (Array.isArray(sourceConnectionIds) ? sourceConnectionIds : [])
+          .map((value) => Number(value))
+          .filter((value) => Number.isSafeInteger(value) && value > 0)
+      )].sort((left, right) => left - right);
+      if (!connectionIds.length) return [];
+      const result = await pool.query(
+        `
+          SELECT
+            connection.*,
+            lease.device_id AS lease_device_id,
+            lease.expires_at AS lease_expires_at,
+            COALESCE(pending_capture.pending_capture_count, 0)::int AS pending_capture_count,
+            COALESCE(candidates.candidate_accounts, '[]'::jsonb) AS candidate_accounts
+          FROM browser_session_connections AS connection
+          LEFT JOIN browser_session_connection_leases_v2 AS lease
+            ON lease.connection_id = connection.connection_id
+          LEFT JOIN LATERAL (
+            SELECT COUNT(*)::int AS pending_capture_count
+            FROM plugin_capture_contexts AS context
+            WHERE context.connection_id = connection.connection_id
+              AND context.state = ANY($2::text[])
+          ) AS pending_capture ON TRUE
+          LEFT JOIN LATERAL (
+            SELECT COALESCE(
+              jsonb_agg(
+                jsonb_build_object(
+                  'accountId', candidate.id,
+                  'displayName', candidate.display_name
+                )
+                ORDER BY candidate.id
+              ),
+              '[]'::jsonb
+            ) AS candidate_accounts
+            FROM (
+              SELECT DISTINCT account.id, account.display_name
+              FROM schedule_rooms AS room
+              JOIN schedule_room_accounts AS room_account
+                ON room_account.room_id = room.slot_index
+              JOIN live_accounts AS account
+                ON account.id = room_account.account_id
+              WHERE room.name = connection.room_name
+                AND LOWER(BTRIM(account.display_name)) = LOWER(BTRIM(connection.account_name))
+                AND account.status = 'confirmed'
+            ) AS candidate
+          ) AS candidates ON TRUE
+          WHERE connection.connection_id = ANY($1::bigint[])
+          ORDER BY connection.connection_id
+        `,
+        [connectionIds, PENDING_CAPTURE_STATES]
+      );
+      return result.rows.map((row) => ({
+        ...row,
+        preview_revision: identityMigrationPreviewRevision(row),
+      }));
+    },
+
+    async applyIdentityMigration({
+      sourceConnectionId,
+      targetAccountId,
+      operationId,
+      previewRevision,
+      now = new Date(),
+    }) {
       return withTransaction(pool, async (client) => {
+        const sourceId = Number(sourceConnectionId);
+        const accountId = Number(targetAccountId);
+        const sourceLookup = await client.query(
+          `SELECT connection_id FROM browser_session_connections WHERE connection_id = $1`,
+          [sourceId]
+        );
+        const sourceLookupRow = sourceLookup.rows[0] || null;
+        if (!sourceLookupRow) return { status: "not_found", source: null, target: null };
+
+        // Lock the target account before resolving the canonical connection. This serializes
+        // two legacy aliases that are being confirmed for the same global account.
+        const accountResult = await client.query(
+          `SELECT id FROM live_accounts WHERE id = $1 FOR UPDATE`,
+          [accountId]
+        );
+        if (!accountResult.rows[0]) return { status: "target_account_not_found", source: null, target: null };
+
+        const targetLookup = await client.query(
+          `
+            SELECT connection_id
+            FROM browser_session_connections
+            WHERE source_type = (
+              SELECT source_type FROM browser_session_connections WHERE connection_id = $1
+            )
+              AND account_id = $2
+            LIMIT 1
+          `,
+          [sourceId, accountId]
+        );
+        const targetId = Number(targetLookup.rows[0]?.connection_id) || null;
+        const ids = [...new Set([sourceId, targetId].filter(Boolean))].sort((left, right) => left - right);
+        const locked = await client.query(
+          `
+            SELECT *
+            FROM browser_session_connections
+            WHERE connection_id = ANY($1::bigint[])
+            ORDER BY connection_id
+            FOR UPDATE
+          `,
+          [ids]
+        );
+        const byId = new Map(locked.rows.map((row) => [Number(row.connection_id), row]));
+        const source = byId.get(sourceId) || null;
+        const target = targetId ? byId.get(targetId) || null : null;
+        if (!source) return { status: "not_found", source: null, target: null };
+
+        if (String(source.migration_operation_id || "") === String(operationId)) {
+          const existingTargetId = Number(source.superseded_by_connection_id) || Number(source.connection_id);
+          return {
+            status: "already_applied",
+            source,
+            target: byId.get(existingTargetId) || source,
+          };
+        }
+        if (connectionLifecycle(source) === "superseded") {
+          return { status: "already_migrated", source, target: target || null };
+        }
+        if (identityMigrationPreviewRevision(source) !== String(previewRevision || "")) {
+          return { status: "stale_preview", source, target: target || null };
+        }
+
+        const leaseResult = await client.query(
+          `SELECT * FROM browser_session_connection_leases_v2 WHERE connection_id = $1 FOR UPDATE`,
+          [sourceId]
+        );
+        const lease = leaseResult.rows[0] || null;
+        if (hasActiveLease(lease, now)) {
+          return { status: "active_lease", source, target: target || null, lease };
+        }
+        const pendingCaptureResult = await client.query(
+          `
+            SELECT COUNT(*)::int AS count
+            FROM plugin_capture_contexts
+            WHERE connection_id = $1
+              AND state = ANY($2::text[])
+          `,
+          [sourceId, PENDING_CAPTURE_STATES]
+        );
+        const pendingCaptureCount = Number(pendingCaptureResult.rows[0]?.count) || 0;
+        if (pendingCaptureCount > 0) {
+          return { status: "pending_capture", source, target: target || null, pendingCaptureCount };
+        }
+
+        if (Number(source.account_id) === accountId) {
+          const updated = await client.query(
+            `
+              UPDATE browser_session_connections
+              SET migration_operation_id = $2,
+                  migration_preview_revision = $3,
+                  updated_at = NOW()
+              WHERE connection_id = $1
+              RETURNING *
+            `,
+            [sourceId, operationId, previewRevision]
+          );
+          return { status: "already_canonical", source: updated.rows[0] || source, target: updated.rows[0] || source };
+        }
+
+        if (!target) {
+          const updated = await client.query(
+            `
+              UPDATE browser_session_connections
+              SET account_id = $2,
+                  lifecycle_state = 'active',
+                  superseded_by_connection_id = NULL,
+                  superseded_at = NULL,
+                  migration_operation_id = $3,
+                  migration_preview_revision = $4,
+                  rebound_at = NOW(),
+                  updated_at = NOW()
+              WHERE connection_id = $1
+              RETURNING *
+            `,
+            [sourceId, accountId, operationId, previewRevision]
+          );
+          const canonical = updated.rows[0] || source;
+          await upsertConnectionAlias(client, {
+            sourceType: source.source_type,
+            roomName: source.room_name,
+            accountName: source.account_name,
+            connection: canonical,
+          });
+          return { status: "upgraded", source: canonical, target: canonical };
+        }
+
+        if (connectionLifecycle(target) !== "active") {
+          return { status: "target_conflict", source, target };
+        }
+
+        // A pre-alias legacy row may not have had its natural-key alias seeded yet.
+        // Write it before retargeting so the legacy caller resolves the canonical target.
+        await upsertConnectionAlias(client, {
+          sourceType: source.source_type,
+          roomName: source.room_name,
+          accountName: source.account_name,
+          connection: target,
+        });
+        await client.query(
+          `
+            UPDATE browser_session_connection_aliases
+            SET connection_id = $2,
+                legacy_only = FALSE,
+                migrated_at = NOW()
+            WHERE connection_id = $1
+          `,
+          [sourceId, target.connection_id]
+        );
+        const targetBound = Boolean(target.container_id);
+        const sourceUpdate = await client.query(
+          `
+            UPDATE browser_session_connections
+            SET lifecycle_state = $2,
+                superseded_by_connection_id = $3,
+                superseded_at = CASE WHEN $2 = 'superseded' THEN NOW() ELSE NULL END,
+                migration_operation_id = $4,
+                migration_preview_revision = $5,
+                container_id = CASE WHEN $2 = 'superseded' THEN NULL ELSE container_id END,
+                page_url = CASE WHEN $2 = 'superseded' THEN '' ELSE page_url END,
+                page_updated_at = CASE WHEN $2 = 'superseded' THEN NULL ELSE page_updated_at END,
+                updated_at = NOW()
+            WHERE connection_id = $1
+            RETURNING *
+          `,
+          [
+            sourceId,
+            targetBound ? "superseded" : "migration_pending_rebind",
+            target.connection_id,
+            operationId,
+            previewRevision,
+          ]
+        );
+        return {
+          status: targetBound ? "superseded" : "target_rebind_required",
+          source: sourceUpdate.rows[0] || source,
+          target,
+        };
+      });
+    },
+
+    async rebindIdentityConnection({ connectionId, containerId, deviceId, pageUrl, validateBinding, now = new Date() }) {
+      return withTransaction(pool, async (client) => {
+        const containers = await lockSessionContainers(client, [containerId]);
+        const container = containers.get(String(containerId));
+        if (!container) return { status: "container_missing", connection: null, superseded: [] };
+        const existingConnections = await listContainerConnectionsForUpdate(client, containerId);
+        const locked = await client.query(
+          `SELECT * FROM browser_session_connections WHERE connection_id = $1 FOR UPDATE`,
+          [connectionId]
+        );
+        const connection = locked.rows[0] || null;
+        if (!connection) return { status: "not_found", connection: null, superseded: [] };
+        if (connectionLifecycle(connection) !== "active" || !Number(connection.account_id)) {
+          return { status: "rebind_required", connection, superseded: [] };
+        }
+        const decision = typeof validateBinding === "function"
+          ? validateBinding({ container, existingConnections })
+          : { ok: true };
+        if (!decision?.ok) {
+          return { status: "policy_conflict", policyCode: decision.code, connection, superseded: [] };
+        }
+        const leaseResult = await client.query(
+          `SELECT * FROM browser_session_connection_leases_v2 WHERE connection_id = $1 FOR UPDATE`,
+          [connectionId]
+        );
+        if (hasActiveLease(leaseResult.rows[0] || null, now)) {
+          return { status: "active_lease", connection, superseded: [], lease: leaseResult.rows[0] };
+        }
+        const rebound = await client.query(
+          `
+            UPDATE browser_session_connections
+            SET container_id = $2,
+                owner_device_id = $3,
+                page_url = $4,
+                page_updated_at = NOW(),
+                rebound_at = NOW(),
+                updated_at = NOW()
+            WHERE connection_id = $1
+            RETURNING *
+          `,
+          [connectionId, containerId, deviceId, pageUrl]
+        );
+        const pendingSources = await client.query(
+          `
+            SELECT *
+            FROM browser_session_connections
+            WHERE superseded_by_connection_id = $1
+              AND lifecycle_state = 'migration_pending_rebind'
+            ORDER BY connection_id
+            FOR UPDATE
+          `,
+          [connectionId]
+        );
+        let superseded = [];
+        if (pendingSources.rows.length) {
+          const sourceIds = pendingSources.rows.map((row) => Number(row.connection_id));
+          const finalized = await client.query(
+            `
+              UPDATE browser_session_connections
+              SET lifecycle_state = 'superseded',
+                  superseded_at = NOW(),
+                  container_id = NULL,
+                  page_url = '',
+                  page_updated_at = NULL,
+                  updated_at = NOW()
+              WHERE connection_id = ANY($1::bigint[])
+              RETURNING *
+            `,
+            [sourceIds]
+          );
+          superseded = finalized.rows;
+        }
+        return { status: "rebound", connection: rebound.rows[0] || connection, superseded };
+      });
+    },
+
+    async reserveConnection({ sourceType, roomName, accountName, accountId = null, deviceId, reservationToken }) {
+      return withTransaction(pool, async (client) => {
+        const normalizedAccountId = Number.isSafeInteger(Number(accountId)) && Number(accountId) > 0
+          ? Number(accountId)
+          : null;
+        if (normalizedAccountId) {
+          const canonicalResult = await client.query(
+            `
+              SELECT *
+              FROM browser_session_connections
+              WHERE source_type = $1
+                AND account_id = $2
+                AND COALESCE(lifecycle_state, 'active') = 'active'
+              ORDER BY connection_id
+              LIMIT 1
+              FOR UPDATE
+            `,
+            [sourceType, normalizedAccountId]
+          );
+          const canonical = canonicalResult.rows[0] || null;
+          if (canonical?.container_id) {
+            return { status: "conflict", reason: "already_bound", connection: canonical };
+          }
+          if (canonical?.owner_device_id && canonical.owner_device_id !== deviceId) {
+            return { status: "conflict", reason: "owned_by_another_device", connection: canonical };
+          }
+          if (canonical) {
+            const reservedCanonical = await client.query(
+              `
+                UPDATE browser_session_connections
+                SET owner_device_id = $2,
+                    reservation_token = $3,
+                    reservation_state = 'reserved',
+                    updated_at = NOW()
+                WHERE connection_id = $1
+                RETURNING *
+              `,
+              [canonical.connection_id, deviceId, reservationToken]
+            );
+            return { status: "reserved", connection: reservedCanonical.rows[0] || canonical };
+          }
+        }
         const existingResult = await client.query(
           `
             SELECT *
@@ -838,12 +1236,12 @@ function createBrowserSessionContainerRepository(pool) {
         const inserted = await client.query(
           `
             INSERT INTO browser_session_connections (
-              source_type, room_name, account_name, container_id, owner_device_id, reservation_token
+              source_type, room_name, account_name, account_id, rebound_at, container_id, owner_device_id, reservation_token
             )
-            VALUES ($1, $2, $3, NULL, $4, $5)
+            VALUES ($1, $2, $3, $4, CASE WHEN $4::bigint IS NULL THEN NULL ELSE NOW() END, NULL, $5, $6)
             RETURNING *
           `,
-          [sourceType, roomName, accountName, deviceId, reservationToken]
+          [sourceType, roomName, accountName, normalizedAccountId, deviceId, reservationToken]
         );
         return { status: "reserved", connection: inserted.rows[0] || null };
       });
@@ -1105,107 +1503,6 @@ function createBrowserSessionContainerRepository(pool) {
       });
     },
 
-    async migrateConnection({
-      sourceType,
-      roomName,
-      accountName,
-      containerId,
-      targetContainerId,
-      deviceId = "",
-    }) {
-      return withTransaction(pool, async (client) => {
-        const result = await client.query(
-          `
-            UPDATE browser_session_connections
-            SET container_id = $5,
-                updated_at = NOW()
-            WHERE source_type = $1
-              AND room_name = $2
-                AND account_name = $3
-                AND container_id = $4
-                AND (NULLIF($6, '') IS NULL OR owner_device_id = $6)
-            RETURNING *
-          `,
-          [sourceType, roomName, accountName, containerId, targetContainerId, deviceId]
-        );
-        return result.rows[0] || null;
-      });
-    },
-    async migrateConnectionWithBindingPolicy({
-      sourceType,
-      roomName,
-      accountName,
-      containerId,
-      targetContainerId,
-      deviceId = "",
-      validateBinding,
-    }) {
-      return withTransaction(pool, async (client) => {
-        const containers = await lockSessionContainers(client, [containerId, targetContainerId]);
-        const targetContainer = containers.get(String(targetContainerId));
-        if (!targetContainer) {
-          return { status: "target_container_missing", connection: null, targetContainer: null };
-        }
-
-        const existingResult = await client.query(
-          `
-            SELECT *
-            FROM browser_session_connections
-            WHERE source_type = $1
-              AND room_name = $2
-              AND account_name = $3
-            FOR UPDATE
-          `,
-          [sourceType, roomName, accountName]
-        );
-        const existing = existingResult.rows[0] || null;
-        const ownerDeviceId = String(existing?.owner_device_id || "");
-        if (
-          !existing ||
-          existing.container_id !== containerId ||
-          (deviceId && ownerDeviceId !== deviceId)
-        ) {
-          return {
-            status: "not_owned",
-            reason: ownerDeviceId && ownerDeviceId !== deviceId
-              ? "owned_by_another_device"
-              : "container_mismatch",
-            connection: existing,
-            targetContainer,
-          };
-        }
-
-        const existingConnections = await listContainerConnectionsForUpdate(client, targetContainerId);
-        const decision = validateBinding({ container: targetContainer, existingConnections });
-        if (!decision?.ok) {
-          return {
-            status: "policy_conflict",
-            policyCode: decision?.code || "connection_binding_not_allowed",
-            connection: null,
-            targetContainer,
-          };
-        }
-
-        const result = await client.query(
-          `
-            UPDATE browser_session_connections
-            SET container_id = $5,
-                updated_at = NOW()
-            WHERE source_type = $1
-              AND room_name = $2
-              AND account_name = $3
-              AND container_id = $4
-              AND (NULLIF($6, '') IS NULL OR owner_device_id = $6)
-            RETURNING *
-          `,
-          [sourceType, roomName, accountName, containerId, targetContainerId, deviceId]
-        );
-        const connection = result.rows[0] || null;
-        return connection
-          ? { status: "migrated", connection, targetContainer }
-          : { status: "not_owned", reason: "container_mismatch", connection: null, targetContainer };
-      });
-    },
     async unbindConnection({ sourceType, roomName, accountName, containerId, deviceId = "" }) {
       return withTransaction(pool, async (client) => {
         await client.query(

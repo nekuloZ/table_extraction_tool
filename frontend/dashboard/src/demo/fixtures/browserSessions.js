@@ -55,6 +55,8 @@ const connectionScopes = [
   ["qianchuan", "美食直播间", "大号", "美食千川采集", "isolated", -32_000],
   ["compass", "综合直播间", "小号", "综合罗盘小号", "isolated", -18 * 60_000],
 ];
+const accountIds = [101, 102, 103, 104, 105, 106, 107, null];
+const migratedConnections = new Map();
 
 export function getBrowserSessionDevices() {
   return devices.map((device) => ({ ...device }));
@@ -68,9 +70,14 @@ export function updateBrowserSessionDevice(id, status) {
   return { ...device };
 }
 
-export function getBrowserSessionConnections() {
-  return connectionScopes.map(
-    ([sourceType, roomName, accountName, label, mode, leaseOffset], index) => ({
+function connectionFromScope(
+  [sourceType, roomName, accountName, label, mode, leaseOffset],
+  index
+) {
+  const connectionId = index + 1;
+  const migrated = migratedConnections.get(connectionId);
+  const accountId = migrated?.accountId || accountIds[index];
+  return {
       ownerDeviceId:
         index % 3 === 0
           ? "installation-ops-zhou"
@@ -79,8 +86,10 @@ export function getBrowserSessionConnections() {
             : "installation-studio-a",
       bindingStatus: "bound",
       sourceType,
+      connectionId,
       roomName,
-      accountName,
+      accountName: migrated?.accountName || accountName,
+      ...(accountId ? { accountId } : {}),
       containerId: `demo-container-${index + 1}`,
       container: {
         id: `demo-container-${index + 1}`,
@@ -90,6 +99,37 @@ export function getBrowserSessionConnections() {
       pageUrl: `https://example.local/${sourceType}/${index + 1}`,
       pageUpdatedAt: relativeIso(-45_000 - index * 12_000),
       leaseExpiresAt: relativeIso(leaseOffset),
-    })
+  };
+}
+
+export function getBrowserSessionConnections() {
+  return connectionScopes.map(connectionFromScope);
+}
+
+export function getBrowserSessionMigrationCandidates(connectionId) {
+  const connection = getBrowserSessionConnections().find(
+    (item) => item.connectionId === Number(connectionId)
   );
+  if (!connection || connection.accountId) return [];
+  return [
+    {
+      accountId: 108,
+      displayName: "综合直播全局小号",
+    },
+  ];
+}
+
+export function migrateBrowserSessionConnection(connectionId, candidate) {
+  const candidates = getBrowserSessionMigrationCandidates(connectionId);
+  const selected = candidates.find(
+    (item) => Number(item.accountId) === Number(candidate?.accountId)
+  );
+  if (!selected) return null;
+  migratedConnections.set(Number(connectionId), {
+    accountId: Number(selected.accountId),
+    accountName: selected.displayName,
+  });
+  return getBrowserSessionConnections().find(
+    (connection) => connection.connectionId === Number(connectionId)
+  ) || null;
 }

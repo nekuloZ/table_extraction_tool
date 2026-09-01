@@ -22,6 +22,15 @@ const modelFile = path.join(
   "browser-sessions",
   "browserSessionViewModel.js"
 );
+const migrationDialogFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "browser-sessions",
+  "ConnectionIdentityMigrationDialog.jsx"
+);
 const routerFile = path.join(
   __dirname,
   "..",
@@ -134,6 +143,23 @@ test("连接列表以账号为唯一身份，并将直播间作为可用范围�
   assert.match(view, /availableRoomNames/);
   assert.match(view, /connectionId/);
   assert.doesNotMatch(view, /key: "roomName"/);
+});
+
+test("数据连接迁移中心先预览、人工确认账号，并明确不移动浏览器", () => {
+  const view = fs.readFileSync(viewFile, "utf-8");
+  const dialog = fs.readFileSync(migrationDialogFile, "utf-8");
+
+  assert.match(view, /ConnectionIdentityMigrationDialog/);
+  assert.match(view, /全局账号\s*\/\s*可用直播间/);
+  assert.match(view, /迁移账号/);
+  assert.match(view, /平台 \+ 全局账号/);
+  assert.match(dialog, /connection-identity-migrations\/preview/);
+  assert.match(dialog, /connection-identity-migrations\/apply/);
+  assert.match(dialog, /operationId/);
+  assert.match(dialog, /previewRevision/);
+  assert.match(dialog, /候选仅供确认，系统不会按同名自动合并/);
+  assert.match(dialog, /不会移动、退出或删除浏览器会话/);
+  assert.match(dialog, /释放旧工作台关联和上传资格/);
 });
 
 test("设备状态与危险操作支持 Dark 和可访问反馈", () => {

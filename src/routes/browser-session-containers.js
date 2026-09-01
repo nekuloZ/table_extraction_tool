@@ -107,7 +107,9 @@ function createBrowserSessionContainersRouter({ service }) {
 
   router.get("/connections", async (req, res, next) => {
     try {
-      const data = await service.listConnections();
+      const data = await service.listConnections({
+        includeSuperseded: String(req.query?.includeSuperseded || "") === "true",
+      });
       res.json({ data });
     } catch (error) {
       next(error);
@@ -117,6 +119,24 @@ function createBrowserSessionContainersRouter({ service }) {
   router.get("/connections/identity-audit", async (req, res, next) => {
     try {
       const data = await service.getConnectionIdentityAudit();
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/connection-identity-migrations/preview", async (req, res, next) => {
+    try {
+      const data = await service.previewConnectionIdentityMigrations(req.body || {});
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/connection-identity-migrations/apply", async (req, res, next) => {
+    try {
+      const data = await service.applyConnectionIdentityMigration(req.body || {});
       res.json({ data });
     } catch (error) {
       next(error);
@@ -186,9 +206,12 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
-  router.post("/connections/migrate", async (req, res, next) => {
+  router.post("/connections/:connectionId/rebind", async (req, res, next) => {
     try {
-      const data = await service.migrateConnection(req.body || {});
+      const data = await service.rebindConnectionIdentity({
+        ...(req.body || {}),
+        connectionId: req.params.connectionId,
+      });
       res.json({ data });
     } catch (error) {
       next(error);

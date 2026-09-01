@@ -2535,6 +2535,53 @@ const ACCOUNT_TARGET_CONNECTION_MIGRATIONS = [
   `,
 ];
 
+// 数据连接迁移中心：连接身份只认“平台 + 全局账号”。旧连接保留为隐藏
+// 审计 tombstone，绝不删除 Chrome 容器、历史采集上下文或已上传数据。
+const CONNECTION_IDENTITY_MIGRATIONS = [
+  `
+    ALTER TABLE browser_session_connections
+      ADD COLUMN IF NOT EXISTS lifecycle_state TEXT NOT NULL DEFAULT 'active'
+        CHECK (lifecycle_state IN ('active', 'migration_pending_rebind', 'superseded')),
+      ADD COLUMN IF NOT EXISTS superseded_by_connection_id BIGINT
+        REFERENCES browser_session_connections(connection_id) ON DELETE RESTRICT,
+      ADD COLUMN IF NOT EXISTS superseded_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS migration_operation_id UUID,
+      ADD COLUMN IF NOT EXISTS migration_preview_revision TEXT
+  `,
+  `
+    ALTER TABLE browser_session_connections
+      ALTER COLUMN container_id DROP NOT NULL
+  `,
+  `
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'browser_session_connections_superseded_target_check'
+          AND conrelid = 'browser_session_connections'::regclass
+      ) THEN
+        ALTER TABLE browser_session_connections
+          ADD CONSTRAINT browser_session_connections_superseded_target_check
+          CHECK (
+            superseded_by_connection_id IS NULL
+            OR superseded_by_connection_id <> connection_id
+          );
+      END IF;
+    END
+    $$
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS browser_session_connections_migration_operation_uidx
+    ON browser_session_connections (migration_operation_id)
+    WHERE migration_operation_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_session_connections_lifecycle_idx
+    ON browser_session_connections (lifecycle_state, owner_device_id, updated_at DESC)
+  `,
+];
+
 const COMPETITOR_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS competitor_profiles (
@@ -4930,6 +4977,7 @@ const MIGRATION_GROUPS = [
   { name: "capture", migrations: CAPTURE_MIGRATIONS },
   { name: "browser_sessions", migrations: BROWSER_SESSION_MIGRATIONS },
   { name: "account_target_connections", migrations: ACCOUNT_TARGET_CONNECTION_MIGRATIONS },
+  { name: "connection_identity", migrations: CONNECTION_IDENTITY_MIGRATIONS },
   { name: "competitors", migrations: COMPETITOR_MIGRATIONS },
   { name: "collaboration", migrations: COLLABORATION_MIGRATIONS },
   { name: "quick_replies", migrations: QUICK_REPLY_MIGRATIONS },

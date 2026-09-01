@@ -5,6 +5,7 @@ import { StatusBanner } from "@/components/StatusBanner";
 import DataTable from "@/comparison/components/DataTable";
 import AccountSummary from "@/comparison/components/AccountSummary";
 import SummaryBoard from "@/comparison/components/SummaryBoard";
+import { ConnectionIdentityMigrationDialog } from "@/browser-sessions/ConnectionIdentityMigrationDialog";
 import {
   browserSessionConnectionKey,
   browserSessionSourceUnavailable,
@@ -134,6 +135,11 @@ export function BrowserSessionsView() {
   const [connectionLoadError, setConnectionLoadError] = useState("");
   const [identityAuditError, setIdentityAuditError] = useState("");
   const [notice, setNotice] = useState("");
+  const [migrationConnection, setMigrationConnection] = useState(null);
+  const [showMigrationHistory, setShowMigrationHistory] = useState(false);
+  const [migrationHistory, setMigrationHistory] = useState([]);
+  const [migrationHistoryLoading, setMigrationHistoryLoading] = useState(false);
+  const [migrationHistoryError, setMigrationHistoryError] = useState("");
   const [deviceSuccessfulAt, setDeviceSuccessfulAt] = useState(null);
   const [connectionSuccessfulAt, setConnectionSuccessfulAt] = useState(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
@@ -364,6 +370,43 @@ export function BrowserSessionsView() {
     }
   }
 
+  async function handleMigrationComplete(result) {
+    const source = result.source || migrationConnection;
+    const target = result.target || null;
+    setMigrationConnection(null);
+    const reloadResult = await load();
+    if (reloadResult.superseded) return;
+    const targetLabel = target?.accountName || source?.accountName || "目标账号";
+    setNotice(
+      result.requiresRebind
+        ? `账号已迁移到「${targetLabel}」，请在目标电脑的插件中重新绑定；浏览器不会被移动。`
+        : `数据连接已迁移到全局账号「${targetLabel}」。`
+    );
+  }
+
+  async function toggleMigrationHistory() {
+    if (showMigrationHistory) {
+      setShowMigrationHistory(false);
+      return;
+    }
+    setShowMigrationHistory(true);
+    setMigrationHistoryLoading(true);
+    setMigrationHistoryError("");
+    try {
+      const response = await timedApiGet(
+        "/api/browser-sessions/connections?includeSuperseded=true",
+        "迁移记录"
+      );
+      setMigrationHistory(
+        (response.data || []).filter((connection) => connection.lifecycleState === "superseded")
+      );
+    } catch (requestError) {
+      setMigrationHistoryError(requestError.message || "迁移记录读取失败，请重试。");
+    } finally {
+      setMigrationHistoryLoading(false);
+    }
+  }
+
   async function refresh() {
     setNotice("");
     setAuthorizeError("");
@@ -402,6 +445,11 @@ export function BrowserSessionsView() {
         key: browserSessionConnectionKey(connection),
       })),
     [connections]
+  );
+
+  const connectionById = useMemo(
+    () => new Map(connectionRows.map((connection) => [Number(connection.connectionId), connection])),
+    [connectionRows]
   );
 
   const summary = useMemo(
@@ -547,7 +595,7 @@ export function BrowserSessionsView() {
       },
       {
         key: "accountName",
-        label: "账号 / 可用直播间",
+        label: "全局账号 / 可用直播间",
         width: 260,
         format: (value, row) => {
           const availableRooms = Array.isArray(row.availableRoomNames)
@@ -560,12 +608,29 @@ export function BrowserSessionsView() {
               : "直播间范围待确认";
           return (
             <div className="min-w-0">
-              <div className="font-medium text-ed-ink">{value || "未命名账号"}</div>
+              <div className="font-medium text-ed-ink">{value || "待确认账号"}</div>
               <div className="mt-0.5 truncate text-xs text-ed-muted" title={roomText}>
                 {roomText}
               </div>
             </div>
           );
+        },
+      },
+      {
+        key: "lifecycleState",
+        label: "连接状态",
+        width: 132,
+        format: (_value, row) => {
+          if (row.lifecycleState === "migration_pending_rebind") {
+            return <span className="text-xs font-medium text-ed-warning">等待重新绑定</span>;
+          }
+          if (row.lifecycleState === "superseded") {
+            return <span className="text-xs font-medium text-ed-muted">已归档</span>;
+          }
+          if (!row.accountId) {
+            return <span className="text-xs font-medium text-ed-warning">待迁移</span>;
+          }
+          return <span className="text-xs font-medium text-ed-success">已确认</span>;
         },
       },
       {
@@ -605,26 +670,40 @@ export function BrowserSessionsView() {
       {
         key: "actions",
         label: "操作",
-        width: 100,
+        width: 184,
         sortable: false,
         format: (_value, row) => {
           const connectionKey = browserSessionConnectionKey(row);
           const isLoading = connectionActionLoadingIds.has(connectionKey);
+          const canMigrate = !row.accountId && row.lifecycleState !== "migration_pending_rebind";
           return (
-            <button
-              type="button"
-              disabled={isLoading}
-              onClick={() => handleDeleteConnection(row)}
-              aria-label={`删除数据连接 ${row.accountName || row.roomName}`}
-              className="inline-flex items-center gap-1.5 rounded-md border border-ed-danger/30 bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-danger hover:bg-ed-danger-soft disabled:opacity-60"
-            >
-              {isLoading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
-              删除
-            </button>
+            <div className="flex items-center gap-2">
+              {canMigrate ? (
+                <button
+                  type="button"
+                  disabled={isLoading}
+                  onClick={() => setMigrationConnection(row)}
+                  aria-label={`迁移数据连接 ${row.accountName || row.roomName}`}
+                  className="rounded-md border border-ed-warning/40 bg-ed-warning-soft px-2.5 py-1.5 text-xs font-semibold text-ed-warning hover:bg-ed-warning-soft/70 disabled:opacity-60"
+                >
+                  迁移账号
+                </button>
+              ) : null}
+              <button
+                type="button"
+                disabled={isLoading}
+                onClick={() => handleDeleteConnection(row)}
+                aria-label={`删除数据连接 ${row.accountName || row.roomName}`}
+                className="inline-flex items-center gap-1.5 rounded-md border border-ed-danger/30 bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-danger hover:bg-ed-danger-soft disabled:opacity-60"
+              >
+                {isLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                删除
+              </button>
+            </div>
           );
         },
       },
@@ -871,13 +950,62 @@ export function BrowserSessionsView() {
                 数据连接
               </Title>
               <Text className="mt-0.5 text-xs text-ed-muted">
-                每个数据来源 + 直播间 + 账号只能归属一个容器；删除可释放冲突占用。
+                每个数据连接以“平台 + 全局账号”为唯一身份；直播间只显示可排班范围。旧连接须先确认账号后迁移，不会移动浏览器。
               </Text>
             </div>
-            {connectionLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin text-ed-muted" />
-            ) : null}
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={toggleMigrationHistory}
+                aria-expanded={showMigrationHistory}
+                className="rounded-md border border-ed-border bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft"
+              >
+                {showMigrationHistory ? "收起迁移记录" : "迁移记录"}
+              </button>
+              {connectionLoading ? (
+                <Loader2 className="h-4 w-4 animate-spin text-ed-muted" />
+              ) : null}
+            </div>
           </div>
+          {showMigrationHistory ? (
+            <div className="border-b border-ed-border bg-ed-surface-soft px-4 py-3">
+              <p className="text-xs font-semibold text-ed-ink">迁移记录</p>
+              <p className="mt-1 text-xs text-ed-muted">
+                已收口旧连接默认不参与上传；这里仅用于审计，不会影响浏览器会话。
+              </p>
+              {migrationHistoryLoading ? (
+                <div className="mt-3 flex items-center gap-2 text-sm text-ed-muted">
+                  <Loader2 className="h-4 w-4 animate-spin" /> 正在读取迁移记录…
+                </div>
+              ) : null}
+              {migrationHistoryError ? (
+                <p className="mt-3 text-sm text-ed-danger">{migrationHistoryError}</p>
+              ) : null}
+              {!migrationHistoryLoading && !migrationHistoryError && !migrationHistory.length ? (
+                <p className="mt-3 text-sm text-ed-muted">暂无已收口的旧连接。</p>
+              ) : null}
+              {!migrationHistoryLoading && !migrationHistoryError && migrationHistory.length ? (
+                <ul className="mt-3 space-y-2" aria-label="已收口的数据连接">
+                  {migrationHistory.map((connection) => {
+                    const target = connectionById.get(Number(connection.supersededByConnectionId));
+                    return (
+                      <li
+                        key={connection.connectionId}
+                        className="flex flex-col gap-1 rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <span className="font-medium text-ed-ink">
+                          {connection.accountName || "未命名旧账号"} → {target?.accountName || `连接 #${connection.supersededByConnectionId || "—"}`}
+                        </span>
+                        <span className="text-xs text-ed-muted">
+                          {connection.supersededAt ? `收口于 ${formatDateTime(connection.supersededAt)}` : "已收口"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
           {!connectionLoading && !connectionRows.length && !connectionLoadError ? (
             <div className="border-b border-ed-border bg-ed-surface-soft px-4 py-3 text-sm text-ed-muted">
               尚未建立数据连接，电脑列表和授权操作仍可继续使用。
@@ -895,6 +1023,12 @@ export function BrowserSessionsView() {
             maxHeight="min(40vh, 360px)"
           />
         </Card>
+
+        <ConnectionIdentityMigrationDialog
+          connection={migrationConnection}
+          onClose={() => setMigrationConnection(null)}
+          onComplete={handleMigrationComplete}
+        />
       </div>
     </Layout>
   );

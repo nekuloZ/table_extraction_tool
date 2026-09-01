@@ -97,12 +97,28 @@ test("提交上下文拒绝不完整或未支持的数据连接", () => {
   };
   assert.throws(
     () => sessionContext.buildCaptureContext({ sourceType: "compass", roomName: "水泵直播间" }, context),
-    /直播间和账号/
+    /全局账号/
   );
   assert.throws(
     () => sessionContext.buildCaptureContext({ sourceType: "unknown", roomName: "水泵直播间", accountName: "大号" }, context),
     /不支持/
   );
+});
+
+test("已确认全局账号可在尚无排班范围时建立规范连接上下文", () => {
+  const captureContext = sessionContext.buildCaptureContext(
+    { sourceType: "compass", roomName: "", accountName: "水泵小号", accountId: 44 },
+    { installationId: "install-a", containerId: "container-a", mode: "isolated" }
+  );
+
+  assert.deepEqual(captureContext, {
+    installationId: "install-a",
+    containerId: "container-a",
+    sourceType: "compass",
+    roomName: "",
+    accountName: "水泵小号",
+    accountId: 44,
+  });
 });
 
 test("新浏览器插件配对时保留安装实例并只切换公开容器身份", () => {

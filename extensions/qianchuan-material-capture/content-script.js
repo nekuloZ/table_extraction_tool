@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.43";
+const BROWSER_EXTENSION_VERSION = "0.2.46";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -15,6 +15,7 @@ const CompetitorCategoryPageAdapterApi = globalThis.CompetitorCategoryPageAdapte
 const CompetitorPageMessageControllerApi = globalThis.CompetitorPageMessageController;
 const contentPageState = ContentPageStateApi.create({ document, location, URL });
 const LIVE_DASHBOARD_BINDING_WIZARD_STORAGE_KEY = "liveDashboardBindingWizard";
+const LIVE_DASHBOARD_SELECTED_SOURCE_STORAGE_KEY = "liveDashboardSelectedSource";
 const LIVE_DASHBOARD_BINDING_WIZARD_POLL_MS = 2 * 1000;
 const LIVE_DASHBOARD_BINDING_WIZARD_TIMEOUT_MS = 10 * 60 * 1000;
 const TAB_LABELS = {
@@ -80,8 +81,10 @@ let liveDashboardSessionRefreshTimer = null;
 let liveDashboardStatusRefreshTimer = null;
 let liveDashboardAutoUploadRefreshTimer = null;
 let liveDashboardBindingRequestVersion = 0;
+let liveDashboardSelectedSourceRestored = false;
 let liveDashboardBindingState = {
   rooms: [],
+  accounts: [],
   schedules: [],
   submission: null,
   manualDataSheets: [],
@@ -91,8 +94,7 @@ let liveDashboardBindingState = {
   launcher: { available: false, context: {}, containers: [] },
   currentExecutor: null,
   selectedSourceId: "",
-  expandedRoomNames: new Set(),
-  connectionGroupsInitialized: false,
+  rebindRequiredSourceId: "",
   error: "",
 };
 let liveDashboardBindingWizard = {
@@ -1691,17 +1693,18 @@ function ensureLiveDashboardDrawer() {
   app.innerHTML = [
     "<button id=\"liveDashboardDrawerToggle\" type=\"button\" aria-label=\"打开直播大屏数据抽屉\">数据</button>",
     "<aside id=\"liveDashboardDrawerPanel\" aria-label=\"直播大屏数据\"><div class=\"drawer-shell\"><nav class=\"drawer-sidebar\" aria-label=\"已绑定数据连接\"><div class=\"sidebar-label\">数据连接</div><div id=\"liveDashboardDrawerConnectionList\" class=\"connection-list\"></div><div class=\"sidebar-spacer\"></div><button id=\"liveDashboardDrawerAddSource\" class=\"source-add\" type=\"button\" aria-label=\"添加数据连接\"><span class=\"source-add-mark\">＋</span><span>添加</span></button></nav>",
-    "<div class=\"drawer-main\"><header class=\"drawer-header\"><div><div id=\"liveDashboardDrawerSourceType\" class=\"eyebrow\">数据连接</div><div id=\"liveDashboardDrawerTitle\" class=\"title\">未选择连接</div><div id=\"liveDashboardDrawerConnectionMeta\" class=\"connection-meta\">平台 + 直播间 + 账号</div><div id=\"liveDashboardDrawerBrowserSession\" class=\"browser-session-context\">当前浏览器会话：正在识别…</div></div><div class=\"actions\"><span id=\"liveDashboardDrawerStatus\" class=\"status\">读取中</span><button id=\"liveDashboardDrawerReconnect\" class=\"compact-button\" type=\"button\" hidden>连接当前页</button><button id=\"liveDashboardDrawerOpenSession\" class=\"compact-button\" type=\"button\" hidden>\u6253\u5f00\u4f1a\u8bdd</button><button id=\"liveDashboardDrawerEditSource\" class=\"icon-button\" type=\"button\" aria-label=\"编辑连接\" title=\"编辑连接\">⋯</button><button id=\"liveDashboardDrawerClose\" class=\"icon-button\" type=\"button\" aria-label=\"收起直播大屏数据\">×</button></div></header>",
+    "<div class=\"drawer-main\"><header class=\"drawer-header\"><div><div id=\"liveDashboardDrawerSourceType\" class=\"eyebrow\">数据连接</div><div id=\"liveDashboardDrawerTitle\" class=\"title\">未选择连接</div><div id=\"liveDashboardDrawerConnectionMeta\" class=\"connection-meta\">平台 + 全局账号</div><div id=\"liveDashboardDrawerBrowserSession\" class=\"browser-session-context\">当前浏览器会话：正在识别…</div></div><div class=\"actions\"><span id=\"liveDashboardDrawerStatus\" class=\"status\">读取中</span><button id=\"liveDashboardDrawerReconnect\" class=\"compact-button\" type=\"button\" hidden>连接当前页</button><button id=\"liveDashboardDrawerOpenSession\" class=\"compact-button\" type=\"button\" hidden>\u6253\u5f00\u4f1a\u8bdd</button><button id=\"liveDashboardDrawerEditSource\" class=\"icon-button\" type=\"button\" aria-label=\"编辑连接\" title=\"编辑连接\">⋯</button><button id=\"liveDashboardDrawerClose\" class=\"icon-button\" type=\"button\" aria-label=\"收起直播大屏数据\">×</button></div></header>",
     "<div class=\"drawer-body\"><div id=\"liveDashboardDrawerCompass\" class=\"source-view\"><div class=\"session-grid\"><div class=\"session-field\"><span class=\"session-label\">开播</span><strong id=\"liveDashboardDrawerStart\" class=\"session-value\">—</strong></div><div class=\"session-field\"><span class=\"session-label\">结束</span><strong id=\"liveDashboardDrawerEnd\" class=\"session-value\">—</strong></div><div class=\"session-field\"><span class=\"session-label\">最近同步</span><strong id=\"liveDashboardDrawerUpdated\" class=\"session-value\">—</strong></div></div><section class=\"work-area\"><div class=\"work-head\"><h3>当前排班</h3><button id=\"liveDashboardDrawerScheduleRefresh\" type=\"button\" aria-label=\"刷新排班\">刷新</button></div><div id=\"liveDashboardDrawerScheduleList\" class=\"schedule-list\">正在读取排班…</div><section id=\"liveDashboardAutoUploadWorkspace\" class=\"auto-upload-workspace\" aria-labelledby=\"liveDashboardAutoUploadTitle\"><div class=\"auto-upload-head\"><div><span class=\"auto-upload-kicker\">自动上传</span><h3 id=\"liveDashboardAutoUploadTitle\" tabindex=\"-1\">当前自动任务</h3></div><span id=\"liveDashboardAutoUploadBadge\" class=\"auto-upload-badge\">读取中</span></div><div id=\"liveDashboardAutoUploadTarget\" class=\"auto-upload-target\">正在读取该连接的实际数据单…</div><div class=\"auto-upload-policy\"><span>结束后延迟</span><div class=\"auto-upload-delay\"><input id=\"liveDashboardAutoUploadDelay\" type=\"number\" min=\"0\" max=\"15\" step=\"1\" inputmode=\"numeric\" aria-label=\"自动上传延迟分钟数\"><span>分钟</span></div></div><div id=\"liveDashboardAutoUploadLatest\" class=\"auto-upload-latest\">尚无自动上传结果。</div><button id=\"liveDashboardAutoUploadRetry\" class=\"auto-upload-retry\" type=\"button\" hidden>立即重试</button></section><div class=\"submission-bar\"><label id=\"liveDashboardDrawerDataSheetField\" class=\"submission-target\"><span>手动写入（兜底）</span><select id=\"liveDashboardDrawerDataSheet\"><option value=\"\">请选择今天的数据单</option></select></label><span id=\"liveDashboardDrawerSubmissionStatus\" class=\"submission-copy\">请选择要写入的数据单。</span><button id=\"liveDashboardDrawerSubmit\" class=\"submission-button\" type=\"button\" disabled>提交所选数据单</button></div></section><section><div class='metrics-head'><h3 id='liveDashboardDrawerMetricsTitle'>核心指标</h3><span id='liveDashboardDrawerMetricsCount' class='metrics-count'></span></div><div id='liveDashboardDrawerMetrics' class='metrics'></div></section></div>",
     "<div id=\"liveDashboardDrawerConnectionOverview\" class=\"source-view connection-overview\" hidden><strong id=\"liveDashboardDrawerConnectionOverviewTitle\">巨量千川</strong><span id=\"liveDashboardDrawerConnectionOverviewCopy\">选择连接后显示会话与页面状态。</span></div><div id=\"liveDashboardDrawerSourceConfig\" class=\"source-view\" hidden><section class=\"source-config-panel\"><div id=\"liveDashboardSourceConfigTitle\" class=\"source-config-title\">添加连接</div><div class=\"source-config-copy\">每个数据连接由“平台 + 直播间 + 账号”唯一确定；浏览器会话只保存登录态和负责打开页面。</div><div id=\"liveDashboardSourceTypeSwitch\" class=\"source-type-switch\"><button id=\"liveDashboardSourceTypeCompass\" class=\"active\" type=\"button\" aria-pressed=\"true\">抖音罗盘</button><button id=\"liveDashboardSourceTypeQianchuan\" type=\"button\" aria-pressed=\"false\">巨量千川</button><button id=\"liveDashboardSourceTypeShop\" type=\"button\" aria-pressed=\"false\">抖店</button></div><div id=\"liveDashboardSourceScopeGrid\" class=\"binding-grid\"><label class=\"binding-field\">直播间<select id=\"liveDashboardSourceRoom\"><option value=\"\">正在读取直播间…</option></select></label><label class=\"binding-field\">账号<select id=\"liveDashboardSourceAccount\"><option value=\"\">请先选择直播间</option></select></label></div><div id=\"liveDashboardSourceBoundSession\" class=\"bound-session\" hidden><span class=\"bound-session-label\">当前所属会话</span><strong id=\"liveDashboardSourceBoundSessionName\">—</strong><span id=\"liveDashboardSourceBoundSessionCopy\">连接页面只会在此会话中打开。</span></div><div id=\"liveDashboardSourceSessionModeField\" class=\"binding-field binding-session-field\"><span>选择登录会话</span><div class=\"session-mode-grid\"><button id=\"liveDashboardSourceUseCurrentSession\" class=\"active\" type=\"button\">默认浏览器</button><button id=\"liveDashboardSourceUseExistingSession\" type=\"button\">已有独立会话</button><button id=\"liveDashboardSourceUseNewSession\" type=\"button\">新建独立会话</button></div></div><label id=\"liveDashboardSourceExistingSessionField\" class=\"binding-field binding-session-field\" hidden>选择已有会话<select id=\"liveDashboardSourceSessionSelect\"><option value=\"\">正在读取会话…</option></select></label><label id=\"liveDashboardSourceNewSessionField\" class=\"binding-field binding-session-field\" hidden>新建独立会话名（可选）<input id=\"liveDashboardSourceSessionLabel\" type=\"text\" maxlength=\"48\" placeholder=\"例如：水泵小号 罗盘\"></label><div id=\"liveDashboardSourceSessionPolicy\" class=\"session-policy\">连接只能在所属浏览器会话中读写。</div><div id=\"liveDashboardBindingWizard\" class=\"binding-wizard\" role=\"status\" aria-live=\"polite\" hidden><div class=\"binding-wizard-summary\"><div class=\"binding-wizard-summary-copy\"><div class=\"binding-wizard-kicker\">正在绑定的数据连接</div><div id=\"liveDashboardBindingWizardIdentity\" class=\"binding-wizard-identity\">—</div></div><span id=\"liveDashboardBindingWizardSession\" class=\"binding-wizard-session\">独立会话</span></div><div id=\"liveDashboardBindingWizardSteps\" class=\"binding-steps\"><div class=\"binding-step\" data-binding-step=\"0\"><span class=\"binding-step-mark\">1</span><span class=\"binding-step-title\">预留数据连接</span></div><div class=\"binding-step\" data-binding-step=\"1\"><span class=\"binding-step-mark\">2</span><span class=\"binding-step-title\">绑定独立会话</span></div><div class=\"binding-step\" data-binding-step=\"2\"><span class=\"binding-step-mark\">3</span><span class=\"binding-step-title\">连接实际页面</span></div></div><div id=\"liveDashboardBindingWizardState\" class=\"binding-wizard-state pending\"><div class=\"binding-wizard-state-head\"><span class=\"binding-wizard-state-dot\" aria-hidden=\"true\"></span><strong id=\"liveDashboardBindingWizardTitle\" tabindex=\"-1\">正在准备</strong></div><div id=\"liveDashboardBindingWizardDetail\" class=\"binding-wizard-detail\">正在读取绑定状态…</div><div id=\"liveDashboardBindingWizardAlert\" class=\"binding-wizard-alert\" role=\"alert\" hidden></div><div class=\"binding-wizard-actions\"><button id=\"liveDashboardBindingWizardPrimary\" class=\"primary\" type=\"button\">检查连接状态</button><button id=\"liveDashboardBindingWizardCheck\" type=\"button\">检查状态</button><button id=\"liveDashboardBindingWizardCancel\" class=\"danger\" type=\"button\">取消本次设置</button></div></div></div><div id=\"liveDashboardSourceConfigStatus\" class=\"source-config-status\">请选择直播间和账号。</div><div id=\"liveDashboardSourceConfigActions\" class=\"source-config-actions\"><button id=\"liveDashboardSourceDelete\" class=\"danger\" type=\"button\" hidden>\u5220\u9664\u8fde\u63a5</button><button id=\"liveDashboardSourceUnbind\" type=\"button\" hidden>\u89e3\u9664\u7ed1\u5b9a</button><button id=\"liveDashboardSourceCreateSession\" type=\"button\">\u65b0\u5efa\u72ec\u7acb\u4f1a\u8bdd</button><button id=\"liveDashboardSourceCancel\" type=\"button\">\u53d6\u6d88</button><button id=\"liveDashboardSourceSave\" class=\"primary\" type=\"button\">保存连接</button></div></section></div></div>",
-    "<footer class=\"drawer-footer\"><span id=\"liveDashboardDrawerSync\">等待同步</span><strong>本场结构化数据</strong></footer></div></div></aside>",
+    "<footer class=\"drawer-footer\"><span id=\"liveDashboardDrawerSync\">等待同步</span><div class=\"drawer-footer-actions\"><button id=\"liveDashboardDrawerUnbind\" class=\"footer-danger-button\" type=\"button\" hidden>解除绑定</button><strong>本场结构化数据</strong></div></footer></div></div></aside>",
   ].join("");
   shadowRoot.append(style, app);
   style.textContent += ".auto-upload-workspace{display:grid;gap:9px;margin-top:14px;padding:12px;border:1px solid #d9cfbd;border-radius:10px;background:#f8f5ed}.auto-upload-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}.auto-upload-kicker{display:block;color:#80796e;font-size:10px;font-weight:800;letter-spacing:.08em}.auto-upload-head h3{margin-top:3px}.auto-upload-badge{flex:0 0 auto;border-radius:999px;padding:4px 7px;background:#eee8dc;color:#5f594e;font-size:11px;font-weight:800}.auto-upload-badge.good{background:#e9f4ec;color:#3f7156}.auto-upload-badge.warn{background:#faeee3;color:#8a572e}.auto-upload-badge.bad{background:#faece9;color:#9f4c43}.auto-upload-target,.auto-upload-latest{min-height:34px;padding:8px 9px;border-left:2px solid #c9b791;background:#fffefa;color:#4f4b43;font-size:11px;line-height:1.5}.auto-upload-latest{border-left-color:#d8cfbe}.auto-upload-policy{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#4f4b43;font-size:11px;font-weight:800}.auto-upload-delay{display:flex;align-items:center;gap:5px}.auto-upload-delay input:disabled{opacity:.5;cursor:not-allowed}.auto-upload-delay input{width:62px;height:28px;border:1px solid #ded8ca;border-radius:7px;background:#fffefa;color:#161511;text-align:center;font:inherit;font-variant-numeric:tabular-nums}.auto-upload-delay span{color:#80796e}.auto-upload-retry{justify-self:end;height:34px;border:1px solid #9f4c43;border-radius:8px;padding:0 10px;background:#fffefa;color:#9f4c43;font-size:12px;font-weight:800;cursor:pointer}.auto-upload-retry:disabled{opacity:.55;cursor:wait}@media(max-width:768px){.auto-upload-policy{align-items:flex-start;flex-direction:column}.auto-upload-delay{width:100%}.auto-upload-delay input{flex:0 0 66px}}";
-  style.textContent += ".auto-upload-delay input{width:66px;height:44px;min-width:66px}.auto-upload-retry{min-height:44px}";
+  style.textContent += ".auto-upload-delay input{width:66px;height:44px;min-width:66px}.auto-upload-retry{min-height:44px}.drawer-footer{align-items:center}.drawer-footer-actions{display:flex;align-items:center;gap:8px;margin-left:auto}.footer-danger-button{height:30px;border:1px solid #c87a70;border-radius:8px;padding:0 9px;background:#fffefa;color:#9f4c43;font-size:11px;font-weight:800;cursor:pointer}.footer-danger-button:hover{background:#faece9}.footer-danger-button:disabled{cursor:wait;opacity:.6}";
+  style.textContent += ".binding-grid-single{grid-template-columns:1fr}.account-scope{display:grid;gap:4px;margin-top:10px;border:1px solid #ded8ca;border-radius:8px;padding:9px 10px;background:#f8f6f0}.account-scope-label{color:#80796e;font-size:10px;font-weight:800}.account-scope strong{color:#161511;font-size:12px}.account-scope span:last-child{color:#80796e;font-size:11px;line-height:1.4}";
   const refs = {
     app, host,
-    toggle: app.querySelector("#liveDashboardDrawerToggle"), close: app.querySelector("#liveDashboardDrawerClose"), status: app.querySelector("#liveDashboardDrawerStatus"), sourceType: app.querySelector("#liveDashboardDrawerSourceType"), title: app.querySelector("#liveDashboardDrawerTitle"), connectionMeta: app.querySelector("#liveDashboardDrawerConnectionMeta"), browserSession: app.querySelector("#liveDashboardDrawerBrowserSession"), connectionList: app.querySelector("#liveDashboardDrawerConnectionList"), addSource: app.querySelector("#liveDashboardDrawerAddSource"), compassView: app.querySelector("#liveDashboardDrawerCompass"), connectionOverview: app.querySelector("#liveDashboardDrawerConnectionOverview"), connectionOverviewTitle: app.querySelector("#liveDashboardDrawerConnectionOverviewTitle"), connectionOverviewCopy: app.querySelector("#liveDashboardDrawerConnectionOverviewCopy"), configView: app.querySelector("#liveDashboardDrawerSourceConfig"), configTitle: app.querySelector("#liveDashboardSourceConfigTitle"), start: app.querySelector("#liveDashboardDrawerStart"), end: app.querySelector("#liveDashboardDrawerEnd"), updated: app.querySelector("#liveDashboardDrawerUpdated"), metricsTitle: app.querySelector("#liveDashboardDrawerMetricsTitle"), metricsCount: app.querySelector("#liveDashboardDrawerMetricsCount"), metrics: app.querySelector("#liveDashboardDrawerMetrics"), sync: app.querySelector("#liveDashboardDrawerSync"), reconnect: app.querySelector("#liveDashboardDrawerReconnect"), openSession: app.querySelector("#liveDashboardDrawerOpenSession"), editSource: app.querySelector("#liveDashboardDrawerEditSource"), dataSheetField: app.querySelector("#liveDashboardDrawerDataSheetField"), dataSheet: app.querySelector("#liveDashboardDrawerDataSheet"), submissionStatus: app.querySelector("#liveDashboardDrawerSubmissionStatus"), submit: app.querySelector("#liveDashboardDrawerSubmit"), scheduleRefresh: app.querySelector("#liveDashboardDrawerScheduleRefresh"), scheduleList: app.querySelector("#liveDashboardDrawerScheduleList"), sourceTypeCompass: app.querySelector("#liveDashboardSourceTypeCompass"), sourceTypeQianchuan: app.querySelector("#liveDashboardSourceTypeQianchuan"), sourceTypeShop: app.querySelector("#liveDashboardSourceTypeShop"), sourceRoom: app.querySelector("#liveDashboardSourceRoom"), sourceAccount: app.querySelector("#liveDashboardSourceAccount"), sourceSessionLabel: app.querySelector("#liveDashboardSourceSessionLabel"), sourceBoundSession: app.querySelector("#liveDashboardSourceBoundSession"), sourceBoundSessionName: app.querySelector("#liveDashboardSourceBoundSessionName"), sourceBoundSessionCopy: app.querySelector("#liveDashboardSourceBoundSessionCopy"), sourceSessionModeField: app.querySelector("#liveDashboardSourceSessionModeField"), sourceUseCurrentSession: app.querySelector("#liveDashboardSourceUseCurrentSession"), sourceUseExistingSession: app.querySelector("#liveDashboardSourceUseExistingSession"), sourceUseNewSession: app.querySelector("#liveDashboardSourceUseNewSession"), sourceExistingSessionField: app.querySelector("#liveDashboardSourceExistingSessionField"), sourceNewSessionField: app.querySelector("#liveDashboardSourceNewSessionField"), sourceSessionSelect: app.querySelector("#liveDashboardSourceSessionSelect"), sourceSessionPolicy: app.querySelector("#liveDashboardSourceSessionPolicy"), sourceDelete: app.querySelector("#liveDashboardSourceDelete"), sourceUnbind: app.querySelector("#liveDashboardSourceUnbind"), sourceCreateSession: app.querySelector("#liveDashboardSourceCreateSession"), sourceConfigStatus: app.querySelector("#liveDashboardSourceConfigStatus"), sourceCancel: app.querySelector("#liveDashboardSourceCancel"), sourceSave: app.querySelector("#liveDashboardSourceSave"), sourceTypeSwitch: app.querySelector("#liveDashboardSourceTypeSwitch"), sourceScopeGrid: app.querySelector("#liveDashboardSourceScopeGrid"), sourceConfigActions: app.querySelector("#liveDashboardSourceConfigActions"), bindingWizard: app.querySelector("#liveDashboardBindingWizard"), bindingWizardIdentity: app.querySelector("#liveDashboardBindingWizardIdentity"), bindingWizardSession: app.querySelector("#liveDashboardBindingWizardSession"), bindingWizardSteps: app.querySelector("#liveDashboardBindingWizardSteps"), bindingWizardState: app.querySelector("#liveDashboardBindingWizardState"), bindingWizardTitle: app.querySelector("#liveDashboardBindingWizardTitle"), bindingWizardDetail: app.querySelector("#liveDashboardBindingWizardDetail"), bindingWizardAlert: app.querySelector("#liveDashboardBindingWizardAlert"), bindingWizardPrimary: app.querySelector("#liveDashboardBindingWizardPrimary"), bindingWizardCheck: app.querySelector("#liveDashboardBindingWizardCheck"), bindingWizardCancel: app.querySelector("#liveDashboardBindingWizardCancel"),
+    toggle: app.querySelector("#liveDashboardDrawerToggle"), close: app.querySelector("#liveDashboardDrawerClose"), status: app.querySelector("#liveDashboardDrawerStatus"), sourceType: app.querySelector("#liveDashboardDrawerSourceType"), title: app.querySelector("#liveDashboardDrawerTitle"), connectionMeta: app.querySelector("#liveDashboardDrawerConnectionMeta"), browserSession: app.querySelector("#liveDashboardDrawerBrowserSession"), connectionList: app.querySelector("#liveDashboardDrawerConnectionList"), addSource: app.querySelector("#liveDashboardDrawerAddSource"), compassView: app.querySelector("#liveDashboardDrawerCompass"), connectionOverview: app.querySelector("#liveDashboardDrawerConnectionOverview"), connectionOverviewTitle: app.querySelector("#liveDashboardDrawerConnectionOverviewTitle"), connectionOverviewCopy: app.querySelector("#liveDashboardDrawerConnectionOverviewCopy"), configView: app.querySelector("#liveDashboardDrawerSourceConfig"), configTitle: app.querySelector("#liveDashboardSourceConfigTitle"), start: app.querySelector("#liveDashboardDrawerStart"), end: app.querySelector("#liveDashboardDrawerEnd"), updated: app.querySelector("#liveDashboardDrawerUpdated"), metricsTitle: app.querySelector("#liveDashboardDrawerMetricsTitle"), metricsCount: app.querySelector("#liveDashboardDrawerMetricsCount"), metrics: app.querySelector("#liveDashboardDrawerMetrics"), sync: app.querySelector("#liveDashboardDrawerSync"), reconnect: app.querySelector("#liveDashboardDrawerReconnect"), openSession: app.querySelector("#liveDashboardDrawerOpenSession"), editSource: app.querySelector("#liveDashboardDrawerEditSource"), drawerUnbind: app.querySelector("#liveDashboardDrawerUnbind"), dataSheetField: app.querySelector("#liveDashboardDrawerDataSheetField"), dataSheet: app.querySelector("#liveDashboardDrawerDataSheet"), submissionStatus: app.querySelector("#liveDashboardDrawerSubmissionStatus"), submit: app.querySelector("#liveDashboardDrawerSubmit"), scheduleRefresh: app.querySelector("#liveDashboardDrawerScheduleRefresh"), scheduleList: app.querySelector("#liveDashboardDrawerScheduleList"), sourceTypeCompass: app.querySelector("#liveDashboardSourceTypeCompass"), sourceTypeQianchuan: app.querySelector("#liveDashboardSourceTypeQianchuan"), sourceTypeShop: app.querySelector("#liveDashboardSourceTypeShop"), sourceRoom: app.querySelector("#liveDashboardSourceRoom"), sourceAccount: app.querySelector("#liveDashboardSourceAccount"), sourceSessionLabel: app.querySelector("#liveDashboardSourceSessionLabel"), sourceBoundSession: app.querySelector("#liveDashboardSourceBoundSession"), sourceBoundSessionName: app.querySelector("#liveDashboardSourceBoundSessionName"), sourceBoundSessionCopy: app.querySelector("#liveDashboardSourceBoundSessionCopy"), sourceSessionModeField: app.querySelector("#liveDashboardSourceSessionModeField"), sourceUseCurrentSession: app.querySelector("#liveDashboardSourceUseCurrentSession"), sourceUseExistingSession: app.querySelector("#liveDashboardSourceUseExistingSession"), sourceUseNewSession: app.querySelector("#liveDashboardSourceUseNewSession"), sourceExistingSessionField: app.querySelector("#liveDashboardSourceExistingSessionField"), sourceNewSessionField: app.querySelector("#liveDashboardSourceNewSessionField"), sourceSessionSelect: app.querySelector("#liveDashboardSourceSessionSelect"), sourceSessionPolicy: app.querySelector("#liveDashboardSourceSessionPolicy"), sourceDelete: app.querySelector("#liveDashboardSourceDelete"), sourceUnbind: app.querySelector("#liveDashboardSourceUnbind"), sourceCreateSession: app.querySelector("#liveDashboardSourceCreateSession"), sourceConfigStatus: app.querySelector("#liveDashboardSourceConfigStatus"), sourceCancel: app.querySelector("#liveDashboardSourceCancel"), sourceSave: app.querySelector("#liveDashboardSourceSave"), sourceTypeSwitch: app.querySelector("#liveDashboardSourceTypeSwitch"), sourceScopeGrid: app.querySelector("#liveDashboardSourceScopeGrid"), sourceConfigActions: app.querySelector("#liveDashboardSourceConfigActions"), bindingWizard: app.querySelector("#liveDashboardBindingWizard"), bindingWizardIdentity: app.querySelector("#liveDashboardBindingWizardIdentity"), bindingWizardSession: app.querySelector("#liveDashboardBindingWizardSession"), bindingWizardSteps: app.querySelector("#liveDashboardBindingWizardSteps"), bindingWizardState: app.querySelector("#liveDashboardBindingWizardState"), bindingWizardTitle: app.querySelector("#liveDashboardBindingWizardTitle"), bindingWizardDetail: app.querySelector("#liveDashboardBindingWizardDetail"), bindingWizardAlert: app.querySelector("#liveDashboardBindingWizardAlert"), bindingWizardPrimary: app.querySelector("#liveDashboardBindingWizardPrimary"), bindingWizardCheck: app.querySelector("#liveDashboardBindingWizardCheck"), bindingWizardCancel: app.querySelector("#liveDashboardBindingWizardCancel"),
   };
   Object.assign(refs, {
     autoUploadWorkspace: app.querySelector("#liveDashboardAutoUploadWorkspace"),
@@ -1711,6 +1714,26 @@ function ensureLiveDashboardDrawer() {
     autoUploadDelay: app.querySelector("#liveDashboardAutoUploadDelay"),
     autoUploadLatest: app.querySelector("#liveDashboardAutoUploadLatest"),
     autoUploadRetry: app.querySelector("#liveDashboardAutoUploadRetry"),
+  });
+  // 连接身份已升级为“平台 + 全局账号”。保留隐藏 roomName 仅给旧服务端别名兼容，
+  // 不让运营在此选择直播间，实际目标由账号和排班时段在服务端判定。
+  refs.sourceRoom?.closest("label")?.remove();
+  refs.sourceScopeGrid?.classList.add("binding-grid-single");
+  const sourceConfigCopy = refs.configView?.querySelector(".source-config-copy");
+  if (sourceConfigCopy) {
+    sourceConfigCopy.textContent = "每个数据连接由“平台 + 全局账号”唯一确定；直播间由排班自动判定，浏览器会话只保存登录态和负责打开页面。";
+  }
+  if (refs.sourceConfigStatus) refs.sourceConfigStatus.textContent = "请选择已确认的全局账号。";
+  const accountScope = document.createElement("div");
+  accountScope.id = "liveDashboardSourceAccountScope";
+  accountScope.className = "account-scope";
+  accountScope.hidden = true;
+  accountScope.innerHTML = "<span class=\"account-scope-label\">可用排班直播间</span><strong id=\"liveDashboardSourceAccountScopeName\">—</strong><span id=\"liveDashboardSourceAccountScopeCopy\">直播间由排班自动判定。</span>";
+  refs.sourceScopeGrid?.after(accountScope);
+  Object.assign(refs, {
+    sourceAccountScope: accountScope,
+    sourceAccountScopeName: accountScope.querySelector("#liveDashboardSourceAccountScopeName"),
+    sourceAccountScopeCopy: accountScope.querySelector("#liveDashboardSourceAccountScopeCopy"),
   });
   refs.autoUploadTarget?.setAttribute("aria-live", "polite");
   refs.autoUploadLatest?.setAttribute("aria-live", "polite");
@@ -1748,8 +1771,16 @@ function ensureLiveDashboardDrawer() {
   refs.close.addEventListener("click", () => { setOpen(false); refs.toggle.focus(); });
   refs.addSource.addEventListener("click", () => openLiveDashboardSourceConfig({ isNew: true }));
   refs.editSource.addEventListener("click", () => openLiveDashboardSourceConfig());
-  refs.reconnect.addEventListener("click", () => reconnectLiveDashboardBinding());
+  refs.reconnect.addEventListener("click", () => {
+    const rebindConnectionId = liveDashboardRebindConnectionId();
+    if (rebindConnectionId) {
+      openLiveDashboardSourceConfig({ isNew: true, rebindConnectionId });
+      return;
+    }
+    reconnectLiveDashboardBinding();
+  });
   refs.openSession.addEventListener("click", () => openLiveDashboardSourceSession());
+  refs.drawerUnbind.addEventListener("click", () => unbindLiveDashboardSource({ trigger: refs.drawerUnbind }));
   refs.dataSheet.addEventListener("change", () => {
     liveDashboardBindingState.selectedManualDataSheetId = String(refs.dataSheet.value || "");
     liveDashboardSubmissionMessage(selectedLiveDashboardManualDataSheet());
@@ -1775,17 +1806,16 @@ function ensureLiveDashboardDrawer() {
   refs.sourceUseCurrentSession.addEventListener("click", () => selectSessionMode("current"));
   refs.sourceUseExistingSession.addEventListener("click", () => selectSessionMode("existing"));
   refs.sourceUseNewSession.addEventListener("click", () => selectSessionMode("new"));
-  refs.sourceRoom.addEventListener("change", () => {
-    liveDashboardSourceDraft.roomName = refs.sourceRoom.value;
-    liveDashboardSourceDraft.accountName = "";
-    liveDashboardSourceDraft.accountId = null;
-    renderLiveDashboardSourceConfig();
-  });
   refs.sourceAccount.addEventListener("change", () => {
-    liveDashboardSourceDraft.accountName = refs.sourceAccount.value;
-    liveDashboardSourceDraft.accountId = liveDashboardAccountIdForRoom(
-      liveDashboardSourceDraft.roomName,
-      liveDashboardSourceDraft.accountName
+    const account = liveDashboardAccountById(refs.sourceAccount.value);
+    const previousAccountId = Number(liveDashboardSourceDraft.accountId) || null;
+    liveDashboardSourceDraft.accountName = account?.displayName || "";
+    liveDashboardSourceDraft.accountId = Number(account?.id) || null;
+    liveDashboardSourceDraft.roomName = liveDashboardLegacyRoomNameForAccount(
+      liveDashboardSourceDraft.accountId,
+      previousAccountId === liveDashboardSourceDraft.accountId
+        ? liveDashboardSourceDraft.roomName
+        : ""
     );
     renderLiveDashboardSourceConfig();
   });
@@ -1852,29 +1882,77 @@ function normalizeLiveDashboardBindingRooms(rooms = []) {
     .sort((left, right) => left.slotIndex - right.slotIndex || left.name.localeCompare(right.name, "zh-Hans-CN"));
 }
 
-function liveDashboardAccountOptionsForRoom(roomName = "", historicalAccountName = "") {
-  const normalizedRoomName = String(roomName || "").trim();
-  const room = liveDashboardBindingState.rooms.find(
-    (candidate) => candidate.name === normalizedRoomName
-  );
-  const accountNames = Array.isArray(room?.accountNames)
-    ? [...room.accountNames]
-    : [];
-  const historical = String(historicalAccountName || "").trim();
-  if (historical && !accountNames.includes(historical)) accountNames.push(historical);
-  return accountNames;
+function normalizeLiveDashboardBindingAccounts(accounts = []) {
+  const seen = new Set();
+  return (Array.isArray(accounts) ? accounts : [])
+    .map((account) => ({
+      id: Number(account?.id),
+      displayName: String(account?.displayName ?? account?.display_name ?? "").trim(),
+      status: String(account?.status || "").trim(),
+      roomNames: (Array.isArray(account?.roomNames) ? account.roomNames : account?.room_names || [])
+        .map((roomName) => String(roomName || "").trim())
+        .filter(Boolean),
+    }))
+    .filter((account) => {
+      if (!Number.isSafeInteger(account.id) || account.id <= 0 || !account.displayName || account.status !== "confirmed") {
+        return false;
+      }
+      if (seen.has(account.id)) return false;
+      seen.add(account.id);
+      return true;
+    })
+    .map((account) => ({
+      ...account,
+      roomNames: [...new Set(account.roomNames)],
+    }))
+    .sort((left, right) => left.displayName.localeCompare(right.displayName, "zh-Hans-CN") || left.id - right.id);
 }
 
-function liveDashboardAccountIdForRoom(roomName = "", accountName = "") {
-  const room = liveDashboardBindingState.rooms.find(
-    (candidate) => candidate.name === String(roomName || "").trim()
-  );
-  const account = (Array.isArray(room?.accounts) ? room.accounts : []).find(
-    (candidate) => candidate.displayName === String(accountName || "").trim()
-  );
-  return Number.isSafeInteger(Number(account?.id)) && Number(account.id) > 0
-    ? Number(account.id)
-    : null;
+function liveDashboardAccountById(accountId) {
+  const normalizedAccountId = Number(accountId);
+  if (!Number.isSafeInteger(normalizedAccountId) || normalizedAccountId <= 0) return null;
+  return liveDashboardBindingState.accounts.find((account) => account.id === normalizedAccountId) || null;
+}
+
+function liveDashboardAccountRoomNames(accountId, historicalRoomName = "") {
+  const normalizedAccountId = Number(accountId);
+  const names = [];
+  const account = liveDashboardAccountById(normalizedAccountId);
+  if (account?.roomNames?.length) names.push(...account.roomNames);
+  liveDashboardBindingState.rooms.forEach((room) => {
+    if ((room.accounts || []).some((candidate) => Number(candidate.id) === normalizedAccountId)) {
+      names.push(room.name);
+    }
+  });
+  const historical = String(historicalRoomName || "").trim();
+  if (historical) names.push(historical);
+  return [...new Set(names.filter(Boolean))];
+}
+
+function liveDashboardLegacyRoomNameForAccount(accountId, historicalRoomName = "") {
+  const roomNames = liveDashboardAccountRoomNames(accountId, historicalRoomName);
+  const historical = String(historicalRoomName || "").trim();
+  return roomNames.includes(historical) ? historical : roomNames[0] || "";
+}
+
+function liveDashboardAccountOptions(selectedSource = null) {
+  const accounts = [...liveDashboardBindingState.accounts];
+  const selectedId = Number(liveDashboardSourceDraft.accountId || selectedSource?.accountId);
+  const selectedName = String(liveDashboardSourceDraft.accountName || selectedSource?.accountName || "").trim();
+  if (
+    Number.isSafeInteger(selectedId) &&
+    selectedId > 0 &&
+    selectedName &&
+    !accounts.some((account) => account.id === selectedId)
+  ) {
+    accounts.push({
+      id: selectedId,
+      displayName: selectedName,
+      status: "legacy",
+      roomNames: liveDashboardAccountRoomNames(selectedId, liveDashboardSourceDraft.roomName || selectedSource?.roomName),
+    });
+  }
+  return accounts.sort((left, right) => left.displayName.localeCompare(right.displayName, "zh-Hans-CN") || left.id - right.id);
 }
 
 function currentLiveDashboardRoomId() {
@@ -1947,9 +2025,8 @@ function liveDashboardSourceTypeLabel(sourceType = "") {
 }
 
 function liveDashboardSourceLabel(source = {}) {
-  const roomName = String(source.roomName || "").trim();
   const accountName = String(source.accountName || "").trim();
-  return [roomName || "未命名直播间", accountName || "未选账号"].join(" · ");
+  return accountName || "未选账号";
 }
 
 function liveDashboardSessionContext() {
@@ -2014,36 +2091,28 @@ function liveDashboardConnectionSortRank(source = {}) {
   return 4;
 }
 
-function liveDashboardConnectionRooms(sources = []) {
+function liveDashboardConnectionGroups(sources = []) {
   const groups = new Map();
   sources.forEach((source) => {
-    const roomName = liveDashboardRoomName(source);
-    const group = groups.get(roomName) || { roomName, sources: [] };
+    const sourceType = String(source.sourceType || "").trim();
+    const group = groups.get(sourceType) || { sourceType, sources: [] };
     group.sources.push(source);
-    groups.set(roomName, group);
+    groups.set(sourceType, group);
   });
-  const selectedRoomName = liveDashboardRoomName(selectedLiveDashboardDataSource());
-  const currentPageRoomName = liveDashboardRoomName(
-    sources.find((source) => isSelectedLiveDashboardPageConnected(source))
-  );
-  const roomRank = (roomName) => {
-    if (roomName === selectedRoomName) return 0;
-    if (roomName === currentPageRoomName) return 1;
-    return 2;
-  };
   return Array.from(groups.values())
     .map((group) => ({
       ...group,
       sources: group.sources.sort((left, right) => {
         const rankDifference = liveDashboardConnectionSortRank(left) - liveDashboardConnectionSortRank(right);
         if (rankDifference) return rankDifference;
-        return liveDashboardSourceTypeLabel(left.sourceType)
-          .localeCompare(liveDashboardSourceTypeLabel(right.sourceType), "zh-CN") ||
-          String(left.accountName || "").localeCompare(String(right.accountName || ""), "zh-CN");
+        return String(left.accountName || "").localeCompare(String(right.accountName || ""), "zh-CN");
       }),
     }))
     .sort((left, right) =>
-      roomRank(left.roomName) - roomRank(right.roomName) || left.roomName.localeCompare(right.roomName, "zh-CN")
+      liveDashboardSourceTypeLabel(left.sourceType).localeCompare(
+        liveDashboardSourceTypeLabel(right.sourceType),
+        "zh-CN"
+      )
     );
 }
 
@@ -2062,24 +2131,21 @@ function liveDashboardConnectionButton(source, { pinned = false } = {}) {
 
   const name = document.createElement("span");
   name.className = "connection-tab-name";
-  name.textContent = pinned
-    ? liveDashboardRoomName(source)
-    : [liveDashboardSourceTypeLabel(source.sourceType), source.accountName || "未选账号"].join(" · ");
+  name.textContent = source.accountName || "未选账号";
 
   const meta = document.createElement("span");
   meta.className = "connection-tab-meta";
   const dot = document.createElement("i");
   dot.className = "connection-dot " + state.tone;
   const label = document.createElement("span");
-  label.textContent = pinned
-    ? [liveDashboardSourceTypeLabel(source.sourceType), source.accountName || "未选账号", state.label].join(" · ")
-    : state.label;
+  label.textContent = [liveDashboardSourceTypeLabel(source.sourceType), state.label].join(" · ");
   meta.append(dot, label);
   button.append(name, meta);
   button.addEventListener("click", () => {
     liveDashboardBindingState.selectedSourceId = source.id;
+    liveDashboardBindingState.rebindRequiredSourceId = "";
     liveDashboardBindingState.selectedManualDataSheetId = "";
-    liveDashboardBindingState.expandedRoomNames.add(liveDashboardRoomName(source));
+    persistLiveDashboardSelectedSource().catch(() => {});
     liveDashboardDrawer?.setView("data");
     loadLiveDashboardBinding().catch(() => {});
   });
@@ -2134,8 +2200,11 @@ function selectedLiveDashboardDataSource() {
   const sources = Array.isArray(liveDashboardBindingState.sources)
     ? liveDashboardBindingState.sources
     : [];
+  if (liveDashboardBindingState.selectedSourceId) {
+    return sources.find((source) => source.id === liveDashboardBindingState.selectedSourceId) || null;
+  }
+  if (liveDashboardBindingState.rebindRequiredSourceId) return null;
   return (
-    sources.find((source) => source.id === liveDashboardBindingState.selectedSourceId) ||
     currentLiveDashboardDataSource() ||
     sources.find((source) => source.sourceType === "compass") ||
     sources[0] ||
@@ -2155,6 +2224,31 @@ function liveDashboardExecutorForSource(source = {}) {
           : executor.roomName === source.roomName && executor.accountName === source.accountName)
     ) || null
   );
+}
+
+function liveDashboardRebindConnectionId() {
+  const sourceId = String(liveDashboardBindingState.rebindRequiredSourceId || "").trim();
+  const match = /^connection:(\d+)$/.exec(sourceId);
+  const connectionId = Number(match?.[1]);
+  return Number.isSafeInteger(connectionId) && connectionId > 0 ? connectionId : null;
+}
+
+async function restoreLiveDashboardSelectedSource() {
+  if (liveDashboardSelectedSourceRestored) return;
+  liveDashboardSelectedSourceRestored = true;
+  const stored = await chrome.storage.local.get(LIVE_DASHBOARD_SELECTED_SOURCE_STORAGE_KEY);
+  const selection = stored?.[LIVE_DASHBOARD_SELECTED_SOURCE_STORAGE_KEY] || {};
+  liveDashboardBindingState.selectedSourceId = String(selection.selectedSourceId || "").trim();
+  liveDashboardBindingState.rebindRequiredSourceId = String(selection.rebindRequiredSourceId || "").trim();
+}
+
+async function persistLiveDashboardSelectedSource() {
+  await chrome.storage.local.set({
+    [LIVE_DASHBOARD_SELECTED_SOURCE_STORAGE_KEY]: {
+      selectedSourceId: String(liveDashboardBindingState.selectedSourceId || "").trim(),
+      rebindRequiredSourceId: String(liveDashboardBindingState.rebindRequiredSourceId || "").trim(),
+    },
+  });
 }
 
 function liveDashboardDataScope(source = selectedLiveDashboardDataSource()) {
@@ -2203,6 +2297,7 @@ function normalizeLiveDashboardSchedules(entries = []) {
       id: String(entry?.id || ""),
       roomName: String(entry?.roomName || entry?.room_name || "").trim(),
       accountName: String(entry?.accountName || entry?.account_name || "").trim(),
+      accountId: Number(entry?.accountId ?? entry?.account_id) || null,
       scheduleDate: String(entry?.scheduleDate || entry?.schedule_date || "").slice(0, 10),
       hostNames: Array.isArray(entry?.hostNames || entry?.host_names)
         ? entry.hostNames || entry.host_names
@@ -2248,7 +2343,30 @@ function liveDashboardScheduleScope() {
   return {
     roomName: String(source?.roomName || "").trim(),
     accountName: String(source?.accountName || "").trim(),
+    accountId: Number(source?.accountId) || null,
   };
+}
+
+function liveDashboardSchedulesForScope({ roomName = "", accountName = "", accountId = null } = {}) {
+  const canonicalAccountId = Number(accountId);
+  const hasCanonicalAccountId = Number.isSafeInteger(canonicalAccountId) && canonicalAccountId > 0;
+  return liveDashboardBindingState.schedules
+    .filter((entry) => hasCanonicalAccountId
+      ? Number(entry.accountId) === canonicalAccountId
+      : entry.roomName === roomName && entry.accountName === accountName)
+    .map((entry) => ({ ...entry, ...liveDashboardScheduleTimes(entry) }))
+    .filter((entry) => Number.isFinite(entry.startAt) && Number.isFinite(entry.endAt))
+    .sort((left, right) => left.startAt - right.startAt || left.endAt - right.endAt || left.id.localeCompare(right.id));
+}
+
+function currentLiveDashboardSchedule(entries = [], now = new Date()) {
+  const nowAt = now instanceof Date ? now.getTime() : Number(now);
+  return entries.find((entry) => entry.startAt <= nowAt && nowAt < entry.endAt) || null;
+}
+
+function nextLiveDashboardSchedule(entries = [], now = new Date()) {
+  const nowAt = now instanceof Date ? now.getTime() : Number(now);
+  return entries.find((entry) => entry.startAt > nowAt) || null;
 }
 
 function selectedLiveDashboardManualDataSheet() {
@@ -2638,9 +2756,9 @@ function renderLiveDashboardSchedule() {
   const refs = liveDashboardDrawer?.refs;
   if (!refs?.scheduleList) return;
   renderLiveDashboardManualDataSheets();
-  const { roomName, accountName } = liveDashboardScheduleScope();
+  const { roomName, accountName, accountId } = liveDashboardScheduleScope();
   refs.scheduleList.textContent = "";
-  if (!roomName || !accountName) {
+  if (!accountName) {
     refs.scheduleList.className = "schedule-list";
     const empty = document.createElement("div");
     empty.className = "schedule-current-empty";
@@ -2649,17 +2767,10 @@ function renderLiveDashboardSchedule() {
     liveDashboardSubmissionMessage(null);
     return;
   }
-  const matches = liveDashboardBindingState.schedules.filter(
-    (entry) => entry.roomName === roomName && entry.accountName === accountName
-  );
-  const scheduleModel = globalThis.LiveDashboardSubmission;
+  const matches = liveDashboardSchedulesForScope({ roomName, accountName, accountId });
   const now = new Date();
-  const current = scheduleModel?.currentSchedule
-    ? scheduleModel.currentSchedule(matches, { roomName, accountName }, now)
-    : null;
-  const next = scheduleModel?.nextSchedule
-    ? scheduleModel.nextSchedule(matches, { roomName, accountName }, now)
-    : null;
+  const current = currentLiveDashboardSchedule(matches, now);
+  const next = nextLiveDashboardSchedule(matches, now);
 
   refs.scheduleList.className = "schedule-list";
   if (current) {
@@ -2689,7 +2800,8 @@ function renderLiveDashboardSchedule() {
   if (next) {
     const hint = document.createElement("div");
     hint.className = "schedule-next-hint";
-    hint.textContent = "下一场：" + liveDashboardScheduleText(next) + " · " + (next.hostNames.filter(Boolean).join(" / ") || "未安排主播");
+    hint.textContent = "下一场：" + liveDashboardScheduleText(next) + " · " +
+      [next.hostNames.filter(Boolean).join(" / ") || "未安排主播", next.roomName].filter(Boolean).join(" · ");
     refs.scheduleList.appendChild(hint);
   } else if (!current && !matches.length) {
     const hint = document.createElement("div");
@@ -2725,55 +2837,14 @@ function renderLiveDashboardConnectionList() {
     refs.connectionList.appendChild(current);
   }
 
-  const rooms = liveDashboardConnectionRooms(sources);
-  const listLabel = document.createElement("div");
-  listLabel.className = "connection-group";
-  listLabel.textContent = "直播间（" + rooms.length + "）";
-  refs.connectionList.appendChild(listLabel);
-
-  rooms.forEach((room) => {
-    const expanded = liveDashboardBindingState.expandedRoomNames.has(room.roomName);
-    const roomButton = document.createElement("button");
-    roomButton.type = "button";
-    roomButton.className = "connection-room";
-    roomButton.setAttribute("aria-expanded", String(expanded));
-    roomButton.setAttribute("aria-label", room.roomName + "，" + room.sources.length + " 条数据连接");
-    roomButton.title = room.roomName + " · " + room.sources.length + " 条数据连接";
-
-    const name = document.createElement("span");
-    name.className = "connection-room-name";
-    name.textContent = room.roomName;
-    const count = document.createElement("span");
-    count.className = "connection-room-count";
-    count.textContent = String(room.sources.length);
-    const toggle = document.createElement("span");
-    toggle.className = "connection-room-toggle";
-    toggle.setAttribute("aria-hidden", "true");
-    toggle.textContent = expanded ? "⌄" : "›";
-    roomButton.append(name, count, toggle);
-    roomButton.addEventListener("click", () => {
-      if (liveDashboardBindingState.expandedRoomNames.has(room.roomName)) {
-        liveDashboardBindingState.expandedRoomNames.delete(room.roomName);
-      } else {
-        liveDashboardBindingState.expandedRoomNames.add(room.roomName);
-      }
-      renderLiveDashboardConnectionList();
-    });
-    refs.connectionList.appendChild(roomButton);
-
-    if (!expanded) return;
-    const items = document.createElement("div");
-    items.className = "connection-room-items";
-    const roomSources = room.sources.filter((source) => source.id !== currentPageSource?.id);
-    if (!roomSources.length) {
-      const copy = document.createElement("div");
-      copy.className = "connection-room-empty";
-      copy.textContent = "当前页已置顶";
-      items.appendChild(copy);
-    } else {
-      roomSources.forEach((source) => items.appendChild(liveDashboardConnectionButton(source)));
-    }
-    refs.connectionList.appendChild(items);
+  liveDashboardConnectionGroups(sources).forEach((group) => {
+    const groupLabel = document.createElement("div");
+    groupLabel.className = "connection-group";
+    groupLabel.textContent = liveDashboardSourceTypeLabel(group.sourceType) + "（" + group.sources.length + "）";
+    refs.connectionList.appendChild(groupLabel);
+    group.sources
+      .filter((source) => source.id !== currentPageSource?.id)
+      .forEach((source) => refs.connectionList.appendChild(liveDashboardConnectionButton(source)));
   });
 }
 
@@ -2782,6 +2853,8 @@ function renderLiveDashboardBinding() {
   if (!drawer?.refs) return;
   const { refs } = drawer;
   const selected = selectedLiveDashboardDataSource();
+  const rebindConnectionId = liveDashboardRebindConnectionId();
+  const rebindRequired = Boolean(liveDashboardBindingState.rebindRequiredSourceId);
   const unbound = selected?.bindingStatus === "unbound";
   const isCurrentSession = isCurrentLiveDashboardConnection(selected);
   refs.browserSession.textContent = liveDashboardCurrentBrowserSessionMeta();
@@ -2791,6 +2864,7 @@ function renderLiveDashboardBinding() {
   renderLiveDashboardConnectionList();
   renderLiveDashboardAutoUpload();
   refs.editSource.hidden = !selected;
+  refs.drawerUnbind.hidden = true;
   if (liveDashboardBindingState.error) {
     refs.sourceType.textContent = "数据连接";
     refs.title.textContent = selected ? liveDashboardSourceLabel(selected) : "系统连接不可用";
@@ -2802,6 +2876,23 @@ function renderLiveDashboardBinding() {
     refs.openSession.hidden = true;
     return;
   }
+  if (rebindRequired) {
+    refs.sourceType.textContent = "数据连接";
+    refs.title.textContent = "需要重新绑定";
+    refs.connectionMeta.textContent = "该连接已在工作台完成账号迁移";
+    refs.status.textContent = "待重新绑定";
+    refs.status.className = "status bad";
+    refs.reconnect.hidden = !rebindConnectionId;
+    refs.reconnect.textContent = "确认重新绑定";
+    refs.openSession.hidden = true;
+    refs.connectionOverviewTitle.textContent = "重新绑定数据连接";
+    refs.connectionOverviewCopy.textContent = rebindConnectionId
+      ? "浏览器登录态和页面不会改动。请选择平台和全局账号后，确认将当前页重新绑定到迁移后的规范连接。"
+      : "此旧来源没有稳定连接 ID，不能安全自动改选其他连接。请重新添加平台和全局账号后再连接当前页。";
+    if (drawer.activeView !== "config") drawer.setView("data");
+    renderLiveDashboardSchedule();
+    return;
+  }
   if (!selected) {
     refs.sourceType.textContent = "数据连接";
     refs.title.textContent = "未选择连接";
@@ -2811,7 +2902,7 @@ function renderLiveDashboardBinding() {
     refs.reconnect.hidden = true;
     refs.openSession.hidden = true;
     refs.connectionOverviewTitle.textContent = "添加数据连接";
-    refs.connectionOverviewCopy.textContent = "从左下角添加平台、直播间和账号，再把当前页面连接到对应账号会话。";
+    refs.connectionOverviewCopy.textContent = "从左下角添加平台和全局账号，再把当前页面连接到对应账号会话。";
     if (drawer.activeView !== "config") drawer.setView("data");
     renderLiveDashboardSchedule();
     return;
@@ -2827,6 +2918,7 @@ function renderLiveDashboardBinding() {
   refs.openSession.hidden = unbound || isCurrentSession || !selected.sessionContainerId;
   refs.reconnect.hidden = !samePlatform || (!unbound && !isCurrentSession);
   refs.reconnect.textContent = unbound ? "连接当前页" : "更新网址";
+  refs.drawerUnbind.hidden = unbound || !isCurrentSession;
 
   refs.connectionOverviewTitle.textContent = platformLabel + " · " + liveDashboardSourceLabel(selected);
   if (unbound) {
@@ -3132,13 +3224,19 @@ async function cancelLiveDashboardBindingWizard() {
 async function createLiveDashboardSourceSession() {
   const refs = liveDashboardDrawer?.refs;
   if (!refs) return;
-  const roomName = String(refs.sourceRoom.value || "").trim();
-  const accountName = String(refs.sourceAccount.value || "").trim();
+  const account = liveDashboardAccountById(refs.sourceAccount.value);
+  const accountId = Number(account?.id) || null;
+  const accountName = String(account?.displayName || "").trim();
+  const roomName = liveDashboardLegacyRoomNameForAccount(
+    accountId,
+    liveDashboardSourceDraft.roomName
+  );
   const sessionMode = liveDashboardSourceDraft.sessionMode;
-  if (!roomName || !accountName) {
-    refs.sourceConfigStatus.textContent = "请先选择直播间和账号。";
+  if (!accountId || !accountName) {
+    refs.sourceConfigStatus.textContent = "请先选择全局账号。";
     return;
   }
+  liveDashboardSourceDraft = { ...liveDashboardSourceDraft, accountId, accountName, roomName };
   if (sessionMode === "current") {
     refs.sourceConfigStatus.textContent = "当前浏览器会话直接连接当前页，无需新建会话。";
     return;
@@ -3158,7 +3256,7 @@ async function createLiveDashboardSourceSession() {
     }
     const reservation = await sendRuntimeMessage({
       type: "LIVE_DASHBOARD_SOURCE_RESERVE",
-      payload: { sourceType, roomName, accountName },
+      payload: { sourceType, roomName, accountName, accountId },
     });
     const source = reservation.data?.source;
     if (!source?.id) throw new Error("待绑定数据连接创建失败");
@@ -3167,7 +3265,7 @@ async function createLiveDashboardSourceSession() {
     if (source.bindingStatus === "bound") {
       throw new Error("该数据连接已绑定账号会话，请在所属会话中更新页面网址");
     }
-    const sourceLabel = liveDashboardSourceLabel({ roomName, accountName });
+    const sourceLabel = liveDashboardSourceLabel({ accountName });
     const platformLabel = sourceType === "qianchuan" ? "千川" : sourceType === "shop" ? "抖店" : "罗盘";
     let containerId = "";
     let sessionLabel = "";
@@ -3175,7 +3273,7 @@ async function createLiveDashboardSourceSession() {
       containerId = selectedSession.id;
       sessionLabel = selectedSession.label || "所选账号会话";
     } else {
-      const defaultLabel = [roomName, accountName, platformLabel].join(" · ");
+      const defaultLabel = [accountName, platformLabel].join(" · ");
       const response = await sendRuntimeMessage({
         type: "BROWSER_SESSION_CONTAINER_CREATE",
         payload: {
@@ -3192,7 +3290,7 @@ async function createLiveDashboardSourceSession() {
     try {
       await sendRuntimeMessage({
         type: "BROWSER_SESSION_CONTAINER_BEGIN_PAIRING",
-        payload: { containerId, site: sourceType, sourceType, roomName, accountName, reservationToken },
+        payload: { containerId, site: sourceType, sourceType, roomName, accountName, accountId, reservationToken },
       });
     } catch (error) {
       pairingError = error;
@@ -3222,11 +3320,22 @@ async function createLiveDashboardSourceSession() {
   }
 }
 
-async function unbindLiveDashboardSource() {
+async function unbindLiveDashboardSource({ trigger = null } = {}) {
   const refs = liveDashboardDrawer?.refs;
   const source = selectedLiveDashboardDataSource();
   if (!refs || !source?.id) return;
-  refs.sourceUnbind.disabled = true;
+  const label = [
+    liveDashboardSourceTypeLabel(source.sourceType),
+    source.roomName,
+    source.accountName,
+  ].filter(Boolean).join(" · ");
+  const confirmed = globalThis.confirm(
+    "确定解除“" + label + "”吗？\n解除后该账号不再自动上传，需重新绑定才能恢复。不会删除账号会话、浏览器登录态或历史数据。"
+  );
+  if (!confirmed) return;
+  const controls = [refs.sourceUnbind, refs.drawerUnbind, trigger].filter(Boolean);
+  controls.forEach((control) => { control.disabled = true; });
+  refs.sync.textContent = "正在解除数据连接…";
   try {
     const response = await sendRuntimeMessage({
       type: "BROWSER_SESSION_CONNECTION_UNBIND",
@@ -3243,9 +3352,11 @@ async function unbindLiveDashboardSource() {
     };
     renderLiveDashboardSourceConfig();
   } catch (error) {
-    refs.sourceConfigStatus.textContent = error.message || "解除绑定失败";
+    const message = error.message || "解除绑定失败";
+    refs.sourceConfigStatus.textContent = message;
+    refs.sync.textContent = message;
   } finally {
-    refs.sourceUnbind.disabled = false;
+    controls.forEach((control) => { control.disabled = false; });
   }
 }
 
@@ -3270,7 +3381,9 @@ async function deleteLiveDashboardSource() {
       payload: { sourceId: source.id },
     });
     liveDashboardBindingState.selectedSourceId = "";
+    liveDashboardBindingState.rebindRequiredSourceId = "";
     liveDashboardBindingState.selectedManualDataSheetId = "";
+    persistLiveDashboardSelectedSource().catch(() => {});
     liveDashboardSourceDraft = {};
     await loadLiveDashboardBinding();
     liveDashboardDrawer.setView("data");
@@ -3290,15 +3403,15 @@ function renderLiveDashboardSourceConfig() {
   }
   const sourceType = liveDashboardSourceDraft.sourceType;
   const isBound = liveDashboardSourceDraft.bindingStatus === "bound";
+  const isRebind = Number.isSafeInteger(Number(liveDashboardSourceDraft.rebindConnectionId)) &&
+    Number(liveDashboardSourceDraft.rebindConnectionId) > 0;
   const sessionMode = liveDashboardSourceDraft.sessionMode || "current";
-  const hasConnectionScope = Boolean(
-    String(liveDashboardSourceDraft.roomName || "").trim() &&
-      String(liveDashboardSourceDraft.accountName || "").trim()
-  );
   const platformLabel = liveDashboardSourceTypeLabel(sourceType);
   const matchesCurrentPage = liveDashboardPageMatchesDraft(sourceType);
   const selectedSource = selectedLiveDashboardDataSource();
-  refs.configTitle.textContent = liveDashboardSourceDraft.id ? "编辑数据连接" : "添加数据连接";
+  refs.configTitle.textContent = isRebind
+    ? "重新绑定数据连接"
+    : liveDashboardSourceDraft.id ? "编辑数据连接" : "添加数据连接";
   [
     [refs.sourceTypeCompass, "compass"],
     [refs.sourceTypeQianchuan, "qianchuan"],
@@ -3308,43 +3421,38 @@ function renderLiveDashboardSourceConfig() {
     button.setAttribute("aria-pressed", String(active));
     button.disabled = isBound;
   });
-  setLiveDashboardBindingOptions(
-    refs.sourceRoom,
-    liveDashboardBindingState.rooms.map((room) => ({
-      value: room.name,
-      label: room.slotIndex ? room.name + "（直播间 " + room.slotIndex + "）" : room.name,
-    })),
-    liveDashboardSourceDraft.roomName,
-    liveDashboardBindingState.rooms.length ? "请选择直播间" : "未读取到系统直播间"
-  );
-  refs.sourceRoom.disabled = isBound;
-  const historicalAccountName =
-    selectedSource?.roomName === liveDashboardSourceDraft.roomName
-      ? selectedSource.accountName
-      : "";
-  const accountNames = liveDashboardAccountOptionsForRoom(
-    liveDashboardSourceDraft.roomName,
-    historicalAccountName
-  );
-  const selectedAccountName = accountNames.includes(liveDashboardSourceDraft.accountName)
-    ? liveDashboardSourceDraft.accountName
-    : accountNames[0] || "";
-  liveDashboardSourceDraft.accountName = selectedAccountName;
-  liveDashboardSourceDraft.accountId = liveDashboardAccountIdForRoom(
-    liveDashboardSourceDraft.roomName,
-    selectedAccountName
-  ) || (selectedSource?.accountName === selectedAccountName
-    ? Number(selectedSource.accountId) || null
-    : null);
+  const accounts = liveDashboardAccountOptions(selectedSource);
+  const selectedAccount = accounts.find(
+    (account) => account.id === Number(liveDashboardSourceDraft.accountId)
+  ) || null;
+  if (selectedAccount) {
+    liveDashboardSourceDraft.accountId = selectedAccount.id;
+    liveDashboardSourceDraft.accountName = selectedAccount.displayName;
+    liveDashboardSourceDraft.roomName = liveDashboardLegacyRoomNameForAccount(
+      selectedAccount.id,
+      liveDashboardSourceDraft.roomName
+    );
+  }
   setLiveDashboardBindingOptions(
     refs.sourceAccount,
-    accountNames.map((accountName) => ({ value: accountName, label: accountName })),
-    selectedAccountName,
-    liveDashboardSourceDraft.roomName
-      ? "该直播间尚未配置账号"
-      : "请先选择直播间"
+    accounts.map((account) => ({ value: account.id, label: account.displayName })),
+    selectedAccount?.id || "",
+    accounts.length ? "请选择全局账号" : "未读取到已确认账号"
   );
-  refs.sourceAccount.disabled = isBound || !accountNames.length;
+  refs.sourceAccount.disabled = isBound || !accounts.length;
+  const accountRoomNames = selectedAccount
+    ? liveDashboardAccountRoomNames(selectedAccount.id, liveDashboardSourceDraft.roomName)
+    : [];
+  refs.sourceAccountScope.hidden = !selectedAccount;
+  refs.sourceAccountScopeName.textContent = accountRoomNames.length
+    ? accountRoomNames.join("、")
+    : "尚未关联直播间";
+  refs.sourceAccountScopeCopy.textContent = accountRoomNames.length
+    ? "创建连接后，服务端会按账号和排班时段自动判定数据单。"
+    : "暂未关联排班范围；仍可连接，后续由排班和实际时间自动判定数据单。";
+  const hasSelectedAccount = Boolean(
+    selectedAccount && String(liveDashboardSourceDraft.accountName || "").trim()
+  );
   const boundSessionLabel = String(
     liveDashboardSourceDraft.sessionLabel ||
       (selectedSource?.sessionContainer?.mode === "shared" ? "默认浏览器" : "")
@@ -3352,7 +3460,7 @@ function renderLiveDashboardSourceConfig() {
   refs.sourceBoundSession.hidden = !isBound;
   refs.sourceBoundSessionName.textContent = boundSessionLabel;
   refs.sourceBoundSessionCopy.textContent = "此连接的页面只能在“" + boundSessionLabel + "”中打开、更新和提交。";
-  refs.sourceSessionModeField.hidden = isBound;
+  refs.sourceSessionModeField.hidden = isBound || isRebind;
   refs.sourceSessionLabel.value = sessionMode === "new" ? liveDashboardSourceDraft.sessionLabel || "" : "";
 
   [
@@ -3380,18 +3488,18 @@ function renderLiveDashboardSourceConfig() {
     isBound ? "" : liveDashboardSourceDraft.sessionContainerId,
     validSessions.length ? "请选择独立会话" : "暂无可用独立会话"
   );
-  refs.sourceExistingSessionField.hidden = isBound || sessionMode !== "existing";
-  refs.sourceNewSessionField.hidden = isBound || sessionMode !== "new";
-  refs.sourceCreateSession.hidden = isBound || sessionMode === "current" || sessionMode === "bound";
+  refs.sourceExistingSessionField.hidden = isBound || isRebind || sessionMode !== "existing";
+  refs.sourceNewSessionField.hidden = isBound || isRebind || sessionMode !== "new";
+  refs.sourceCreateSession.hidden = isBound || isRebind || sessionMode === "current" || sessionMode === "bound";
   refs.sourceCreateSession.textContent = sessionMode === "existing"
     ? "预留连接并打开会话"
     : "创建会话并预留连接";
   refs.sourceCreateSession.disabled =
-    !hasConnectionScope ||
+    !hasSelectedAccount ||
     (sessionMode === "existing" && !liveDashboardSourceDraft.sessionContainerId);
   refs.sourceSave.hidden = isBound || sessionMode !== "current";
-  refs.sourceSave.textContent = "连接当前页";
-  refs.sourceSave.disabled = !matchesCurrentPage || !hasConnectionScope;
+  refs.sourceSave.textContent = isRebind ? "确认重新绑定当前页" : "连接当前页";
+  refs.sourceSave.disabled = !matchesCurrentPage || !hasSelectedAccount;
   refs.sourceDelete.hidden = !liveDashboardSourceDraft.id;
   refs.sourceUnbind.hidden = !isBound || !isCurrentLiveDashboardConnection(selectedSource);
   let policyText = "默认浏览器就是当前 Chrome，会直接保存本页网址与登录态。";
@@ -3412,15 +3520,17 @@ function renderLiveDashboardSourceConfig() {
   }
   refs.sourceSessionPolicy.textContent = policyText;
   refs.sourceSessionPolicy.classList.toggle("warn", policyWarn);
-  refs.sourceConfigStatus.textContent = isBound
+  refs.sourceConfigStatus.textContent = isRebind
+    ? "请确认平台和全局账号；保存后只更新当前页的连接归属，不改动登录态或页面。"
+    : isBound
     ? "当前已绑定到“" + boundSessionLabel + "”。要更换会话，请先在该会话窗口解除绑定。"
-    : hasConnectionScope
-      ? "创建会话时会立即生成一条“待绑定”数据连接，登录后再连接当前页。"
-      : "请先选择直播间和账号，系统才能创建对应的数据连接。";
+    : hasSelectedAccount
+      ? "可直接建立账号连接；直播间范围由排班自动判定。"
+      : "请选择全局账号，直播间会由排班自动判定。";
   renderLiveDashboardBindingWizard();
 }
 
-function openLiveDashboardSourceConfig({ source = null, isNew = false } = {}) {
+function openLiveDashboardSourceConfig({ source = null, isNew = false, rebindConnectionId = null } = {}) {
   const selected = isNew ? null : source || selectedLiveDashboardDataSource();
   const executor = liveDashboardExecutorForSource(selected);
   liveDashboardSourceDraft = {
@@ -3429,6 +3539,9 @@ function openLiveDashboardSourceConfig({ source = null, isNew = false } = {}) {
     roomName: selected?.roomName || "",
     accountName: selected?.accountName || "",
     accountId: Number(selected?.accountId) || null,
+    rebindConnectionId: Number.isSafeInteger(Number(rebindConnectionId)) && Number(rebindConnectionId) > 0
+      ? Number(rebindConnectionId)
+      : null,
     pageUrl: selected?.pageUrl || "",
     executorInstanceId: executor?.id || "",
     bindingStatus: selected?.bindingStatus || "unbound",
@@ -3454,15 +3567,9 @@ async function refreshLiveDashboardBrowserSession() {
 }
 
 async function loadLiveDashboardBinding() {
+  await restoreLiveDashboardSelectedSource();
   const requestVersion = ++liveDashboardBindingRequestVersion;
   const selectedSourceId = liveDashboardBindingState.selectedSourceId;
-  const expandedRoomNames = new Set(liveDashboardBindingState.expandedRoomNames || []);
-  const connectionGroupsInitialized = Boolean(liveDashboardBindingState.connectionGroupsInitialized);
-  const previousSourceIds = new Set(
-    (Array.isArray(liveDashboardBindingState.sources) ? liveDashboardBindingState.sources : [])
-      .map((source) => source.id)
-      .filter(Boolean)
-  );
   try {
     const [response, sourceResponse, scheduleResponse, launcherResponse] = await Promise.all([
       sendRuntimeMessage({ type: "EXECUTOR_STATUS" }),
@@ -3491,16 +3598,17 @@ async function loadLiveDashboardBinding() {
             source.bindingStatus !== "unbound" &&
             source.sessionContainerId === currentSessionId
         ) || null;
-    const nextSelectedSourceId = sources.some((source) => source.id === selectedSourceId)
+    const selectedSourceMissing = Boolean(selectedSourceId) &&
+      !sources.some((source) => source.id === selectedSourceId);
+    const rebindRequiredSourceId = selectedSourceMissing
       ? selectedSourceId
-      : currentSource?.id || sources.find((source) => source.sourceType === sourceType)?.id || sources[0]?.id || "";
+      : liveDashboardBindingState.rebindRequiredSourceId;
+    const nextSelectedSourceId = rebindRequiredSourceId
+      ? ""
+      : sources.some((source) => source.id === selectedSourceId)
+        ? selectedSourceId
+        : currentSource?.id || sources.find((source) => source.sourceType === sourceType)?.id || sources[0]?.id || "";
     const selectedSource = sources.find((source) => source.id === nextSelectedSourceId) || null;
-    if (
-      (!connectionGroupsInitialized || !previousSourceIds.has(nextSelectedSourceId)) &&
-      selectedSource?.roomName
-    ) {
-      expandedRoomNames.add(liveDashboardRoomName(selectedSource));
-    }
     const selectedExecutor = selectedSource
       ? executors.find(
           (executor) =>
@@ -3539,6 +3647,7 @@ async function loadLiveDashboardBinding() {
     if (requestVersion !== liveDashboardBindingRequestVersion) return liveDashboardBindingState;
     liveDashboardBindingState = {
       rooms: normalizeLiveDashboardBindingRooms(response.scheduleRooms),
+      accounts: normalizeLiveDashboardBindingAccounts(response.liveAccounts),
       schedules: normalizeLiveDashboardSchedules(scheduleResponse.data),
       submission: submissionResponse?.data || null,
       manualDataSheets,
@@ -3550,10 +3659,10 @@ async function loadLiveDashboardBinding() {
       launcher,
       currentExecutor,
       selectedSourceId: nextSelectedSourceId,
-      expandedRoomNames,
-      connectionGroupsInitialized: true,
+      rebindRequiredSourceId,
       error: "",
     };
+    persistLiveDashboardSelectedSource().catch(() => {});
   } catch (error) {
     if (requestVersion !== liveDashboardBindingRequestVersion) return liveDashboardBindingState;
     liveDashboardBindingState = {
@@ -3572,12 +3681,16 @@ async function loadLiveDashboardBinding() {
 async function saveLiveDashboardSourceConfig() {
   const refs = liveDashboardDrawer?.refs;
   if (!refs) return;
-  const roomName = String(refs.sourceRoom.value || "").trim();
-  const accountName = String(refs.sourceAccount.value || "").trim();
-  const accountId = liveDashboardAccountIdForRoom(roomName, accountName);
+  const account = liveDashboardAccountById(refs.sourceAccount.value);
+  const accountId = Number(account?.id) || null;
+  const accountName = String(account?.displayName || "").trim();
+  const roomName = liveDashboardLegacyRoomNameForAccount(
+    accountId,
+    liveDashboardSourceDraft.roomName
+  );
   const sourceType = liveDashboardSourceDraft.sourceType;
-  if (!roomName || !accountName) {
-    refs.sourceConfigStatus.textContent = "请选择直播间和账号后再保存。";
+  if (!accountId || !accountName) {
+    refs.sourceConfigStatus.textContent = "请选择全局账号后再保存。";
     return;
   }
   if (!liveDashboardPageMatchesDraft(sourceType)) {
@@ -3586,20 +3699,34 @@ async function saveLiveDashboardSourceConfig() {
   }
   const snapshot = sourceType === "shop" ? null : captureContextSnapshot({ roomName, accountName, pageUrl: location.href });
   const accountUnverified = Boolean(snapshot && !snapshot.scope.accountMatched);
+  liveDashboardSourceDraft = { ...liveDashboardSourceDraft, accountId, accountName, roomName };
   refs.sourceSave.disabled = true;
   try {
-    const sourceResponse = await sendRuntimeMessage({
-      type: "LIVE_DASHBOARD_SOURCE_SAVE",
-      payload: {
-        id: liveDashboardSourceDraft.id,
-        sourceType,
-        tags: [],
-        roomName,
-        accountName,
-        ...(accountId ? { accountId } : {}),
-        pageUrl: location.href,
-      },
-    });
+    const rebindConnectionId = Number(liveDashboardSourceDraft.rebindConnectionId);
+    const sourceResponse = await sendRuntimeMessage(
+      Number.isSafeInteger(rebindConnectionId) && rebindConnectionId > 0
+        ? {
+          type: "LIVE_DASHBOARD_CONNECTION_REBIND",
+          payload: {
+            connectionId: rebindConnectionId,
+            sourceType,
+            accountId,
+            pageUrl: location.href,
+          },
+        }
+        : {
+          type: "LIVE_DASHBOARD_SOURCE_SAVE",
+          payload: {
+            id: liveDashboardSourceDraft.id,
+            sourceType,
+            tags: [],
+            roomName,
+            accountName,
+            ...(accountId ? { accountId } : {}),
+            pageUrl: location.href,
+          },
+        }
+    );
     const savedSource = sourceResponse.data?.source || {
       id: liveDashboardSourceDraft.id,
       sourceType,
@@ -3627,6 +3754,8 @@ async function saveLiveDashboardSourceConfig() {
       });
     }
     liveDashboardBindingState.selectedSourceId = savedSource.id || "";
+    liveDashboardBindingState.rebindRequiredSourceId = "";
+    persistLiveDashboardSelectedSource().catch(() => {});
     await loadLiveDashboardBinding();
     liveDashboardDrawer?.setView("data");
     if (accountUnverified) {
@@ -3659,7 +3788,15 @@ async function reconnectLiveDashboardBinding() {
     await sendRuntimeMessage({
       type: source.bindingStatus === "unbound" ? "LIVE_DASHBOARD_SOURCE_SAVE" : "LIVE_DASHBOARD_CONNECTION_PAGE_SYNC",
       payload: source.bindingStatus === "unbound"
-        ? { id: source.id, sourceType: source.sourceType, tags: [], roomName: source.roomName, accountName: source.accountName, pageUrl: location.href }
+        ? {
+          id: source.id,
+          sourceType: source.sourceType,
+          tags: [],
+          roomName: source.roomName,
+          accountName: source.accountName,
+          ...(Number(source.accountId) > 0 ? { accountId: Number(source.accountId) } : {}),
+          pageUrl: location.href,
+        }
         : { source, pageUrl: location.href },
     });
     if (source.sourceType !== "shop") {

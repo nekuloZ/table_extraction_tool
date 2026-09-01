@@ -66,7 +66,9 @@
 | POST | `/api/browser-sessions/connections/reserve` | 创建一次性连接预留 |
 | POST | `/api/browser-sessions/connections/lease` | 申请或续租连接 |
 | POST | `/api/browser-sessions/connections/page` | 由当前归属容器更新运行页面 |
-| POST | `/api/browser-sessions/connections/migrate` | 显式迁移连接到已登记容器 |
+| POST | `/api/browser-sessions/connection-identity-migrations/preview` | 只读预览旧连接迁移到全局账号的候选和阻塞项 |
+| POST | `/api/browser-sessions/connection-identity-migrations/apply` | 按用户确认的账号 ID 收口旧连接，等待目标电脑重新绑定 |
+| POST | `/api/browser-sessions/connections/:connectionId/rebind` | 由目标电脑的插件确认账号并绑定当前页，不移动浏览器容器 |
 | POST | `/api/browser-sessions/terminal-containers/project` | 仅采集终端投影本机容器，不登记插件安装或数据连接 |
 
 完整接口参数和安全边界见[API 契约](../api-contract.md#42-浏览器会话代理电脑授权与采集租约)。

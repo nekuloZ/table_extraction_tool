@@ -19,6 +19,7 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     "capture",
     "browser_sessions",
     "account_target_connections",
+    "connection_identity",
     "competitors",
     "collaboration",
     "quick_replies",

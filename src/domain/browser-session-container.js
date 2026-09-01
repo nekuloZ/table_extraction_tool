@@ -66,9 +66,15 @@ function normalizeConnectionScope(input = {}) {
   if (accountId !== null && (!Number.isSafeInteger(accountId) || accountId <= 0)) {
     throw sessionContainerError("直播账号标识不正确");
   }
+  const roomName = normalizeText(input.roomName);
+  // 新的规范连接由“平台 + 全局账号”唯一确定，首次绑定时可能尚未有排班范围。
+  // 旧客户端没有 accountId 时仍保持直播间必填，避免把旧的自然键误降级为账号级连接。
+  if (!roomName && !accountId) {
+    throw sessionContainerError("缺少直播间");
+  }
   return {
     sourceType,
-    roomName: requireText(input.roomName, "直播间"),
+    roomName,
     accountName: requireText(input.accountName, "账号"),
     ...(accountId ? { accountId } : {}),
   };

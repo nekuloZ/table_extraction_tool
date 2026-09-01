@@ -135,7 +135,7 @@ test("浏览器会话 API 支持心跳并透传安装实例 ID", async () => {
   assert.deepEqual(calls[0], ["heartbeat", { installationId: "install-big" }]);
 });
 
-test("浏览器会话 API 支持读取连接、更新地址与显式迁移", async () => {
+test("浏览器会话 API 支持读取连接、更新地址和身份迁移", async () => {
   const calls = [];
   const app = createApp({
     config: { trustProxy: false },
@@ -149,9 +149,17 @@ test("浏览器会话 API 支持读取连接、更新地址与显式迁移", asy
           calls.push(["page", input]);
           return { ...input, pageUrl: input.pageUrl };
         },
-        async migrateConnection(input) {
-          calls.push(["migrate", input]);
-          return { ...input, containerId: input.targetContainerId };
+        async previewConnectionIdentityMigrations(input) {
+          calls.push(["preview", input]);
+          return { items: [{ connectionId: 12, status: "ready" }] };
+        },
+        async applyConnectionIdentityMigration(input) {
+          calls.push(["apply", input]);
+          return { status: "target_rebind_required", requiresRebind: true };
+        },
+        async rebindConnectionIdentity(input) {
+          calls.push(["rebind", input]);
+          return { status: "rebound", connection: { connectionId: Number(input.connectionId) } };
         },
       },
     }),
@@ -172,13 +180,34 @@ test("浏览器会话 API 支持读取连接、更新地址与显式迁移", asy
     .send({ ...scope, pageUrl: "https://compass.jinritemai.com/screen/live/talent?live_room_id=1" })
     .expect(200);
   await request(app)
+    .post("/api/browser-sessions/connection-identity-migrations/preview")
+    .send({ sourceConnectionIds: [12] })
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.items[0].status, "ready"));
+  await request(app)
+    .post("/api/browser-sessions/connection-identity-migrations/apply")
+    .send({
+      sourceConnectionId: 12,
+      targetAccountId: 44,
+      operationId: "3ea5b9de-6005-4f81-8987-d38a429f7640",
+      previewRevision: "12:compass:0:active:container-big:device-big:2026-09-02T00:00:00.000Z",
+    })
+    .expect(200);
+  await request(app)
+    .post("/api/browser-sessions/connections/12/rebind")
+    .send({ ...scope, confirmed: true })
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.connection.connectionId, 12));
+  await request(app)
     .post("/api/browser-sessions/connections/migrate")
     .send({ ...scope, targetContainerId: "container-small" })
-    .expect(200);
+    .expect(404);
 
   assert.equal(calls[0], "list");
   assert.equal(calls[1][0], "page");
-  assert.equal(calls[2][0], "migrate");
+  assert.equal(calls[2][0], "preview");
+  assert.equal(calls[3][0], "apply");
+  assert.equal(calls[4][0], "rebind");
 });
 
 test("浏览器会话 API 提供只读连接身份对账", async () => {

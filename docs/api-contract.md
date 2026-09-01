@@ -132,10 +132,12 @@
 | POST | `/api/browser-sessions/connections` | 已授权电脑认领连接；携带确认 `accountId` 时按 `sourceType + accountId` 复用账号级连接，`roomName + accountName` 只保留旧客户端兼容范围 |
 | POST | `/api/browser-sessions/connections/owned` | 插件携带 `installationId + deviceCredential`，只读取当前已授权电脑拥有的连接 |
 | POST | `/api/browser-sessions/connections/lease` | 已授权电脑申请或续租连接，默认两分钟；活跃租约不可被另一电脑静默覆盖 |
-| GET | `/api/browser-sessions/connections` | 运营管理端列出全部已登记连接、所属电脑/容器和已确认的运行 URL；插件禁止使用此全局接口 |
+| GET | `/api/browser-sessions/connections` | 运营管理端列出当前连接、所属电脑/容器和已确认的运行 URL；默认隐藏已收口旧连接，传 `includeSuperseded=true` 仅供迁移审计读取；插件禁止使用此全局接口 |
 | GET | `/api/browser-sessions/connections/identity-audit` | 只读返回连接稳定 ID 回填、唯一性与就绪状态；仅用于迁移 Validate，不包含连接或登录态数据 |
 | POST | `/api/browser-sessions/connections/page` | 由当前归属容器更新该连接的运行 URL；地址按来源严格校验 |
-| POST | `/api/browser-sessions/connections/migrate` | 当前归属容器显式迁移连接到已登记目标容器 |
+| POST | `/api/browser-sessions/connection-identity-migrations/preview` | 按旧连接 ID 返回候选全局账号、迁移 revision、活跃租约和待处理采集阻塞状态；候选只供人工确认 |
+| POST | `/api/browser-sessions/connection-identity-migrations/apply` | 以 `sourceConnectionId + targetAccountId + operationId + previewRevision` 执行幂等账号身份迁移；不移动浏览器容器 |
+| POST | `/api/browser-sessions/connections/:connectionId/rebind` | 目标电脑插件在当前页面明确确认后重新绑定账号连接；成功后收口旧运行关联，但不退出或删除旧 Chrome 会话 |
 | GET | `/api/browser-sessions/account-target-rollout` | 查看新版账号目标灰度与两台授权电脑的能力、重绑、上传验证就绪情况 |
 | POST | `/api/browser-sessions/account-target-rollout` | 以 `{ enabled: true|false }` 开关新版账号目标；启用前必须恰好两台授权电脑均已完成验收 |
 
