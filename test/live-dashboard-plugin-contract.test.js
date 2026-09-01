@@ -122,6 +122,26 @@ test("直播大屏自动提交按实际数据段，手动提交可选择当前�
   assert.doesNotMatch(contentScript, /live_dashboard_screenshot/);
 });
 
+test("账号目标协议先持久化完整采集，再按账号解析唯一数据单", () => {
+  const autoSubmissionSources = readLiveDashboardAutoSubmissionSources();
+  const submissionController = read("live-dashboard-auto-submission-controller.js");
+  const contentScript = read("content-script.js");
+
+  assert.match(submissionController, /createLiveDashboardCaptureId/);
+  assert.match(submissionController, /captureEnvelope/);
+  assert.match(submissionController, /captureId/);
+  assert.match(submissionController, /plugin-targets\/resolve/);
+  assert.match(submissionController, /manual-candidates/);
+  assert.match(submissionController, /manual-select/);
+  assert.match(submissionController, /Number\(error\?\.status\) === 404/);
+  assert.doesNotMatch(submissionController, /error\?\.name === "TypeError"/);
+  assert.match(submissionController, /reusableCompassCapture/);
+  assert.match(submissionController, /assertReusableCaptureConnection/);
+  assert.match(autoSubmissionSources, /accountId/);
+  assert.match(contentScript, /sheet\.roomName/);
+  assert.match(contentScript, /账号（直播间为可用范围）/);
+});
+
 
 test("直播大屏提供右侧数据抽屉，不依赖插件弹窗查看核心数据", () => {
   const contentScript = read("content-script.js");

@@ -246,7 +246,7 @@ test("连接 ID 与完整连接快照不一致时拒绝后续写操作", async (
       roomName: "水泵直播间",
       accountName: "错误账号",
     }),
-    (error) => error.status === 409 && error.code === "connection_identity_mismatch"
+    (error) => error.status === 409 && error.code === "CONNECTION_IDENTITY_CONFLICT"
   );
   await assert.rejects(
     () => service.acquireConnectionLease({
@@ -258,7 +258,7 @@ test("连接 ID 与完整连接快照不一致时拒绝后续写操作", async (
       roomName: "水泵直播间",
       accountName: "大号",
     }),
-    (error) => error.status === 409 && error.code === "connection_identity_mismatch"
+    (error) => error.status === 409 && error.code === "CONNECTION_IDENTITY_CONFLICT"
   );
 });
 

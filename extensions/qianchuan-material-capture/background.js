@@ -964,6 +964,7 @@ async function listTodayScheduleEntries() {
 
 async function listRecentDataSheetsForScope(input = {}) {
   const profileId = String(input.profileId || "").trim();
+  const accountId = Number(input.accountId ?? input.account_id);
   const businessDate = shanghaiBusinessDate();
   const businessDates = LiveDashboardSubmission.scheduleLookupDates(businessDate);
   const endpoint = profileId === "qianchuan_dashboard"
@@ -985,6 +986,7 @@ async function listRecentDataSheetsForScope(input = {}) {
     sheets: LiveDashboardSubmission.recentDataSheets(days, {
       roomName: input.roomName,
       accountName: input.accountName,
+      accountId: Number.isSafeInteger(accountId) && accountId > 0 ? accountId : null,
     }),
   };
 }

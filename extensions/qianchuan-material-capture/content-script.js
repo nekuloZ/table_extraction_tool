@@ -1963,7 +1963,7 @@ function liveDashboardSessionLabel(source = {}) {
 }
 
 function liveDashboardConnectionMeta(source = {}) {
-  if (!source?.id) return "平台 + 直播间 + 账号";
+  if (!source?.id) return "平台 + 账号（直播间为可用范围）";
   if (source.bindingStatus === "unbound") return "未绑定浏览器会话";
   const sessionLabel = liveDashboardSessionLabel(source);
   if (isSelectedLiveDashboardPageConnected(source)) return "会话：" + sessionLabel + " · 当前页已连接";
@@ -2150,10 +2150,9 @@ function liveDashboardExecutorForSource(source = {}) {
     liveDashboardBindingState.executors.find(
       (executor) =>
         executor.profileId === profileId &&
-        executor.roomName === source.roomName &&
         (Number(executor.accountId) > 0 && Number(source.accountId) > 0
           ? Number(executor.accountId) === Number(source.accountId)
-          : executor.accountName === source.accountName)
+          : executor.roomName === source.roomName && executor.accountName === source.accountName)
     ) || null
   );
 }
@@ -2261,7 +2260,9 @@ function liveDashboardDataSheetText(sheet = {}) {
   const dateLabel = relativeLiveDashboardScheduleDate(sheet.businessDate);
   const timeLabel = formatLiveDashboardScheduleMinute(sheet.startMinute) + " - " +
     formatLiveDashboardScheduleMinute(sheet.endMinute, { end: true });
-  return [dateLabel, timeLabel, sheet.hostName || "未安排主播", sheet.status || "pending"].filter(Boolean).join(" · ");
+  return [dateLabel, sheet.roomName, timeLabel, sheet.hostName || "未安排主播", sheet.status || "pending"]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function renderLiveDashboardManualDataSheets() {
@@ -2425,10 +2426,12 @@ function liveDashboardAutoUploadLatestText(latest = null) {
   const time = latest.finishedAt || latest.updatedAt || latest.attemptedAt || latest.createdAt;
   const [label] = liveDashboardAutoUploadStatusPresentation(latest.status || latest.phase);
   const target = sheetId ? `数据单 #${sheetId} · 第${segment}段` : `第${segment}段`;
+  const captureId = String(latest.captureId || latest.record?.captureId || "").trim();
+  const captureText = captureId ? ` · 采集 ID ${captureId}` : "";
   if (["failed", "attention", "waiting_snapshot"].includes(String(latest.status || latest.phase))) {
-    return `最近结果：${target} ${label}；可点击“立即重试”。`;
+    return `最近结果：${target} ${label}${captureText}；可点击“立即重试”。`;
   }
-  return `最近结果：${target} ${label}${time ? ` · ${liveDashboardDrawerTime(time)}` : ""}`;
+  return `最近结果：${target} ${label}${time ? ` · ${liveDashboardDrawerTime(time)}` : ""}${captureText}`;
 }
 
 function renderLiveDashboardAutoUpload() {
@@ -2525,6 +2528,8 @@ function liveDashboardSubmissionMessage(dataSheet = null) {
   );
   const targetStatus = submissionMatchesTarget ? submission.status : "";
   const targetText = dataSheet ? liveDashboardDataSheetText(dataSheet) : "";
+  const captureId = String(submission.captureId || "").trim();
+  const captureText = captureId ? `（采集 ID ${captureId}）` : "";
   const showMessage = (message) => {
     refs.submissionStatus.textContent = message;
   };
@@ -2549,14 +2554,14 @@ function liveDashboardSubmissionMessage(dataSheet = null) {
   }
   if (targetStatus === "submitted") {
     refs.submissionStatus.classList.add("good");
-    showMessage(targetText + " 已提交；需要更新时可再次覆盖。");
+    showMessage(targetText + " 已提交" + captureText + "；需要更新时可再次覆盖。");
     refs.submit.textContent = "再次覆盖";
     refs.submit.disabled = false;
     return;
   }
   if (targetStatus === "failed") {
     refs.submissionStatus.classList.add("bad");
-    showMessage(submission.errorMessage || "本场提交失败，可重试。");
+    showMessage((submission.errorMessage || "本场提交失败，可重试。") + captureText);
     refs.submit.textContent = "重新提交";
     return;
   }
@@ -2800,7 +2805,7 @@ function renderLiveDashboardBinding() {
   if (!selected) {
     refs.sourceType.textContent = "数据连接";
     refs.title.textContent = "未选择连接";
-    refs.connectionMeta.textContent = "平台 + 直播间 + 账号";
+    refs.connectionMeta.textContent = "平台 + 账号（直播间为可用范围）";
     refs.status.textContent = "待绑定";
     refs.status.className = "status";
     refs.reconnect.hidden = true;
@@ -3279,6 +3284,10 @@ async function deleteLiveDashboardSource() {
 function renderLiveDashboardSourceConfig() {
   const refs = liveDashboardDrawer?.refs;
   if (!refs) return;
+  const sourceConfigCopy = refs.configView?.querySelector(".source-config-copy");
+  if (sourceConfigCopy) {
+    sourceConfigCopy.textContent = "数据连接以“平台 + 账号”为唯一身份；直播间仅说明该账号当前可用的排班范围。";
+  }
   const sourceType = liveDashboardSourceDraft.sourceType;
   const isBound = liveDashboardSourceDraft.bindingStatus === "bound";
   const sessionMode = liveDashboardSourceDraft.sessionMode || "current";
@@ -3471,8 +3480,10 @@ async function loadLiveDashboardBinding() {
       ? sources.find(
           (source) =>
             source.sourceType === sourceType &&
-            source.roomName === currentExecutor.roomName &&
-            source.accountName === currentExecutor.accountName
+            (Number(source.accountId) > 0 && Number(currentExecutor.accountId) > 0
+              ? Number(source.accountId) === Number(currentExecutor.accountId)
+              : source.roomName === currentExecutor.roomName &&
+                source.accountName === currentExecutor.accountName)
         ) || null
       : sources.find(
           (source) =>
@@ -3494,8 +3505,10 @@ async function loadLiveDashboardBinding() {
       ? executors.find(
           (executor) =>
             executor.profileId === liveDashboardProfileIdForSource(selectedSource) &&
-            executor.roomName === selectedSource.roomName &&
-            executor.accountName === selectedSource.accountName
+            (Number(executor.accountId) > 0 && Number(selectedSource.accountId) > 0
+              ? Number(executor.accountId) === Number(selectedSource.accountId)
+              : executor.roomName === selectedSource.roomName &&
+                executor.accountName === selectedSource.accountName)
         ) || null
       : null;
     const [submissionResponse, dataSheetResponse] = await Promise.all([
@@ -3512,6 +3525,7 @@ async function loadLiveDashboardBinding() {
               profileId: selectedExecutor.profileId,
               roomName: selectedExecutor.roomName,
               accountName: selectedExecutor.accountName,
+              accountId: selectedExecutor.accountId,
             },
           })
         : null,

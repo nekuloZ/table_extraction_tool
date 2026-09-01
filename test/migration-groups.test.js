@@ -18,12 +18,14 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     "qianchuan_materials",
     "capture",
     "browser_sessions",
+    "account_target_connections",
     "competitors",
     "collaboration",
     "quick_replies",
     "sheet_lifecycle",
     "live_account_intervals",
     "sheet_input_versioning",
+    "plugin_capture_lifecycle",
     "actual_data_sheet_foundation",
     "sheet_day_projection",
     "comparison_accounts",
@@ -74,6 +76,11 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
   assert.match(joinedSql, /browser_session_connections_source_account_uidx/i);
   assert.match(joinedSql, /browser_session_account_target_rollout/i);
   assert.match(joinedSql, /account_target_smoke_at TIMESTAMPTZ/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS browser_session_connection_aliases/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS browser_session_connection_leases_v2/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS account_target_cutover_mappings/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS plugin_capture_contexts/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS plugin_capture_events/i);
 });
 
 test("迁移分组展平时拒绝重复名称和空迁移", () => {

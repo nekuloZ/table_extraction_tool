@@ -520,11 +520,41 @@ function createSheetInputAdoptionService({
               sheetRepository: transactionRepository,
             });
           }
-          const savedInput = await inputService.persistRootCandidate({
-            ...submission,
-            sheetId: lockedSheet.id,
-            repository: scopedInputs,
-          });
+          let savedInput;
+          const prePersistedRootInputId = Number(input.prePersistedRootInputId);
+          if (Number.isInteger(prePersistedRootInputId) && prePersistedRootInputId > 0) {
+            const root = await scopedInputs.getInputForUpdate(prePersistedRootInputId);
+            if (
+              !root ||
+              root.sheet_type !== sheetType ||
+              root.source_type !== "plugin_auto" ||
+              root.parent_input_version_id !== null ||
+              inputOwnerId(root, sheetType) ||
+              root.payload_hash !== submission.payloadHash
+            ) {
+              throw sheetError("插件采集根输入已失效，请重新匹配", {
+                status: 409,
+                code: "PLUGIN_CAPTURE_INVALID",
+              });
+            }
+            const assigned = await inputService.assignUnresolvedInput({
+              inputVersionId: root.id,
+              sheetType,
+              sheetId: lockedSheet.id,
+              repository: scopedInputs,
+            });
+            savedInput = {
+              input: assigned.input,
+              idempotent: assigned.idempotent,
+              submissionConflict: false,
+            };
+          } else {
+            savedInput = await inputService.persistRootCandidate({
+              ...submission,
+              sheetId: lockedSheet.id,
+              repository: scopedInputs,
+            });
+          }
           const adoptedVersionId = await scopedInputs.getAdoptedMetricVersionId(
             savedInput.input.id
           );

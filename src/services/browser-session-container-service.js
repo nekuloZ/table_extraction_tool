@@ -154,12 +154,18 @@ function serializeConnection(row) {
   const containerId = String(row.container_id || row.containerId || "");
   const ownerDeviceId = String(row.owner_device_id || row.ownerDeviceId || "");
   const accountId = Number(row.account_id ?? row.accountId);
+  const availableRoomNames = Array.isArray(row.available_room_names ?? row.availableRoomNames)
+    ? (row.available_room_names ?? row.availableRoomNames)
+        .map((name) => String(name || "").trim())
+        .filter(Boolean)
+    : [];
   return {
     ...(Number.isInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
     sourceType: String(row.source_type || row.sourceType || ""),
     roomName: String(row.room_name || row.roomName || ""),
     accountName: String(row.account_name || row.accountName || ""),
     ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
+    availableRoomNames,
     containerId,
     ...(ownerDeviceId ? { ownerDeviceId } : {}),
     bindingStatus: containerId ? "bound" : "unbound",
@@ -191,14 +197,33 @@ function normalizeOptionalConnectionId(value) {
 }
 
 function connectionIdentityMatches(saved, connection) {
+  const requestedContainerId = String(connection?.containerId || "");
   return (
     String(saved?.source_type || saved?.sourceType || "") === connection.sourceType &&
-    String(saved?.room_name || saved?.roomName || "") === connection.roomName &&
-    String(saved?.account_name || saved?.accountName || "") === connection.accountName &&
-    String(saved?.container_id || saved?.containerId || "") === connection.containerId &&
+    (!requestedContainerId || String(saved?.container_id || saved?.containerId || "") === requestedContainerId) &&
     (connection.accountId === undefined ||
       Number(saved?.account_id ?? saved?.accountId) === Number(connection.accountId))
   );
+}
+
+function connectionNameSnapshotMatches(saved, connection) {
+  return (
+    String(saved?.room_name || saved?.roomName || "") === connection.roomName &&
+    String(saved?.account_name || saved?.accountName || "") === connection.accountName
+  );
+}
+
+function connectionScopeFromRow(row, fallback = {}) {
+  const connectionId = Number(row?.connection_id ?? row?.connectionId);
+  const accountId = Number(row?.account_id ?? row?.accountId);
+  return {
+    sourceType: String(row?.source_type || row?.sourceType || fallback.sourceType || ""),
+    roomName: String(row?.room_name || row?.roomName || fallback.roomName || ""),
+    accountName: String(row?.account_name || row?.accountName || fallback.accountName || ""),
+    containerId: String(row?.container_id || row?.containerId || fallback.containerId || ""),
+    ...(Number.isSafeInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
+    ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
+  };
 }
 
 const UPLOAD_ATTEMPT_STATUSES = new Set([
@@ -378,31 +403,48 @@ function createBrowserSessionContainerService({
     return saved;
   }
 
-  async function resolveConnectionIdentity(input, connection) {
+  async function resolveConnectionIdentity(input, connection, { requireExisting = false } = {}) {
     const connectionId = normalizeOptionalConnectionId(input.connectionId);
-    if (!connectionId) return connection;
-    if (typeof repository.getConnectionById !== "function") {
-      throw browserSessionError("浏览器连接身份查询尚未启用", 503);
-    }
-    const saved = await repository.getConnectionById(connectionId);
+    if (!connectionId && !requireExisting) return connection;
+    const saved = connectionId
+      ? await (typeof repository.getConnectionById === "function"
+        ? repository.getConnectionById(connectionId)
+        : null)
+      : await (typeof repository.getConnection === "function"
+        ? repository.getConnection(connection)
+        : null);
     if (!saved) {
+      if (!connectionId) return connection;
       throw browserSessionError("浏览器数据连接不存在", 404, "connection_not_found");
     }
-    if (!connectionIdentityMatches(saved, connection)) {
+    const alias = connectionId && !connectionNameSnapshotMatches(saved, connection) &&
+      typeof repository.getConnectionAlias === "function"
+      ? await repository.getConnectionAlias(connection)
+      : null;
+    const aliasMatchesCanonical = alias &&
+      Number(alias.connection_id ?? alias.connectionId) === Number(saved.connection_id ?? saved.connectionId);
+    if (!connectionIdentityMatches(saved, connection) ||
+      (connectionId && !connectionNameSnapshotMatches(saved, connection) && !aliasMatchesCanonical)) {
       throw browserSessionError(
-        "连接 ID 与来源、直播间、账号或浏览器容器不一致，请刷新连接后重试",
+        "连接 ID 与来源、直播间、账号或浏览器容器不一致，当前浏览器容器不属于此数据连接，请刷新连接后重试",
         409,
-        "connection_identity_mismatch"
+        "CONNECTION_IDENTITY_CONFLICT"
       );
     }
-    return { ...connection, connectionId };
+    return connectionScopeFromRow(saved, connection);
   }
 
   async function requireActiveLease(connection, device) {
     if (!device) {
       throw browserSessionError("当前电脑尚未授权", 409);
     }
-    const lease = await repository.getConnectionLease(connection);
+    const isCanonical = Number.isSafeInteger(Number(connection.connectionId)) &&
+      Number(connection.connectionId) > 0 &&
+      Number.isSafeInteger(Number(connection.accountId)) && Number(connection.accountId) > 0 &&
+      typeof repository.getConnectionLeaseV2 === "function";
+    const lease = isCanonical
+      ? await repository.getConnectionLeaseV2({ connectionId: connection.connectionId })
+      : await repository.getConnectionLease(connection);
     const expiresAt = new Date(lease?.expires_at || lease?.expiresAt || "");
     const isActive = Number.isFinite(expiresAt.getTime()) && expiresAt.getTime() > now().getTime();
     const ownerId = String(lease?.device_id || lease?.deviceId || "");
@@ -417,7 +459,11 @@ function createBrowserSessionContainerService({
       throw browserSessionError("结构化导入缺少浏览器会话上下文", 409);
     }
     const installationId = normalizeInstallationId(captureContext.installationId);
-    const connection = normalizeConnection(captureContext);
+    const connection = await resolveConnectionIdentity(
+      captureContext,
+      normalizeConnection(captureContext),
+      { requireExisting: true }
+    );
     if (connection.sourceType !== sourceType) {
       const sourceLabel = sourceType === "compass" ? "罗盘" : "千川";
       throw browserSessionError(`结构化导入只接受${sourceLabel}浏览器会话上下文`, 409);
@@ -531,11 +577,7 @@ function createBrowserSessionContainerService({
     if (!hasCapability(installation, "account_target_v1")) {
       throw browserSessionError("当前插件版本过旧，请更新并重新绑定账号", 409, "PLUGIN_CLIENT_OUTDATED");
     }
-    await requireActiveLease({
-      sourceType: connection.source_type || connection.sourceType,
-      roomName: connection.room_name || connection.roomName,
-      accountName: connection.account_name || connection.accountName,
-    }, device);
+    await requireActiveLease(connectionScopeFromRow(connection), device);
     return {
       installation: serializeInstallation(installation),
       device: serializeDevice(device, { now }),
@@ -807,10 +849,31 @@ function createBrowserSessionContainerService({
     },
 
     async deleteConnection(input = {}) {
+      const requestedConnectionId = normalizeOptionalConnectionId(input.connectionId);
+      if (!requestedConnectionId && typeof repository.deleteCanonicalConnection === "function") {
+        throw browserSessionError(
+          "旧版账号名称不能删除唯一连接，请重新绑定后通过连接 ID 操作",
+          409,
+          "CONNECTION_MIGRATION_REBIND_REQUIRED"
+        );
+      }
       const connection = await resolveConnectionIdentity(
         input,
-        normalizeConnectionScope(input)
+        normalizeConnectionScope(input),
+        { requireExisting: true }
       );
+      if (typeof repository.deleteCanonicalConnection === "function") {
+        const result = await repository.deleteCanonicalConnection({ connectionId: connection.connectionId });
+        if (result.status === "blocked") {
+          throw browserSessionError(
+            "该唯一账号连接仍被别名或排班/数据单引用，不能直接删除",
+            409,
+            "CONNECTION_CANONICAL_DELETE_BLOCKED"
+          );
+        }
+        if (!result.connection) throw browserSessionError("浏览器数据连接不存在", 404);
+        return serializeConnection(result.connection);
+      }
       const deleted = await repository.deleteConnection(connection);
       if (!deleted) throw browserSessionError("浏览器数据连接不存在", 404);
       return serializeConnection(deleted);
@@ -958,19 +1021,34 @@ function createBrowserSessionContainerService({
 
     async acquireConnectionLease(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
-      const connection = await resolveConnectionIdentity(input, normalizeConnection(input));
+      const connection = await resolveConnectionIdentity(
+        input,
+        normalizeConnection(input),
+        { requireExisting: true }
+      );
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
       if (!device) {
         throw browserSessionError("当前插件尚未取得电脑授权凭据", 409);
       }
       await requireOwnedConnection(connection, device);
-      const result = await repository.acquireConnectionLease({
-        connection,
-        deviceId: String(device.id),
-        now: now(),
-        ttlMs: connectionLeaseTtlMs,
-      });
+      const isCanonical = Number.isSafeInteger(Number(connection.connectionId)) &&
+        Number(connection.connectionId) > 0 &&
+        Number.isSafeInteger(Number(connection.accountId)) && Number(connection.accountId) > 0 &&
+        typeof repository.acquireCanonicalConnectionLease === "function";
+      const result = isCanonical
+        ? await repository.acquireCanonicalConnectionLease({
+          connectionId: connection.connectionId,
+          deviceId: String(device.id),
+          now: now(),
+          ttlMs: connectionLeaseTtlMs,
+        })
+        : await repository.acquireConnectionLease({
+          connection,
+          deviceId: String(device.id),
+          now: now(),
+          ttlMs: connectionLeaseTtlMs,
+        });
       if (result.status === "conflict") {
         throw browserSessionError(
           `该连接正由另一台已授权电脑采集，租约至 ${result.expiresAt || "稍后"}`,
@@ -1064,7 +1142,11 @@ function createBrowserSessionContainerService({
 
     async updateConnectionPage(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
-      const connection = await resolveConnectionIdentity(input, normalizeConnection(input));
+      const connection = await resolveConnectionIdentity(
+        input,
+        normalizeConnection(input),
+        { requireExisting: true }
+      );
       const pageUrl = normalizeRuntimePageUrl(connection.sourceType, input.pageUrl);
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential);
@@ -1081,8 +1163,19 @@ function createBrowserSessionContainerService({
     },
 
     async migrateConnection(input = {}) {
+      if (!normalizeOptionalConnectionId(input.connectionId) && typeof repository.getConnectionAlias === "function") {
+        throw browserSessionError(
+          "旧版账号名称不能迁移唯一连接，请重新绑定后通过连接 ID 操作",
+          409,
+          "CONNECTION_MIGRATION_REBIND_REQUIRED"
+        );
+      }
       const installationId = normalizeInstallationId(input.installationId);
-      const connection = await resolveConnectionIdentity(input, normalizeConnection(input));
+      const connection = await resolveConnectionIdentity(
+        input,
+        normalizeConnection(input),
+        { requireExisting: true }
+      );
       const targetContainerId = String(input.targetContainerId || "").trim();
       if (!targetContainerId) {
         throw browserSessionError("缺少目标浏览器容器");
@@ -1139,8 +1232,19 @@ function createBrowserSessionContainerService({
     },
 
     async unbindConnection(input = {}) {
+      if (!normalizeOptionalConnectionId(input.connectionId) && typeof repository.getConnectionAlias === "function") {
+        throw browserSessionError(
+          "旧版账号名称不能解绑唯一连接，请重新绑定后通过连接 ID 操作",
+          409,
+          "CONNECTION_MIGRATION_REBIND_REQUIRED"
+        );
+      }
       const installationId = normalizeInstallationId(input.installationId);
-      const connection = await resolveConnectionIdentity(input, normalizeConnection(input));
+      const connection = await resolveConnectionIdentity(
+        input,
+        normalizeConnection(input),
+        { requireExisting: true }
+      );
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential);
       await requireOwnedConnection(connection, device);

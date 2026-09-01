@@ -1,5 +1,7 @@
 const {
+  assertCaptureFreshness,
   candidatesForCapture,
+  normalizeCaptureId,
   normalizeCapturedAt,
   targetDecision,
   targetError,
@@ -8,19 +10,116 @@ const {
   issuePluginAccountTargetToken,
   verifyPluginAccountTargetToken,
 } = require("./plugin-account-target-token");
-const crypto = require("node:crypto");
 const { toShanghaiDate } = require("../db/time");
+
+function read(row, snake) {
+  const camel = snake.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+  return row?.[snake] ?? row?.[camel];
+}
+
+function text(value) {
+  return String(value || "").trim();
+}
+
+function number(value) {
+  const normalized = Number(value);
+  return Number.isSafeInteger(normalized) && normalized > 0 ? normalized : null;
+}
+
+function captureRootSubmissionKey(connectionId, captureId) {
+  return `plugin:live:capture:${connectionId}:${captureId}`;
+}
+
+function captureOperationSubmissionKey(captureId, sheetId) {
+  return `plugin:live:capture:${captureId}:sheet:${sheetId}`;
+}
+
+function serializeCapture(context) {
+  if (!context) return null;
+  return {
+    id: number(read(context, "id")),
+    captureId: String(read(context, "capture_id") || ""),
+    connectionId: number(read(context, "connection_id")),
+    accountId: number(read(context, "account_id")),
+    capturedAt: read(context, "captured_at") || null,
+    receivedAt: read(context, "received_at") || null,
+    rootInputVersionId: number(read(context, "root_input_version_id")),
+    state: String(read(context, "state") || "captured"),
+    selectedSheetId: number(read(context, "selected_sheet_id")),
+    selectedRevision:
+      read(context, "selected_revision") === null || read(context, "selected_revision") === undefined
+        ? null
+        : Number(read(context, "selected_revision")),
+    matchBasis: read(context, "match_basis") || null,
+    submissionKey: read(context, "submission_key") || null,
+    manualOverride: Boolean(read(context, "manual_override")),
+    reasonCode: read(context, "reason_code") || null,
+    selectedAt: read(context, "selected_at") || null,
+  };
+}
+
+function requireSameCaptureIdentity(context, expected) {
+  const mismatched =
+    number(read(context, "connection_id")) !== expected.connectionId ||
+    number(read(context, "account_id")) !== expected.accountId ||
+    text(read(context, "installation_id")) !== expected.installationId ||
+    text(read(context, "device_id")) !== expected.deviceId ||
+    normalizeCapturedAt(read(context, "captured_at")).toISOString() !== expected.capturedAt.toISOString() ||
+    text(read(context, "payload_hash")) !== expected.payloadHash;
+  if (mismatched) {
+    throw targetError("PLUGIN_CAPTURE_INVALID", "同一 captureId 的身份或原始采集内容不一致");
+  }
+}
+
+function requiredCaptureEnvelope(input, { connectionId, captureId, capturedAt }) {
+  const capture = input?.capture || input?.captureEnvelope || input || {};
+  const sourceMetadata = {
+    ...(capture.sourceMetadata && typeof capture.sourceMetadata === "object" ? capture.sourceMetadata : {}),
+    pluginVersion: text(capture?.sourceMetadata?.pluginVersion || capture.pluginVersion),
+    capturedAt: capturedAt.toISOString(),
+    captureId,
+    captureConnectionId: connectionId,
+  };
+  return {
+    sheetType: "live",
+    sourceType: "plugin_auto",
+    submissionKey: captureRootSubmissionKey(connectionId, captureId),
+    inputSchemaVersion: capture.inputSchemaVersion,
+    basePatch: capture.basePatch,
+    rawPayload: capture.rawPayload,
+    evidence: capture.evidence,
+    sourceMetadata,
+    capturedAt: capturedAt.toISOString(),
+  };
+}
+
+function selectedCandidate(context, candidates) {
+  const sheetId = number(read(context, "selected_sheet_id"));
+  const revision = Number(read(context, "selected_revision"));
+  const matchBasis = read(context, "match_basis");
+  return candidates.find(
+    (candidate) =>
+      candidate.sheetId === sheetId &&
+      candidate.revision === revision &&
+      candidate.matchBasis === matchBasis
+  ) || null;
+}
 
 function createPluginAccountTargetService({
   liveDataSheetRepository,
   browserSessionContainerService,
   inputVersioningService,
+  inputVersionRepository,
+  captureContextRepository,
   tokenSecret,
   now = () => new Date(),
+  captureMaximumAgeMs,
 }) {
   if (!liveDataSheetRepository) throw new Error("plugin account target requires live data sheet repository");
   if (!browserSessionContainerService) throw new Error("plugin account target requires browser session service");
   if (!inputVersioningService) throw new Error("plugin account target requires input version service");
+  if (!inputVersionRepository) throw new Error("plugin account target requires input version repository");
+  if (!captureContextRepository) throw new Error("plugin account target requires capture context repository");
 
   async function resolveContext(input = {}) {
     if (typeof browserSessionContainerService.getAccountTargetContext !== "function") {
@@ -40,28 +139,85 @@ function createPluginAccountTargetService({
     return candidatesForCapture({ accountId, capturedAt, sheets: rows });
   }
 
-  function withTokens(decision, connectionId) {
-    return {
-      ...decision,
-      candidates: decision.candidates.map((candidate) => ({
-        ...candidate,
-        selectionToken: issuePluginAccountTargetToken(
-          {
-            accountId: decision.accountId,
-            connectionId,
-            capturedAt: decision.capturedAt,
-            sheetId: candidate.sheetId,
-            revision: candidate.revision,
-            matchBasis: candidate.matchBasis,
-          },
-          { secret: tokenSecret, now: () => now().getTime() }
-        ),
-      })),
-    };
+  function identityFor(context) {
+    const connectionId = number(context?.connection?.connectionId ?? context?.connection?.connection_id);
+    const accountId = number(context?.connection?.accountId ?? context?.connection?.account_id);
+    const installationId = text(context?.installation?.id ?? context?.installation?.installationId);
+    const deviceId = text(context?.device?.id);
+    if (!connectionId || !accountId || !installationId || !deviceId) {
+      throw targetError("PLUGIN_CAPTURE_INVALID", "插件采集上下文不完整");
+    }
+    return { connectionId, accountId, installationId, deviceId };
   }
 
-  async function issueOperation(candidate) {
-    const submissionKey = `plugin:live:account-target:${candidate.sheetId}:${crypto.randomUUID()}`;
+  async function persistCapture({ input, context, capturedAt }) {
+    const captureId = normalizeCaptureId(input.captureId);
+    const identity = identityFor(context);
+    const envelope = requiredCaptureEnvelope(input, {
+      connectionId: identity.connectionId,
+      captureId,
+      capturedAt,
+    });
+    const submission = inputVersioningService.normalizeSubmission(envelope);
+    const expected = { ...identity, capturedAt, payloadHash: submission.payloadHash };
+    const saved = await captureContextRepository.createOrGet({
+      captureId,
+      ...identity,
+      capturedAt: capturedAt.toISOString(),
+      payloadHash: submission.payloadHash,
+    });
+    if (!saved.context) {
+      throw targetError("PLUGIN_CAPTURE_INVALID", "插件采集上下文无法保存");
+    }
+    if (saved.created) {
+      await captureContextRepository.appendEvent({
+        contextId: saved.context.id,
+        toState: "captured",
+        details: { rootSubmissionKey: envelope.submissionKey },
+      });
+    } else {
+      requireSameCaptureIdentity(saved.context, expected);
+    }
+
+    const existingRoots = await inputVersionRepository.listRootBySubmissionKey({
+      sheetType: "live",
+      sourceType: "plugin_auto",
+      submissionKey: envelope.submissionKey,
+    });
+    const matchingRoot = existingRoots.find((row) => text(row.payload_hash) === submission.payloadHash);
+    if (existingRoots.length && !matchingRoot) {
+      throw targetError("PLUGIN_CAPTURE_INVALID", "同一 captureId 不能替换已保留的原始采集");
+    }
+    const root = matchingRoot || (await inputVersioningService.persistRootCandidate(envelope)).input;
+    const attached = await captureContextRepository.attachRoot({
+      contextId: saved.context.id,
+      rootInputVersionId: root.id,
+      payloadHash: submission.payloadHash,
+    });
+    if (!attached) {
+      throw targetError("PLUGIN_CAPTURE_INVALID", "插件采集根输入归属冲突");
+    }
+    return { capture: attached, root, submission };
+  }
+
+  function captureToken(candidate, capture) {
+    return issuePluginAccountTargetToken(
+      {
+        accountId: number(read(capture, "account_id")),
+        connectionId: number(read(capture, "connection_id")),
+        captureId: String(read(capture, "capture_id")),
+        capturedAt: normalizeCapturedAt(read(capture, "captured_at")).toISOString(),
+        sheetId: candidate.sheetId,
+        revision: candidate.revision,
+        matchBasis: candidate.matchBasis,
+      },
+      { secret: tokenSecret, now: () => now().getTime() }
+    );
+  }
+
+  async function issueOperation(candidate, capture) {
+    const submissionKey = text(read(capture, "submission_key")) ||
+      captureOperationSubmissionKey(String(read(capture, "capture_id")), candidate.sheetId);
     const token = await inputVersioningService.issuePluginToken({
       sheetType: "live",
       sheetId: candidate.sheetId,
@@ -69,7 +225,104 @@ function createPluginAccountTargetService({
       submissionKey,
       inputSchemaVersion: "live-v1",
     });
-    return { ...candidate, operationToken: token, submissionKey, inputSchemaVersion: "live-v1" };
+    return {
+      ...candidate,
+      selectionToken: captureToken(candidate, capture),
+      operationToken: token,
+      submissionKey,
+      inputSchemaVersion: "live-v1",
+    };
+  }
+
+  async function formatDecision(capture, candidates, rollout) {
+    const current = serializeCapture(capture);
+    const selected = selectedCandidate(capture, candidates);
+    if (selected && ["auto_targeted", "uploading", "uploaded"].includes(current.state)) {
+      const target = await issueOperation(selected, capture);
+      return {
+        status: current.state === "uploaded" ? "uploaded" : "auto_targeted",
+        accountId: current.accountId,
+        capturedAt: current.capturedAt,
+        capture: current,
+        candidates: [target],
+        target,
+        connectionId: current.connectionId,
+        rollout,
+      };
+    }
+    const decision = targetDecision({
+      accountId: current.accountId,
+      capturedAt: current.capturedAt,
+      sheets: candidates.map((candidate) => ({
+        id: candidate.sheetId,
+        revision: candidate.revision,
+        room_id: candidate.roomId,
+        room_name: candidate.roomName,
+        account_id: candidate.accountId,
+        account_name: candidate.accountName,
+        business_date: candidate.businessDate,
+        start_minute: candidate.startMinute,
+        end_minute: candidate.endMinute,
+        segment_no: candidate.segmentNo,
+        actual_interval_confirmed_at: candidate.actualIntervalConfirmedAt,
+      })),
+    });
+    if (decision.status === "manual_required") {
+      const saved = await captureContextRepository.transition({
+        contextId: current.id,
+        fromStates: ["captured", "resolving", "manual_pending"],
+        toState: "manual_pending",
+        reasonCode: "PLUGIN_TARGET_MANUAL_REQUIRED",
+        details: { candidateCount: decision.candidates.length },
+      });
+      return {
+        ...decision,
+        capture: serializeCapture(saved || capture),
+        connectionId: current.connectionId,
+        rollout,
+      };
+    }
+    const target = decision.target;
+    const saved = await captureContextRepository.transition({
+      contextId: current.id,
+      fromStates: ["captured", "resolving", "manual_pending"],
+      toState: "auto_targeted",
+      selectedSheetId: target.sheetId,
+      selectedRevision: target.revision,
+      matchBasis: target.matchBasis,
+      submissionKey: captureOperationSubmissionKey(current.captureId, target.sheetId),
+      selectedAt: now().toISOString(),
+      details: { selection: "automatic" },
+    });
+    const persisted = saved || capture;
+    const operation = await issueOperation(target, persisted);
+    return {
+      ...decision,
+      capture: serializeCapture(persisted),
+      candidates: [operation],
+      target: operation,
+      connectionId: current.connectionId,
+      rollout,
+    };
+  }
+
+  async function loadAuthorizedCapture({ input, allowStates = null }) {
+    const context = await resolveContext(input);
+    const identity = identityFor(context);
+    const captureId = normalizeCaptureId(input.captureId);
+    const capture = await captureContextRepository.findByConnectionCapture({
+      connectionId: identity.connectionId,
+      captureId,
+    });
+    if (!capture || text(read(capture, "installation_id")) !== identity.installationId ||
+      text(read(capture, "device_id")) !== identity.deviceId ||
+      number(read(capture, "account_id")) !== identity.accountId) {
+      throw targetError("PLUGIN_CAPTURE_INVALID", "当前设备无权访问该采集");
+    }
+    if (allowStates && !allowStates.includes(String(read(capture, "state")))) {
+      throw targetError("PLUGIN_CAPTURE_STALE", "该采集状态不能执行此操作");
+    }
+    return { context, identity, capture };
   }
 
   return {
@@ -85,95 +338,202 @@ function createPluginAccountTargetService({
         };
       }
       const context = await resolveContext(input);
-      const candidates = await queryCandidates(context.connection.accountId, capturedAt);
-      const decision = targetDecision({
-        accountId: context.connection.accountId,
-        capturedAt,
-        sheets: candidates.map((candidate) => ({
-          id: candidate.sheetId,
-          revision: candidate.revision,
-          room_id: candidate.roomId,
-          room_name: candidate.roomName,
-          account_id: candidate.accountId,
-          account_name: candidate.accountName,
-          business_date: candidate.businessDate,
-          start_minute: candidate.startMinute,
-          end_minute: candidate.endMinute,
-          segment_no: candidate.segmentNo,
-          actual_interval_confirmed_at: candidate.actualIntervalConfirmedAt,
-        })),
-      });
-      const tokenized = withTokens(decision, context.connection.connectionId);
-      const candidatesWithOperations = await Promise.all(tokenized.candidates.map(issueOperation));
-      const resolved = {
-        ...tokenized,
-        candidates: candidatesWithOperations,
-        connectionId: context.connection.connectionId,
-        rollout,
-      };
-      if (resolved.target) {
-        resolved.target = candidatesWithOperations.find((candidate) => candidate.sheetId === resolved.target.sheetId) || null;
+      const persisted = await persistCapture({ input, context, capturedAt });
+      try {
+        assertCaptureFreshness(capturedAt, { now: now(), maximumAgeMs: captureMaximumAgeMs });
+      } catch (error) {
+        await captureContextRepository.transition({
+          contextId: persisted.capture.id,
+          fromStates: ["captured", "resolving", "manual_pending"],
+          toState: "expired",
+          reasonCode: error.code || "PLUGIN_CAPTURE_STALE",
+          reasonNote: error.message,
+        });
+        throw error;
       }
-      return resolved;
+      const candidates = await queryCandidates(
+        number(read(persisted.capture, "account_id")),
+        normalizeCapturedAt(read(persisted.capture, "captured_at"))
+      );
+      return formatDecision(persisted.capture, candidates, rollout);
     },
 
-    async validateSubmission({ captureContext, sheet, selectionToken, capturedAt }) {
+    async manualCandidates(input = {}) {
+      const { context, capture } = await loadAuthorizedCapture({
+        input,
+        allowStates: ["manual_pending", "auto_targeted", "uploading"],
+      });
+      assertCaptureFreshness(read(capture, "captured_at"), { now: now(), maximumAgeMs: captureMaximumAgeMs });
+      const candidates = await queryCandidates(
+        number(read(capture, "account_id")),
+        normalizeCapturedAt(read(capture, "captured_at"))
+      );
+      return {
+        status: "manual_required",
+        capture: serializeCapture(capture),
+        connectionId: number(context.connection?.connectionId ?? context.connection?.connection_id),
+        candidates: candidates.map((candidate) => ({ ...candidate, selectionToken: captureToken(candidate, capture) })),
+      };
+    },
+
+    async manualSelect(input = {}) {
+      const reasonCode = text(input.reasonCode);
+      const reasonNote = text(input.reasonNote) || null;
+      if (!reasonCode || reasonCode.length > 80) {
+        throw targetError("PLUGIN_TARGET_MANUAL_REQUIRED", "人工选择必须填写原因代码");
+      }
+      if (reasonNote && reasonNote.length > 500) {
+        throw targetError("PLUGIN_TARGET_MANUAL_REQUIRED", "人工选择备注不能超过 500 个字符");
+      }
+      const sheetId = number(input.sheetId);
+      if (!sheetId) throw targetError("PLUGIN_TARGET_STALE", "人工选择缺少有效数据单");
+      const { context, identity, capture } = await loadAuthorizedCapture({
+        input,
+        allowStates: ["manual_pending", "auto_targeted"],
+      });
+      assertCaptureFreshness(read(capture, "captured_at"), { now: now(), maximumAgeMs: captureMaximumAgeMs });
+      const candidates = await queryCandidates(
+        number(read(capture, "account_id")),
+        normalizeCapturedAt(read(capture, "captured_at"))
+      );
+      const candidate = candidates.find((item) => item.sheetId === sheetId);
+      if (!candidate) {
+        throw targetError("PLUGIN_TARGET_STALE", "选择的数据单已不在当前可用范围，请重新匹配");
+      }
+      const saved = await captureContextRepository.transition({
+        contextId: capture.id,
+        fromStates: ["manual_pending", "auto_targeted"],
+        toState: "auto_targeted",
+        selectedSheetId: candidate.sheetId,
+        selectedRevision: candidate.revision,
+        matchBasis: candidate.matchBasis,
+        submissionKey: captureOperationSubmissionKey(String(read(capture, "capture_id")), candidate.sheetId),
+        manualOverride: true,
+        operatorDeviceId: identity.deviceId,
+        reasonCode,
+        reasonNote,
+        selectedAt: now().toISOString(),
+        details: { selection: "manual" },
+      });
+      if (!saved) throw targetError("PLUGIN_TARGET_STALE", "该采集已被其他操作更新，请刷新后重试");
+      const target = await issueOperation(candidate, saved);
+      return {
+        status: "auto_targeted",
+        capture: serializeCapture(saved),
+        connectionId: number(context.connection?.connectionId ?? context.connection?.connection_id),
+        candidates: [target],
+        target,
+      };
+    },
+
+    async validateSubmission({ captureContext, sheet, selectionToken, capturedAt, captureId, input }) {
       const context = await resolveContext({ captureContext });
       if (!context.rollout?.enabled) {
         throw targetError("PLUGIN_CLIENT_OUTDATED", "插件账号目标尚未完成两台电脑升级验收");
       }
-      const payload = verifyPluginAccountTargetToken(selectionToken, {
-        secret: tokenSecret,
-        now: () => now().getTime(),
+      const payload = verifyPluginAccountTargetToken(selectionToken, { secret: tokenSecret, now: () => now().getTime() });
+      const normalizedCaptureId = normalizeCaptureId(captureId || payload.captureId);
+      if (payload.v < 2 || payload.captureId !== normalizedCaptureId) {
+        throw targetError("PLUGIN_TARGET_STALE", "插件目标未绑定持久化采集，请重新匹配");
+      }
+      const loaded = await loadAuthorizedCapture({
+        input: { captureContext, captureId: normalizedCaptureId },
+        allowStates: ["auto_targeted", "uploading"],
       });
+      const capture = loaded.capture;
       const normalizedCapturedAt = normalizeCapturedAt(capturedAt || payload.capturedAt);
       const sheetId = Number(sheet?.id);
       const revision = Number(sheet?.revision);
       if (
-        payload.accountId !== context.connection.accountId ||
-        payload.connectionId !== context.connection.connectionId ||
+        payload.accountId !== number(read(capture, "account_id")) ||
+        payload.connectionId !== number(read(capture, "connection_id")) ||
         payload.sheetId !== sheetId ||
         payload.revision !== revision ||
-        payload.capturedAt !== normalizedCapturedAt.toISOString()
+        payload.capturedAt !== normalizedCapturedAt.toISOString() ||
+        payload.capturedAt !== normalizeCapturedAt(read(capture, "captured_at")).toISOString() ||
+        sheetId !== number(read(capture, "selected_sheet_id")) ||
+        revision !== Number(read(capture, "selected_revision"))
       ) {
         throw targetError("PLUGIN_TARGET_STALE", "插件目标已变化，请重新匹配");
       }
       const candidates = await queryCandidates(payload.accountId, normalizedCapturedAt);
       const candidate = candidates.find((item) =>
-        item.sheetId === payload.sheetId &&
-        item.revision === payload.revision &&
-        item.matchBasis === payload.matchBasis
+        item.sheetId === payload.sheetId && item.revision === payload.revision && item.matchBasis === payload.matchBasis
       );
-      if (!candidate) {
-        throw targetError("PLUGIN_TARGET_STALE", "插件目标已变化，请重新匹配");
+      if (!candidate) throw targetError("PLUGIN_TARGET_STALE", "插件目标已变化，请重新匹配");
+      const submission = inputVersioningService.normalizeSubmission({ ...input, sheetType: "live", sourceType: "plugin_auto" });
+      if (submission.payloadHash !== text(read(capture, "payload_hash"))) {
+        throw targetError("PLUGIN_CAPTURE_INVALID", "上传内容与已保留的采集证据不一致");
       }
-      return { candidate, context, selectionMode: "account_target_v1" };
+      if (input && typeof input === "object") {
+        input.prePersistedRootInputId = number(read(capture, "root_input_version_id"));
+      }
+      const uploading = await captureContextRepository.transition({
+        contextId: capture.id,
+        fromStates: ["auto_targeted", "uploading"],
+        toState: "uploading",
+        selectedSheetId: candidate.sheetId,
+        selectedRevision: candidate.revision,
+        matchBasis: candidate.matchBasis,
+        submissionKey: text(read(capture, "submission_key")),
+        manualOverride: Boolean(read(capture, "manual_override")),
+        operatorDeviceId: read(capture, "operator_device_id") || null,
+        reasonCode: read(capture, "reason_code") || null,
+        reasonNote: read(capture, "reason_note") || null,
+        selectedAt: read(capture, "selected_at") || null,
+        details: { submission: "validated" },
+      });
+      return { candidate, context, capture: uploading || capture, selectionMode: "account_target_v1" };
+    },
+
+    async recordSubmissionResult({ captureContext, captureId, result }) {
+      if (!captureId) return null;
+      const { capture } = await loadAuthorizedCapture({
+        input: { captureContext, captureId },
+        allowStates: ["uploading", "auto_targeted"],
+      });
+      const uploaded = Boolean(result?.accepted);
+      return captureContextRepository.transition({
+        contextId: capture.id,
+        fromStates: ["uploading", "auto_targeted"],
+        toState: uploaded ? "uploaded" : "manual_pending",
+        selectedSheetId: read(capture, "selected_sheet_id"),
+        selectedRevision: read(capture, "selected_revision"),
+        matchBasis: read(capture, "match_basis"),
+        submissionKey: read(capture, "submission_key"),
+        manualOverride: Boolean(read(capture, "manual_override")),
+        operatorDeviceId: read(capture, "operator_device_id") || null,
+        reasonCode: uploaded ? "PLUGIN_CAPTURE_UPLOADED" : result?.code || "PLUGIN_TARGET_MANUAL_REQUIRED",
+        selectedAt: read(capture, "selected_at") || null,
+        details: uploaded ? { inputVersionId: result.inputVersionId || null } : { submissionStatus: result?.status || null },
+      });
     },
 
     async markSmoke({ captureContext, selectionToken }) {
-      const context = await resolveContext({ captureContext });
-      const payload = verifyPluginAccountTargetToken(selectionToken, {
-        secret: tokenSecret,
-        now: () => now().getTime(),
+      const payload = verifyPluginAccountTargetToken(selectionToken, { secret: tokenSecret, now: () => now().getTime() });
+      if (payload.v < 2 || !payload.captureId) {
+        throw targetError("PLUGIN_TARGET_STALE", "插件目标未绑定持久化采集，请重新匹配");
+      }
+      const { context, capture } = await loadAuthorizedCapture({
+        input: { captureContext, captureId: payload.captureId },
+        allowStates: ["uploaded"],
       });
-      if (
-        payload.accountId !== context.connection.accountId ||
-        payload.connectionId !== context.connection.connectionId
-      ) {
+      if (payload.accountId !== number(read(capture, "account_id")) ||
+        payload.connectionId !== number(read(capture, "connection_id"))) {
         throw targetError("PLUGIN_TARGET_STALE", "插件目标已变化，请重新匹配");
       }
       const saved = await browserSessionContainerService.markAccountTargetSmoke({
-        connectionId: context.connection.connectionId,
+        connectionId: number(context.connection?.connectionId ?? context.connection?.connection_id),
         deviceId: context.device.id,
       });
-      return {
-        connection: saved,
-        recordedAt: now().toISOString(),
-      };
+      return { connection: saved, recordedAt: now().toISOString(), capture: serializeCapture(capture) };
     },
   };
 }
 
 module.exports = {
+  captureOperationSubmissionKey,
+  captureRootSubmissionKey,
   createPluginAccountTargetService,
+  serializeCapture,
 };

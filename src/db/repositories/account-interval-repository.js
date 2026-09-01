@@ -2,13 +2,14 @@ const {
   effectiveAccountIntervals,
   findAccountIntervalConflict,
   positiveInteger,
+  shanghaiDateText,
 } = require("../../domain/effective-account-interval");
 
 function accountOverlapError(conflict) {
   const error = new Error("同一直播账号在其他直播间已有重叠时段");
   error.status = 409;
   error.expose = true;
-  error.code = "LIVE_ACCOUNT_OVERLAP";
+  error.code = "ACCOUNT_INTERVAL_OVERLAP";
   error.details = {
     accountId: conflict.proposed.accountId,
     existing: conflict.existing,
@@ -18,7 +19,7 @@ function accountOverlapError(conflict) {
 }
 
 function dateText(value) {
-  return String(value || "").slice(0, 10);
+  return shanghaiDateText(value);
 }
 
 function addDays(date, days) {

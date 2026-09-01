@@ -732,7 +732,7 @@ test("直播大屏自动提交 controller 持久化每个账号的延迟策略",
   );
 });
 
-test("直播大屏目标解析接口暂不可用时，手动提交回退到原数据单上传链路", async () => {
+test("直播大屏目标解析网络错误时保留完整采集并等待重试，不回退到旧上传链路", async () => {
   const local = {};
   const requests = [];
   const now = new Date().toISOString();
@@ -819,20 +819,24 @@ test("直播大屏目标解析接口暂不可用时，手动提交回退到原�
     },
   });
 
-  const result = await controller.submitCurrentLiveDashboard({
-    executorInstanceId: executor.id,
-    dataSheetId: sheet.id,
-  });
+  await assert.rejects(
+    () => controller.submitCurrentLiveDashboard({
+      executorInstanceId: executor.id,
+      dataSheetId: sheet.id,
+    }),
+    /Failed to fetch/
+  );
 
-  assert.equal(result.status, "submitted");
-  assert.equal(result.sheetId, sheet.id);
   assert.deepEqual(requests.map((request) => request.path), [
     "/api/live-data-sheets/plugin-targets/resolve",
-    "/api/live-data-sheets/input-submission-targets?date=2026-09-01",
-    "/api/live-data-sheets/input-submissions",
   ]);
-  assert.equal(requests[2].options.body.operationToken, "legacy-token");
-  assert.equal(requests[2].options.body.basePatch.liveRevenue.value, 100);
+  const saved = Object.values(local.submissions || {});
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].status, "failed");
+  assert.equal(saved[0].captureStatus, "retry_pending");
+  assert.ok(saved[0].captureId);
+  assert.equal(saved[0].captureEnvelope.basePatch.liveRevenue.value, 100);
+  assert.equal(saved[0].captureEnvelope.sourceMetadata.captureContext.accountId, 41);
 });
 
 test("页面采集 controller 不把数据大屏误走截图采集", async () => {

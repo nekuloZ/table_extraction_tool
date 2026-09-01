@@ -127,6 +127,15 @@ test("设备与连接读取独立反馈且后台刷新保留旧行", () => {
   assert.match(view, /尚未建立数据连接/);
 });
 
+test("连接列表以账号为唯一身份，并将直播间作为可用范围展示", () => {
+  const view = fs.readFileSync(viewFile, "utf-8");
+  assert.match(view, /账号\s*\/\s*可用直播间/);
+  assert.match(view, /可用于：/);
+  assert.match(view, /availableRoomNames/);
+  assert.match(view, /connectionId/);
+  assert.doesNotMatch(view, /key: "roomName"/);
+});
+
 test("设备状态与危险操作支持 Dark 和可访问反馈", () => {
   const view = fs.readFileSync(viewFile, "utf-8");
 

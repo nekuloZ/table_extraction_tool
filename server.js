@@ -166,6 +166,8 @@ async function start() {
     liveDataSheetRepository: database.liveDataSheetRepository,
     browserSessionContainerService,
     inputVersioningService: sheetInputVersioningService,
+    inputVersionRepository: database.sheetInputVersionRepository,
+    captureContextRepository: database.pluginCaptureContextRepository,
     tokenSecret: config.sheetInputOperationSecret,
   });
   const qianchuanDataSheetService = createQianchuanDataSheetService({

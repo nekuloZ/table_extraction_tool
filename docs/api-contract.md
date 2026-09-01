@@ -56,9 +56,11 @@
 | GET | `/api/live-data-sheets/:id/review` | 获取当前候选、上次确认版本、指标 registry、完成阻断项、证据时间线和重开计划 |
 | GET | `/api/live-data-sheets/:id/input-evidence` | 仅读取该单版本化输入及证据摘要 |
 | GET | `/api/live-data-sheets/input-submission-targets?date=YYYY-MM-DD` | 服务端签发绑定数据单与 revision 的插件输入凭据 |
-| POST | `/api/live-data-sheets/plugin-targets/resolve` | 新版罗盘插件按已确认 `accountId + capturedAt` 解析直播数据单候选，并为每个候选签发短时选择令牌和输入凭据 |
-| POST | `/api/live-data-sheets/plugin-targets/smoke` | 仅在目标数据单成功写入后记录该连接的新版上传验证 |
-| POST | `/api/live-data-sheets/input-submissions` | 插件提交正常自动输入；无法自动采用时保留候选，不覆盖当前版本 |
+| POST | `/api/live-data-sheets/plugin-targets/resolve` | 新版罗盘插件携带 `captureId`、完整原始采集包及已确认 `accountId + capturedAt`；服务端持久化唯一根输入，解析 0/1/N 张数据单并签发短时操作凭据 |
+| POST | `/api/live-data-sheets/plugin-targets/manual-candidates` | 仅凭服务端已保存的 `captureId` 重验候选数据单；不接受客户端传来的直播间、账号或时间作为路由依据 |
+| POST | `/api/live-data-sheets/plugin-targets/manual-select` | 原采集设备以 `captureId + sheetId + reasonCode` 明确选择一张重验后的数据单，并记录审计信息 |
+| POST | `/api/live-data-sheets/plugin-targets/smoke` | 仅在该 `captureId` 已成功写入目标数据单后记录该连接的新版上传验证 |
+| POST | `/api/live-data-sheets/input-submissions` | 插件提交正常自动输入；capture 感知请求只能采用既有根输入的子记录，无法自动采用时保留候选，不覆盖当前版本 |
 | POST | `/api/live-data-sheets/input-submissions/:inputVersionId/assign` | 对待归属插件输入按稳定 ID 人工指定目标，并创建子候选 |
 | POST | `/api/live-data-sheets/input-candidates/:inputVersionId/ignore` | 二次确认后带原因忽略候选；只追加 review event，不删除候选或证据 |
 | POST | `/api/live-data-sheets/:id/ocr-previews` | 第一步：上传 OCR 补录证据并返回 OCR 原文/字段补丁预览 |
@@ -96,10 +98,11 @@
 
 ### 4.3 罗盘版本化输入
 
-罗盘插件在新版灰度开启后，先提交已绑定的稳定连接和采集时刻至 `POST /api/live-data-sheets/plugin-targets/resolve`，再用候选随附的输入凭据提交 `POST /api/live-data-sheets/input-submissions`：
+罗盘插件在新版灰度开启后，先为每次采集生成并本地保存 UUID `captureId`，将已绑定稳定连接、采集时刻和完整原始输入包提交到 `POST /api/live-data-sheets/plugin-targets/resolve`。服务端先持久化该 `captureId` 唯一的根输入，再返回自动目标或人工恢复状态；成功选择后才可用候选随附的输入凭据调用 `POST /api/live-data-sheets/input-submissions`：
 
 ```json
 {
+  "captureId": "2c36de6d-a60e-4e2c-8a9d-699778e6234c",
   "captureContext": {
     "installationId": "install_uuid",
     "containerId": "container_uuid",
@@ -107,11 +110,16 @@
     "connectionId": 91,
     "accountId": 41
   },
-  "capturedAt": "2026-09-01T10:15:00.000Z"
+  "capturedAt": "2026-09-01T10:15:00.000Z",
+  "capture": {
+    "inputSchemaVersion": "live-v1",
+    "basePatch": { "liveRevenue": { "value": 1234 } },
+    "evidence": []
+  }
 }
 ```
 
-服务端只查询 `live_data_sheets`，并以已确认实际时段优先、否则计划投影时段计算候选。恰好一张为 `auto_targeted`；零张或多张均为 `manual_required`，不会退回排班行或任意选一张。选择令牌绑定 `accountId`、`connectionId`、`capturedAt`、数据单 `id/revision` 与匹配依据，提交时会重新验证；不匹配或过期的原始输入仍会保存为待归属候选，不会直接写入指标。
+服务端只查询 `live_data_sheets`，并以已确认实际时段优先、否则计划投影时段计算候选。恰好一张为 `auto_targeted`；零张或多张均为 `manual_required`，不会退回排班行或任意选一张。零/多候选时，原设备调用 `manual-candidates` 读取服务端上下文的最新候选，再用 `manual-select` 提交 `sheetId + reasonCode`；客户端传来的直播间、账号或时间不会参与路由。选择令牌绑定 `captureId`、`accountId`、`connectionId`、`capturedAt`、数据单 `id/revision` 与匹配依据，提交时会重新验证并只派生根输入的目标子记录；不匹配或过期的原始输入仍会保存为待归属候选，不会直接写入指标。`smoke` 在成功写入前一律拒绝。
 
 ### 4.3 浏览器会话代理、电脑授权与采集租约
 

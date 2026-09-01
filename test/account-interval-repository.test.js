@@ -44,7 +44,7 @@ test("账号 guard 按稳定账号 ID 排序加锁并拒绝跨直播间重叠", 
         },
       ],
     }),
-    (error) => error.code === "LIVE_ACCOUNT_OVERLAP" && error.status === 409
+    (error) => error.code === "ACCOUNT_INTERVAL_OVERLAP" && error.status === 409
   );
 
   const locks = calls

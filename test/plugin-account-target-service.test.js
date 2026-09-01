@@ -1,19 +1,58 @@
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
 const test = require("node:test");
 
 const {
   createPluginAccountTargetService,
 } = require("../src/services/plugin-account-target-service");
 
-function createService({ enabled = true } = {}) {
+const CAPTURE_ID = "11111111-1111-4111-8111-111111111111";
+
+function payloadHash(input = {}) {
+  return crypto.createHash("sha256").update(JSON.stringify({
+    basePatch: input.basePatch || {},
+    rawPayload: input.rawPayload || {},
+    evidence: input.evidence || [],
+  })).digest("hex");
+}
+
+function captureEnvelope(overrides = {}) {
+  return {
+    inputSchemaVersion: "live-v1",
+    basePatch: { liveRevenue: 100 },
+    rawPayload: { source: "compass" },
+    evidence: [{ contentSha256: "a".repeat(64), inlinePayload: true }],
+    sourceMetadata: { pluginVersion: "0.2.42" },
+    ...overrides,
+  };
+}
+
+function createService({ enabled = true, candidates = null } = {}) {
   const smoke = [];
   const now = new Date("2026-09-01T10:20:00.000Z");
+  const captures = new Map();
+  const roots = new Map();
+  const events = [];
+  let inputId = 500;
+  const rows = candidates === null ? [{
+    id: 11,
+    revision: 3,
+    room_id: 7,
+    room_name: "吹风机直播间",
+    account_id: 41,
+    account_name: "小小号",
+    business_date: "2026-09-01",
+    start_minute: 18 * 60,
+    end_minute: 20 * 60,
+    segment_no: 1,
+  }] : candidates;
   const browserSessionContainerService = {
     async getAccountTargetRollout() {
       return { enabled, readiness: { ready: enabled } };
     },
     async getAccountTargetContext() {
       return {
+        installation: { id: "install-a" },
         connection: { connectionId: 9, accountId: 41 },
         device: { id: "workstation-a" },
         rollout: { enabled },
@@ -24,33 +63,93 @@ function createService({ enabled = true } = {}) {
       return { connectionId: input.connectionId, accountTargetSmokeAt: now.toISOString() };
     },
   };
+  const inputVersioningService = {
+    normalizeSubmission(input) {
+      return { ...input, payloadHash: payloadHash(input) };
+    },
+    async persistRootCandidate(input) {
+      const normalized = this.normalizeSubmission(input);
+      const root = {
+        id: inputId++,
+        ...normalized,
+        payload_hash: normalized.payloadHash,
+        parent_input_version_id: null,
+      };
+      roots.set(input.submissionKey, root);
+      return { input: root, idempotent: false };
+    },
+    async issuePluginToken(input) {
+      return `operation:${input.sheetId}:${input.revision}:${input.submissionKey}`;
+    },
+  };
+  const captureContextRepository = {
+    async createOrGet(input) {
+      const key = `${input.connectionId}:${input.captureId}`;
+      const existing = captures.get(key);
+      if (existing) return { context: existing, created: false };
+      const context = {
+        id: captures.size + 1,
+        capture_id: input.captureId,
+        connection_id: input.connectionId,
+        account_id: input.accountId,
+        installation_id: input.installationId,
+        device_id: input.deviceId,
+        captured_at: input.capturedAt,
+        payload_hash: input.payloadHash,
+        state: "captured",
+        root_input_version_id: null,
+      };
+      captures.set(key, context);
+      return { context, created: true };
+    },
+    async findByConnectionCapture({ connectionId, captureId }) {
+      return captures.get(`${connectionId}:${captureId}`) || null;
+    },
+    async attachRoot({ contextId, rootInputVersionId, payloadHash: hash }) {
+      const context = [...captures.values()].find((item) => item.id === contextId);
+      if (!context || context.payload_hash !== hash ||
+        (context.root_input_version_id && context.root_input_version_id !== rootInputVersionId)) return null;
+      context.root_input_version_id = rootInputVersionId;
+      return context;
+    },
+    async transition(input) {
+      const context = [...captures.values()].find((item) => item.id === input.contextId);
+      if (!context || (input.fromStates && !input.fromStates.includes(context.state))) return null;
+      events.push({ fromState: context.state, toState: input.toState, ...input });
+      context.state = input.toState;
+      Object.assign(context, {
+        selected_sheet_id: input.selectedSheetId,
+        selected_revision: input.selectedRevision,
+        match_basis: input.matchBasis,
+        submission_key: input.submissionKey,
+        manual_override: input.manualOverride,
+        operator_device_id: input.operatorDeviceId,
+        reason_code: input.reasonCode,
+        reason_note: input.reasonNote,
+        selected_at: input.selectedAt,
+      });
+      return context;
+    },
+    async appendEvent(input) {
+      events.push(input);
+      return input;
+    },
+  };
   const service = createPluginAccountTargetService({
-    liveDataSheetRepository: {
-      async listPluginTargetCandidates() {
-        return [{
-          id: 11,
-          revision: 3,
-          room_id: 7,
-          room_name: "吹风机直播间",
-          account_id: 41,
-          account_name: "小小号",
-          business_date: "2026-09-01",
-          start_minute: 18 * 60,
-          end_minute: 20 * 60,
-          segment_no: 1,
-        }];
-      },
-    },
+    liveDataSheetRepository: { async listPluginTargetCandidates() { return rows; } },
     browserSessionContainerService,
-    inputVersioningService: {
-      async issuePluginToken(input) {
-        return `operation:${input.sheetId}:${input.revision}`;
+    inputVersioningService,
+    inputVersionRepository: {
+      async listRootBySubmissionKey(input) {
+        const root = roots.get(input.submissionKey);
+        return root ? [root] : [];
       },
     },
+    captureContextRepository,
     tokenSecret: "test-secret",
     now: () => now,
   });
-  return { service, smoke };
+  return { service, smoke, captures, roots, events, rows };
 }
 
 test("灰度关闭时保留旧插件兼容路径，不要求先重绑", async () => {
@@ -60,27 +159,94 @@ test("灰度关闭时保留旧插件兼容路径，不要求先重绑", async ()
   assert.equal(result.rollout.enabled, false);
 });
 
-test("灰度开启后服务端签发账号目标令牌并在提交时复核", async () => {
-  const { service, smoke } = createService();
-  const resolved = await service.resolve({
+test("唯一候选会持久化 capture/root，并只在上传成功后允许 smoke", async () => {
+  const { service, smoke, captures, roots } = createService();
+  const request = {
+    captureId: CAPTURE_ID,
     captureContext: { installationId: "install-a", connectionId: 9 },
     capturedAt: "2026-09-01T10:15:00.000Z",
-  });
+    capture: captureEnvelope(),
+  };
+  const resolved = await service.resolve(request);
+  const retried = await service.resolve(request);
   assert.equal(resolved.status, "auto_targeted");
-  assert.equal(resolved.target.sheetId, 11);
-  assert.equal(resolved.target.operationToken, "operation:11:3");
-
-  const validated = await service.validateSubmission({
-    captureContext: { installationId: "install-a", connectionId: 9 },
-    sheet: { id: 11, revision: 3 },
-    selectionToken: resolved.target.selectionToken,
-    capturedAt: "2026-09-01T10:15:00.000Z",
+  assert.equal(retried.target.submissionKey, resolved.target.submissionKey);
+  assert.equal(captures.size, 1);
+  assert.equal(roots.size, 1);
+  assert.equal(resolved.capture.rootInputVersionId, 500);
+  await assert.rejects(
+    service.markSmoke({ captureContext: request.captureContext, selectionToken: resolved.target.selectionToken }),
+    { code: "PLUGIN_CAPTURE_STALE" }
+  );
+  await service.recordSubmissionResult({
+    captureContext: request.captureContext,
+    captureId: CAPTURE_ID,
+    result: { accepted: true, inputVersionId: 501 },
   });
-  assert.equal(validated.selectionMode, "account_target_v1");
-
-  await service.markSmoke({
-    captureContext: { installationId: "install-a", connectionId: 9 },
-    selectionToken: resolved.target.selectionToken,
-  });
+  await service.markSmoke({ captureContext: request.captureContext, selectionToken: resolved.target.selectionToken });
   assert.deepEqual(smoke, [{ connectionId: 9, deviceId: "workstation-a" }]);
+});
+
+test("0 候选仍保留原始采集，人工请求只能读取服务端上下文", async () => {
+  const { service, captures } = createService({ candidates: [] });
+  const request = {
+    captureId: "22222222-2222-4222-8222-222222222222",
+    captureContext: { installationId: "install-a", connectionId: 9 },
+    capturedAt: "2026-09-01T10:15:00.000Z",
+    capture: captureEnvelope(),
+  };
+  const resolved = await service.resolve(request);
+  assert.equal(resolved.status, "manual_required");
+  assert.equal(resolved.capture.state, "manual_pending");
+  assert.equal(captures.size, 1);
+  const manual = await service.manualCandidates({
+    captureId: request.captureId,
+    captureContext: request.captureContext,
+    accountId: 999,
+    roomId: 999,
+    capturedAt: "2020-01-01T00:00:00.000Z",
+  });
+  assert.equal(manual.candidates.length, 0);
+  assert.equal(manual.capture.accountId, 41);
+});
+
+test("人工选择只接受重验后的候选，并记录原设备和原因", async () => {
+  const { service } = createService({ candidates: [{
+    id: 12,
+    revision: 4,
+    room_id: 8,
+    room_name: "水泵直播间",
+    account_id: 41,
+    account_name: "小小号",
+    business_date: "2026-09-01",
+    start_minute: 18 * 60,
+    end_minute: 20 * 60,
+    segment_no: 1,
+  }] });
+  const request = {
+    captureId: "33333333-3333-4333-8333-333333333333",
+    captureContext: { installationId: "install-a", connectionId: 9 },
+    capturedAt: "2026-09-01T10:15:00.000Z",
+    capture: captureEnvelope(),
+  };
+  const initial = await service.resolve(request);
+  assert.equal(initial.status, "auto_targeted");
+  const selected = await service.manualSelect({
+    captureId: request.captureId,
+    captureContext: request.captureContext,
+    sheetId: 12,
+    reasonCode: "operator_confirmed",
+    reasonNote: "运营核对后确认",
+  });
+  assert.equal(selected.capture.manualOverride, true);
+  assert.equal(selected.capture.reasonCode, "operator_confirmed");
+  await assert.rejects(
+    service.manualSelect({
+      captureId: request.captureId,
+      captureContext: request.captureContext,
+      sheetId: 99,
+      reasonCode: "operator_confirmed",
+    }),
+    { code: "PLUGIN_TARGET_STALE" }
+  );
 });

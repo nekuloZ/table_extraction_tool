@@ -100,15 +100,26 @@
       })[0] || null;
   }
 
-  function matchingDataSheets(payload = {}, { roomName = "", accountName = "", businessDate = "" } = {}) {
+  function matchingDataSheets(payload = {}, {
+    roomName = "",
+    accountName = "",
+    accountId = null,
+    businessDate = "",
+  } = {}) {
     const sheets = Array.isArray(payload) ? payload : Array.isArray(payload?.sheets) ? payload.sheets : [];
     const room = normalizeText(roomName);
     const account = normalizeText(accountName);
+    const canonicalAccountId = Number(accountId);
+    const hasCanonicalAccountId = Number.isSafeInteger(canonicalAccountId) && canonicalAccountId > 0;
     const date = normalizeText(businessDate).slice(0, 10);
     return sheets
       .filter((sheet) => Number.isInteger(Number(sheet?.id)) && Number(sheet.id) > 0)
-      .filter((sheet) => normalizeText(sheet.roomName || sheet.room_name) === room)
-      .filter((sheet) => normalizeText(sheet.accountName || sheet.account_name) === account)
+      // 新连接以账号 ID 为唯一身份；只有历史连接未完成重绑时，才回退到旧的
+      // “直播间 + 账号名称”范围。账号 ID 缺失的数据单不会被新连接猜测采用。
+      .filter((sheet) => hasCanonicalAccountId
+        ? Number(sheet.accountId ?? sheet.account_id) === canonicalAccountId
+        : normalizeText(sheet.roomName || sheet.room_name) === room &&
+          normalizeText(sheet.accountName || sheet.account_name) === account)
       .filter((sheet) => !date || normalizeText(sheet.businessDate || sheet.business_date).slice(0, 10) === date)
       .map((sheet) => ({
         ...sheet,
@@ -118,6 +129,7 @@
         businessDate: normalizeText(sheet.businessDate || sheet.business_date).slice(0, 10),
         roomName: normalizeText(sheet.roomName || sheet.room_name),
         accountName: normalizeText(sheet.accountName || sheet.account_name),
+        accountId: Number(sheet.accountId ?? sheet.account_id) || null,
         hostName: normalizeText(sheet.hostName || sheet.host_name),
         startMinute: Number(sheet.startMinute ?? sheet.start_minute),
         endMinute: Number(sheet.endMinute ?? sheet.end_minute),
@@ -183,16 +195,20 @@
   }
 
   function autoUploadScope(input = {}) {
+    const accountId = Number(input.accountId ?? input.account_id);
     return {
       profileId: normalizeText(input.profileId),
       roomName: normalizeText(input.roomName),
       accountName: normalizeText(input.accountName),
+      accountId: Number.isSafeInteger(accountId) && accountId > 0 ? accountId : null,
     };
   }
 
   function autoUploadScopeKey(input = {}) {
     const scope = autoUploadScope(input);
-    return JSON.stringify([scope.profileId, scope.roomName, scope.accountName]);
+    return scope.accountId
+      ? JSON.stringify([scope.profileId, "account", scope.accountId])
+      : JSON.stringify([scope.profileId, "legacy", scope.roomName, scope.accountName]);
   }
 
   function autoSubmissionKey({ executorInstanceId = "", targetSheetId = null } = {}) {
@@ -222,11 +238,10 @@
 
   function autoUploadRecordMatchesScope(record = {}, scope = {}) {
     const expected = autoUploadScope(scope);
-    return (
-      normalizeText(record.profileId) === expected.profileId &&
-      normalizeText(record.roomName) === expected.roomName &&
-      normalizeText(record.accountName) === expected.accountName
-    );
+    if (normalizeText(record.profileId) !== expected.profileId) return false;
+    if (expected.accountId) return Number(record.accountId ?? record.account_id) === expected.accountId;
+    return normalizeText(record.roomName) === expected.roomName &&
+      normalizeText(record.accountName) === expected.accountName;
   }
 
   function autoUploadRecordTime(record = {}) {
@@ -272,7 +287,7 @@
       queue: { pendingCount: 0, attentionCount: 0 },
     };
     const executorInstanceId = normalizeText(executor.id || executor.executorInstanceId);
-    if (!scope.profileId || !scope.roomName || !scope.accountName || !executorInstanceId) {
+    if (!scope.profileId || (!scope.accountId && (!scope.roomName || !scope.accountName)) || !executorInstanceId) {
       return { ...base, status: "unbound" };
     }
 

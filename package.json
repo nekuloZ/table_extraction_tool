@@ -21,6 +21,7 @@
     "verify:competitor-collection:postgres": "node scripts/verify-competitor-collection-postgres.js",
     "verify:competitor-collection:postgres:local": "node scripts/run-competitor-collection-postgres-gate.js",
     "verify:postgres:local": "node scripts/run-postgres-gate.js scripts/verify-wave-0-postgres-gate.js",
+    "verify:account-target-upgrade:local": "node scripts/run-postgres-gate.js scripts/verify-account-target-upgrade.js",
     "verify:wave-1:schedule-write-integrity:local": "node scripts/run-postgres-gate.js scripts/verify-wave-1-schedule-write-integrity.js",
     "verify:wave-1:schedule-projection-recovery:local": "node scripts/run-postgres-gate.js scripts/verify-wave-1-schedule-projection-recovery.js",
     "verify:wave-1:streamer-identity:local": "node scripts/run-postgres-gate.js scripts/verify-wave-1-streamer-identity.js",
@@ -28,7 +29,8 @@
     "verify:wave-2:day-projection:local": "node scripts/run-postgres-gate.js scripts/verify-wave-2-day-projection.js",
     "verify:wave-2:e1:historical:local": "node scripts/run-postgres-gate.js scripts/verify-wave-2-e1-historical-replay.js",
     "verify:frontend-design:smoke": "node scripts/verify-frontend-design.js --smoke",
-    "verify:frontend-design": "node scripts/verify-frontend-design.js --full"
+    "verify:frontend-design": "node scripts/verify-frontend-design.js --full",
+    "audit:account-target-migration": "node scripts/audit-account-target-migration.js"
   },
   "dependencies": {
     "dotenv": "^17.2.2",

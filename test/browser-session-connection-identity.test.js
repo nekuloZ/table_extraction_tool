@@ -25,6 +25,7 @@ test("浏览器连接在 Expand 阶段公开稳定 connectionId，同时保留�
     sourceType: "qianchuan",
     roomName: "水泵直播间",
     accountName: "大号",
+    availableRoomNames: [],
     containerId: "container-42",
     bindingStatus: "bound",
     pageUrl: "",

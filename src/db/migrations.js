@@ -2407,7 +2407,114 @@ WHERE container_id IS NULL
     VALUES (TRUE)
     ON CONFLICT (singleton) DO NOTHING
   `,
-];const COMPETITOR_MIGRATIONS = [
+];
+
+// 账号级连接的规范身份与旧键别名分离。该组只建立可回滚的兼容地基；
+// 2026-09-01 起的数据单账号回填由后续经审阅的显式映射步骤执行，绝不在
+// 启动迁移中按显示名称猜测历史身份。
+const ACCOUNT_TARGET_CONNECTION_MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS browser_session_connection_aliases (
+      source_type TEXT NOT NULL,
+      room_name TEXT NOT NULL,
+      account_name TEXT NOT NULL,
+      connection_id BIGINT NOT NULL
+        REFERENCES browser_session_connections(connection_id) ON DELETE RESTRICT,
+      legacy_only BOOLEAN NOT NULL DEFAULT TRUE,
+      source_type_snapshot TEXT NOT NULL,
+      room_name_snapshot TEXT NOT NULL,
+      account_name_snapshot TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      migrated_at TIMESTAMPTZ,
+      PRIMARY KEY (source_type, room_name, account_name)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_session_connection_aliases_connection_idx
+    ON browser_session_connection_aliases (connection_id, legacy_only, created_at)
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS browser_session_connection_leases_v2 (
+      connection_id BIGINT PRIMARY KEY
+        REFERENCES browser_session_connections(connection_id) ON DELETE RESTRICT,
+      device_id TEXT NOT NULL
+        REFERENCES browser_session_devices(id) ON DELETE RESTRICT,
+      expires_at TIMESTAMPTZ NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_session_connection_leases_v2_active_idx
+    ON browser_session_connection_leases_v2 (expires_at, device_id)
+  `,
+  `
+    ALTER TABLE browser_session_upload_attempts
+      ADD COLUMN IF NOT EXISTS capture_id UUID,
+      ADD COLUMN IF NOT EXISTS canonical_connection_id BIGINT
+        REFERENCES browser_session_connections(connection_id) ON DELETE SET NULL,
+      ADD COLUMN IF NOT EXISTS submission_key TEXT
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS browser_session_upload_attempts_canonical_capture_submission_uidx
+    ON browser_session_upload_attempts (canonical_connection_id, capture_id, submission_key)
+    WHERE canonical_connection_id IS NOT NULL
+      AND capture_id IS NOT NULL
+      AND submission_key IS NOT NULL
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS account_target_cutover_mappings (
+      effective_from DATE NOT NULL,
+      room_id SMALLINT NOT NULL
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      legacy_account_name TEXT NOT NULL,
+      account_id BIGINT NOT NULL
+        REFERENCES live_accounts(id) ON DELETE RESTRICT,
+      match_basis TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (effective_from, room_id, legacy_account_name),
+      CHECK (length(BTRIM(legacy_account_name)) BETWEEN 1 AND 30),
+      CHECK (match_basis IN ('room_exact_name', 'room_display_name_nearest_suffix', 'manual_review'))
+    )
+  `,
+  `
+    INSERT INTO browser_session_connection_aliases (
+      source_type, room_name, account_name, connection_id, legacy_only,
+      source_type_snapshot, room_name_snapshot, account_name_snapshot, migrated_at
+    )
+    SELECT
+      connection.source_type,
+      connection.room_name,
+      connection.account_name,
+      connection.connection_id,
+      connection.account_id IS NULL,
+      connection.source_type,
+      connection.room_name,
+      connection.account_name,
+      CASE WHEN connection.account_id IS NULL THEN NULL ELSE NOW() END
+    FROM browser_session_connections AS connection
+    ON CONFLICT (source_type, room_name, account_name) DO NOTHING
+  `,
+  `
+    INSERT INTO browser_session_connection_leases_v2 (
+      connection_id, device_id, expires_at
+    )
+    SELECT
+      connection.connection_id,
+      lease.device_id,
+      lease.expires_at
+    FROM browser_session_connections AS connection
+    JOIN browser_session_connection_leases AS lease
+      ON lease.source_type = connection.source_type
+     AND lease.room_name = connection.room_name
+     AND lease.account_name = connection.account_name
+    WHERE connection.account_id IS NOT NULL
+      AND lease.expires_at > NOW()
+    ON CONFLICT (connection_id) DO NOTHING
+  `,
+];
+
+const COMPETITOR_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS competitor_profiles (
       uid TEXT PRIMARY KEY,
@@ -4184,6 +4291,84 @@ const SHEET_INPUT_VERSIONING_MIGRATIONS = [
   `,
 ];
 
+// 插件采集的原始输入仍只保存到 sheet_input_versions；本表只保存一次采集的
+// 服务端身份、选择状态和审计，避免客户端重试时把路由状态藏在可变 JSON 中。
+const PLUGIN_CAPTURE_LIFECYCLE_MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS plugin_capture_contexts (
+      id BIGSERIAL PRIMARY KEY,
+      capture_id UUID NOT NULL,
+      connection_id BIGINT NOT NULL
+        REFERENCES browser_session_connections(connection_id) ON DELETE RESTRICT,
+      account_id BIGINT NOT NULL
+        REFERENCES live_accounts(id) ON DELETE RESTRICT,
+      installation_id TEXT NOT NULL,
+      device_id TEXT NOT NULL
+        REFERENCES browser_session_devices(id) ON DELETE RESTRICT,
+      captured_at TIMESTAMPTZ NOT NULL,
+      received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      payload_hash TEXT NOT NULL,
+      root_input_version_id BIGINT
+        REFERENCES sheet_input_versions(id) ON DELETE RESTRICT,
+      state TEXT NOT NULL DEFAULT 'captured'
+        CHECK (state IN (
+          'captured', 'resolving', 'auto_targeted', 'manual_pending',
+          'uploading', 'uploaded', 'failed', 'expired'
+        )),
+      selected_sheet_id BIGINT
+        REFERENCES live_data_sheets(id) ON DELETE RESTRICT,
+      selected_revision INTEGER,
+      match_basis TEXT
+        CHECK (match_basis IS NULL OR match_basis IN ('schedule_projection', 'actual_confirmed')),
+      submission_key TEXT,
+      manual_override BOOLEAN NOT NULL DEFAULT FALSE,
+      operator_device_id TEXT
+        REFERENCES browser_session_devices(id) ON DELETE RESTRICT,
+      reason_code TEXT,
+      reason_note TEXT,
+      selected_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (connection_id, capture_id),
+      UNIQUE (root_input_version_id),
+      CHECK ((selected_sheet_id IS NULL) = (selected_revision IS NULL)),
+      CHECK (length(BTRIM(payload_hash)) = 64),
+      CHECK (reason_note IS NULL OR length(reason_note) <= 500)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS plugin_capture_contexts_connection_state_idx
+    ON plugin_capture_contexts (connection_id, state, captured_at DESC, id DESC)
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS plugin_capture_contexts_account_time_idx
+    ON plugin_capture_contexts (account_id, captured_at DESC, id DESC)
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS plugin_capture_events (
+      id BIGSERIAL PRIMARY KEY,
+      capture_context_id BIGINT NOT NULL
+        REFERENCES plugin_capture_contexts(id) ON DELETE CASCADE,
+      from_state TEXT,
+      to_state TEXT NOT NULL
+        CHECK (to_state IN (
+          'captured', 'resolving', 'auto_targeted', 'manual_pending',
+          'uploading', 'uploaded', 'failed', 'expired'
+        )),
+      reason_code TEXT,
+      reason_note TEXT,
+      operator_device_id TEXT
+        REFERENCES browser_session_devices(id) ON DELETE RESTRICT,
+      details JSONB NOT NULL DEFAULT '{}'::jsonb,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS plugin_capture_events_context_idx
+    ON plugin_capture_events (capture_context_id, id DESC)
+  `,
+];
+
 const ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS = [
   `
     ALTER TABLE live_data_sheets
@@ -4723,12 +4908,14 @@ const MIGRATION_GROUPS = [
   { name: "qianchuan_materials", migrations: QIANCHUAN_MATERIAL_MIGRATIONS },
   { name: "capture", migrations: CAPTURE_MIGRATIONS },
   { name: "browser_sessions", migrations: BROWSER_SESSION_MIGRATIONS },
+  { name: "account_target_connections", migrations: ACCOUNT_TARGET_CONNECTION_MIGRATIONS },
   { name: "competitors", migrations: COMPETITOR_MIGRATIONS },
   { name: "collaboration", migrations: COLLABORATION_MIGRATIONS },
   { name: "quick_replies", migrations: QUICK_REPLY_MIGRATIONS },
   { name: "sheet_lifecycle", migrations: SHEET_LIFECYCLE_MIGRATIONS },
   { name: "live_account_intervals", migrations: LIVE_ACCOUNT_INTERVAL_MIGRATIONS },
   { name: "sheet_input_versioning", migrations: SHEET_INPUT_VERSIONING_MIGRATIONS },
+  { name: "plugin_capture_lifecycle", migrations: PLUGIN_CAPTURE_LIFECYCLE_MIGRATIONS },
   { name: "actual_data_sheet_foundation", migrations: ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS },
   { name: "sheet_day_projection", migrations: SHEET_DAY_PROJECTION_MIGRATIONS },
   { name: "comparison_accounts", migrations: COMPARISON_ACCOUNT_MIGRATIONS },

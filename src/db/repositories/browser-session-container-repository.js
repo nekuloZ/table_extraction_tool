@@ -31,6 +31,44 @@ function createBrowserSessionContainerRepository(pool) {
     return result.rows;
   }
 
+  // A legacy plugin still identifies a connection by source/room/account. Keep
+  // that tuple as an alias only: the canonical connection row remains the
+  // single mutable owner of browser state and account-target leases.
+  async function upsertConnectionAlias(client, {
+    sourceType,
+    roomName,
+    accountName,
+    connection,
+  }) {
+    const connectionId = Number(connection?.connection_id ?? connection?.connectionId);
+    if (!Number.isSafeInteger(connectionId) || connectionId <= 0) return;
+    const accountId = Number(connection?.account_id ?? connection?.accountId);
+    const isCanonical = Number.isSafeInteger(accountId) && accountId > 0;
+    await client.query(
+      `
+        INSERT INTO browser_session_connection_aliases (
+          source_type, room_name, account_name, connection_id, legacy_only,
+          source_type_snapshot, room_name_snapshot, account_name_snapshot, migrated_at
+        )
+        VALUES ($1, $2, $3, $4, $5, $1, $2, $3, CASE WHEN $5 THEN NULL ELSE NOW() END)
+        ON CONFLICT (source_type, room_name, account_name)
+        DO UPDATE SET
+          connection_id = EXCLUDED.connection_id,
+          legacy_only = EXCLUDED.legacy_only,
+          source_type_snapshot = EXCLUDED.source_type_snapshot,
+          room_name_snapshot = EXCLUDED.room_name_snapshot,
+          account_name_snapshot = EXCLUDED.account_name_snapshot,
+          migrated_at = CASE WHEN EXCLUDED.legacy_only THEN NULL ELSE NOW() END
+      `,
+      [sourceType, roomName, accountName, connectionId, !isCanonical]
+    );
+  }
+
+  async function claimedWithAlias(client, alias, connection) {
+    await upsertConnectionAlias(client, { ...alias, connection });
+    return { status: "claimed", connection };
+  }
+
   async function claimConnectionInTransaction(client, {
     sourceType,
     roomName,
@@ -78,7 +116,7 @@ function createBrowserSessionContainerRepository(pool) {
         }
         if (assigned.container_id) {
           // 同一全局账号可被多个直播间引用；浏览器连接仍只有一条账号级身份。
-          return { status: "claimed", connection: assigned };
+          return claimedWithAlias(client, { sourceType, roomName, accountName }, assigned);
         }
         const claimedAccount = await client.query(
           `
@@ -94,7 +132,11 @@ function createBrowserSessionContainerRepository(pool) {
           `,
           [containerId, deviceId, assigned.connection_id]
         );
-        return { status: "claimed", connection: claimedAccount.rows[0] || assigned };
+        return claimedWithAlias(
+          client,
+          { sourceType, roomName, accountName },
+          claimedAccount.rows[0] || assigned
+        );
       }
       if (existing?.account_id && Number(existing.account_id) !== normalizedAccountId) {
         return { status: "conflict", connection: existing };
@@ -112,7 +154,7 @@ function createBrowserSessionContainerRepository(pool) {
 
     if (existing?.container_id) {
       if (!normalizedAccountId || Number(existing.account_id) === normalizedAccountId) {
-        return { status: "claimed", connection: existing };
+        return claimedWithAlias(client, { sourceType, roomName, accountName }, existing);
       }
       const rebound = await client.query(
         `
@@ -125,7 +167,11 @@ function createBrowserSessionContainerRepository(pool) {
         `,
         [normalizedAccountId, existing.connection_id]
       );
-      return { status: "claimed", connection: rebound.rows[0] || existing };
+      return claimedWithAlias(
+        client,
+        { sourceType, roomName, accountName },
+        rebound.rows[0] || existing
+      );
     }
 
     const reservationState = String(existing?.reservation_state || "").trim();
@@ -162,7 +208,11 @@ function createBrowserSessionContainerRepository(pool) {
         `,
         [sourceType, roomName, accountName, containerId, deviceId, normalizedAccountId]
       );
-      return { status: "claimed", connection: refreshed.rows[0] || existing };
+      return claimedWithAlias(
+        client,
+        { sourceType, roomName, accountName },
+        refreshed.rows[0] || existing
+      );
     }
 
     const inserted = await client.query(
@@ -175,7 +225,11 @@ function createBrowserSessionContainerRepository(pool) {
       `,
       [sourceType, roomName, accountName, normalizedAccountId, containerId, deviceId]
     );
-    return { status: "claimed", connection: inserted.rows[0] || null };
+    return claimedWithAlias(
+      client,
+      { sourceType, roomName, accountName },
+      inserted.rows[0] || null
+    );
   }
 
   return {
@@ -473,6 +527,27 @@ function createBrowserSessionContainerRepository(pool) {
     },
 
     async getConnection({ sourceType, roomName, accountName }) {
+      const aliased = await pool.query(
+        `
+          SELECT
+            connection.*,
+            alias.legacy_only AS alias_legacy_only,
+            alias.source_type AS alias_source_type,
+            alias.room_name AS alias_room_name,
+            alias.account_name AS alias_account_name
+          FROM browser_session_connection_aliases AS alias
+          JOIN browser_session_connections AS connection
+            ON connection.connection_id = alias.connection_id
+          WHERE alias.source_type = $1
+            AND alias.room_name = $2
+            AND alias.account_name = $3
+          LIMIT 1
+        `,
+        [sourceType, roomName, accountName]
+      );
+      if (aliased.rows[0]) return aliased.rows[0];
+      // Rows created before the alias migration remain readable while the
+      // migration transaction initializes their aliases.
       const result = await pool.query(
         `
           SELECT *
@@ -480,6 +555,26 @@ function createBrowserSessionContainerRepository(pool) {
           WHERE source_type = $1
             AND room_name = $2
             AND account_name = $3
+          LIMIT 1
+        `,
+        [sourceType, roomName, accountName]
+      );
+      return result.rows[0] || null;
+    },
+
+    async getConnectionAlias({ sourceType, roomName, accountName }) {
+      const result = await pool.query(
+        `
+          SELECT alias.*, connection.source_type AS connection_source_type,
+            connection.room_name AS connection_room_name,
+            connection.account_name AS connection_account_name,
+            connection.account_id, connection.container_id, connection.owner_device_id
+          FROM browser_session_connection_aliases AS alias
+          JOIN browser_session_connections AS connection
+            ON connection.connection_id = alias.connection_id
+          WHERE alias.source_type = $1
+            AND alias.room_name = $2
+            AND alias.account_name = $3
           LIMIT 1
         `,
         [sourceType, roomName, accountName]
@@ -571,7 +666,16 @@ function createBrowserSessionContainerRepository(pool) {
     async listConnections() {
       const result = await pool.query(
         `
-          SELECT connection.*, container.label AS container_label, container.mode AS container_mode
+          SELECT
+            connection.*,
+            container.label AS container_label,
+            container.mode AS container_mode,
+            COALESCE((
+              SELECT array_agg(room.name ORDER BY room.slot_index)
+              FROM schedule_room_accounts AS room_account
+              JOIN schedule_rooms AS room ON room.slot_index = room_account.room_id
+              WHERE room_account.account_id = connection.account_id
+            ), ARRAY[]::text[]) AS available_room_names
           FROM browser_session_connections AS connection
           LEFT JOIN browser_session_containers AS container
             ON container.id = connection.container_id
@@ -597,7 +701,16 @@ function createBrowserSessionContainerRepository(pool) {
     async listConnectionsByDevice(deviceId) {
       const result = await pool.query(
         `
-          SELECT connection.*, container.label AS container_label, container.mode AS container_mode
+          SELECT
+            connection.*,
+            container.label AS container_label,
+            container.mode AS container_mode,
+            COALESCE((
+              SELECT array_agg(room.name ORDER BY room.slot_index)
+              FROM schedule_room_accounts AS room_account
+              JOIN schedule_rooms AS room ON room.slot_index = room_account.room_id
+              WHERE room_account.account_id = connection.account_id
+            ), ARRAY[]::text[]) AS available_room_names
           FROM browser_session_connections AS connection
           LEFT JOIN browser_session_containers AS container
             ON container.id = connection.container_id
@@ -612,8 +725,15 @@ function createBrowserSessionContainerRepository(pool) {
     async listConnectionsByContainer(containerId) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM browser_session_connections
+          SELECT
+            connection.*,
+            COALESCE((
+              SELECT array_agg(room.name ORDER BY room.slot_index)
+              FROM schedule_room_accounts AS room_account
+              JOIN schedule_rooms AS room ON room.slot_index = room_account.room_id
+              WHERE room_account.account_id = connection.account_id
+            ), ARRAY[]::text[]) AS available_room_names
+          FROM browser_session_connections AS connection
           WHERE container_id = $1
           ORDER BY updated_at DESC, source_type, room_name, account_name
         `,
@@ -634,6 +754,47 @@ function createBrowserSessionContainerRepository(pool) {
         [sourceType, roomName, accountName]
       );
       return result.rows[0] || null;
+    },
+
+    async deleteCanonicalConnection({ connectionId }) {
+      return withTransaction(pool, async (client) => {
+        const connectionResult = await client.query(
+          `SELECT * FROM browser_session_connections WHERE connection_id = $1 FOR UPDATE`,
+          [connectionId]
+        );
+        const connection = connectionResult.rows[0] || null;
+        if (!connection) return { status: "absent", connection: null };
+        const aliases = await client.query(
+          `SELECT COUNT(*)::int AS count FROM browser_session_connection_aliases WHERE connection_id = $1`,
+          [connectionId]
+        );
+        const accountId = Number(connection.account_id);
+        const usage = Number.isSafeInteger(accountId) && accountId > 0
+          ? await client.query(
+            `
+              SELECT
+                (SELECT COUNT(*)::int FROM schedule_entries WHERE account_id = $1 AND cancelled_at IS NULL) AS schedule_count,
+                (SELECT COUNT(*)::int FROM live_data_sheets WHERE account_id = $1) AS sheet_count
+            `,
+            [accountId]
+          )
+          : { rows: [{ schedule_count: 0, sheet_count: 0 }] };
+        const aliasCount = Number(aliases.rows[0]?.count) || 0;
+        const scheduleCount = Number(usage.rows[0]?.schedule_count) || 0;
+        const sheetCount = Number(usage.rows[0]?.sheet_count) || 0;
+        if (aliasCount || scheduleCount || sheetCount) {
+          return {
+            status: "blocked",
+            connection,
+            usage: { aliasCount, scheduleCount, sheetCount },
+          };
+        }
+        const deleted = await client.query(
+          `DELETE FROM browser_session_connections WHERE connection_id = $1 RETURNING *`,
+          [connectionId]
+        );
+        return { status: deleted.rows[0] ? "deleted" : "absent", connection: deleted.rows[0] || null };
+      });
     },
 
     async reserveConnection({ sourceType, roomName, accountName, deviceId, reservationToken }) {
@@ -822,6 +983,19 @@ function createBrowserSessionContainerRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async getConnectionLeaseV2({ connectionId }) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM browser_session_connection_leases_v2
+          WHERE connection_id = $1
+          LIMIT 1
+        `,
+        [connectionId]
+      );
+      return result.rows[0] || null;
+    },
+
     async acquireConnectionLease({ connection, deviceId, now, ttlMs }) {
       const { sourceType, roomName, accountName } = connection;
       return withTransaction(pool, async (client) => {
@@ -859,6 +1033,45 @@ function createBrowserSessionContainerRepository(pool) {
             RETURNING *
           `,
           [sourceType, roomName, accountName, deviceId, decision.expiresAt]
+        );
+        return { status: decision.status, lease: result.rows[0] || null };
+      });
+    },
+
+    async acquireCanonicalConnectionLease({ connectionId, deviceId, now, ttlMs }) {
+      return withTransaction(pool, async (client) => {
+        const existingResult = await client.query(
+          `
+            SELECT *
+            FROM browser_session_connection_leases_v2
+            WHERE connection_id = $1
+            FOR UPDATE
+          `,
+          [connectionId]
+        );
+        const decision = decideConnectionLease({
+          existing: existingResult.rows[0] || null,
+          deviceId,
+          now,
+          ttlMs,
+        });
+        if (decision.status === "conflict") {
+          return { status: "conflict", expiresAt: decision.expiresAt };
+        }
+        const result = await client.query(
+          `
+            INSERT INTO browser_session_connection_leases_v2 (
+              connection_id, device_id, expires_at
+            )
+            VALUES ($1, $2, $3)
+            ON CONFLICT (connection_id)
+            DO UPDATE SET
+              device_id = EXCLUDED.device_id,
+              expires_at = EXCLUDED.expires_at,
+              updated_at = NOW()
+            RETURNING *
+          `,
+          [connectionId, deviceId, decision.expiresAt]
         );
         return { status: decision.status, lease: result.rows[0] || null };
       });

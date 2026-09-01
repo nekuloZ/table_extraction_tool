@@ -56,6 +56,7 @@ test("实际时段已确认时令牌保留 actual_confirmed 并绑定账号、�
   const token = issuePluginAccountTargetToken({
     accountId: 41,
     connectionId: 9,
+    captureId: "44444444-4444-4444-8444-444444444444",
     capturedAt: "2026-09-01T10:15:00.000Z",
     sheetId: 11,
     revision: 3,
@@ -69,13 +70,14 @@ test("实际时段已确认时令牌保留 actual_confirmed 并绑定账号、�
     secret: "test-secret",
     now: () => fixedNow + 1000,
   }), {
-    v: 1,
+    v: 2,
     accountId: 41,
     connectionId: 9,
     capturedAt: "2026-09-01T10:15:00.000Z",
     sheetId: 11,
     revision: 3,
     matchBasis: "actual_confirmed",
+    captureId: "44444444-4444-4444-8444-444444444444",
     expiresAt: "2026-09-01T10:25:00.000Z",
   });
 });

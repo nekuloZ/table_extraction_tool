@@ -21,6 +21,9 @@ const {
   createSheetInputVersionRepository,
 } = require("./repositories/sheet-input-version-repository");
 const {
+  createPluginCaptureContextRepository,
+} = require("./repositories/plugin-capture-context-repository");
+const {
   createSheetOcrPreviewRepository,
 } = require("./repositories/sheet-ocr-preview-repository");
 const {
@@ -89,6 +92,8 @@ function createDatabase({ connectionString, pool } = {}) {
       createSheetMetricVersionRepository(databasePool),
     sheetInputVersionRepository:
       createSheetInputVersionRepository(databasePool),
+    pluginCaptureContextRepository:
+      createPluginCaptureContextRepository(databasePool),
     sheetOcrPreviewRepository:
       createSheetOcrPreviewRepository(databasePool),
     qianchuanMaterialRepository:
@@ -125,6 +130,7 @@ module.exports = {
   createQianchuanDataSheetRepository,
   createSheetMetricVersionRepository,
   createSheetInputVersionRepository,
+  createPluginCaptureContextRepository,
   createSheetOcrPreviewRepository,
   createQianchuanDashboardCaptureRepository,
   createQianchuanMaterialRepository,

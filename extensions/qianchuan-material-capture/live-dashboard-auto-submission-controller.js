@@ -57,6 +57,7 @@ function liveDashboardAutoUploadScope(executor = {}) {
     profileId: executor.profileId,
     roomName: executor.roomName,
     accountName: executor.accountName,
+    accountId: executor.accountId,
   });
 }
 
@@ -155,6 +156,7 @@ function liveDashboardAutoUploadRecord(executor = {}, targetSheet = {}, patch = 
     profileId: scope.profileId,
     roomName: scope.roomName,
     accountName: scope.accountName,
+    accountId: scope.accountId,
     targetSheetId,
     sheetId: targetSheetId,
     segmentNo: Number(targetSheet.segmentNo ?? targetSheet.segment_no) || 1,
@@ -266,6 +268,7 @@ function createLiveDashboardSubmissionAttempt(executor = {}, schedule = {}, now 
     profileId: String(executor.profileId || ""),
     roomName: String(executor.roomName || ""),
     accountName: String(executor.accountName || ""),
+    accountId: Number(executor.accountId) || null,
     scheduleEntryId: Number(schedule.id) || null,
     sheetId: Number(targetSheet?.id) || null,
     targetSheetId: Number(targetSheet?.id) || null,
@@ -364,6 +367,7 @@ function liveDashboardSubmissionScope(executor = {}) {
   return {
     roomName: String(executor.roomName || "").trim(),
     accountName: String(executor.accountName || "").trim(),
+    accountId: Number(executor.accountId) || null,
   };
 }
 
@@ -478,12 +482,49 @@ async function payloadEvidence(rawPayload = {}) {
   return [{ inlinePayload: true, contentSha256 }];
 }
 
+function reusableCompassCapture(record = {}) {
+  const captureEnvelope = record?.captureEnvelope;
+  const captureId = String(record?.captureId || "").trim();
+  const capturedAt = String(record?.captureCapturedAt || "").trim();
+  const captureContext = captureEnvelope?.sourceMetadata?.captureContext;
+  if (!captureId || !capturedAt || !captureContext ||
+      !captureEnvelope?.rawPayload || !captureEnvelope?.basePatch ||
+      !Array.isArray(captureEnvelope?.evidence)) {
+    return null;
+  }
+  return {
+    captureId,
+    capturedAt,
+    captureContext,
+    captureEnvelope,
+    actualEndAt: String(record?.actualEndAt || "").trim(),
+  };
+}
+
+function assertReusableCaptureConnection(retryCapture = {}, currentCaptureContext = {}) {
+  const previous = retryCapture.captureContext || {};
+  const sameConnection = Number(previous.connectionId) > 0 &&
+    Number(previous.connectionId) === Number(currentCaptureContext.connectionId);
+  const sameAccount = Number(previous.accountId) > 0 &&
+    Number(previous.accountId) === Number(currentCaptureContext.accountId);
+  const sameInstallation = String(previous.installationId || "") &&
+    String(previous.installationId) === String(currentCaptureContext.installationId || "");
+  if (!sameConnection || !sameAccount || !sameInstallation) {
+    throw autoUploadError(
+      "capture_retry_rebind_required",
+      "原始采集所属账号连接已变化，请重新读取页面后再上传"
+    );
+  }
+}
+
 async function submitVersionedInput({
   route,
   sheet,
   basePatch,
   rawPayload,
   sourceMetadata,
+  evidence = null,
+  accountTarget = null,
   operation: suppliedOperation = null,
 }) {
   const operation = suppliedOperation || await (async () => {
@@ -506,22 +547,34 @@ async function submitVersionedInput({
       inputSchemaVersion: operation.inputSchemaVersion,
       basePatch,
       rawPayload,
-      evidence: await payloadEvidence(rawPayload),
+      evidence: evidence || await payloadEvidence(rawPayload),
       sourceMetadata,
+      ...(accountTarget ? { accountTarget } : {}),
     },
   });
 }
 
-async function resolveLiveDashboardAccountTarget({ captureContext, capturedAt }) {
+function createLiveDashboardCaptureId() {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  // Chrome MV3 正常会提供 randomUUID；此分支只保障旧运行时仍产生符合服务端格式的稳定 ID。
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (token) => {
+    const value = Math.floor(Math.random() * 16);
+    return (token === "x" ? value : (value & 0x3) | 0x8).toString(16);
+  });
+}
+
+async function resolveLiveDashboardAccountTarget({ captureContext, capturedAt, captureId, capture }) {
   try {
     return await requestJson("/api/live-data-sheets/plugin-targets/resolve", {
       method: "POST",
-      body: { captureContext, capturedAt },
+      body: { captureContext, capturedAt, captureId, capture },
     });
   } catch (error) {
-    // 新版目标解析接口尚未上线，或客户端暂时无法访问它时，保留原有排班定位上传。
-    // 非兼容性错误仍需上抛，避免掩盖已上线接口的业务异常。
-    if (Number(error?.status) === 404 || error?.name === "TypeError") {
+    // 只有服务端明确不存在该能力时才兼容旧排班定位。网络错误必须保留 capture
+    // 等待重试，不能误写入旧目标。
+    if (Number(error?.status) === 404) {
       return {
         status: "legacy_fallback",
         rollout: { enabled: false },
@@ -531,19 +584,47 @@ async function resolveLiveDashboardAccountTarget({ captureContext, capturedAt })
   }
 }
 
-function selectLiveDashboardAccountTarget({ resolution, requestedSheetId, isManual }) {
+async function selectLiveDashboardAccountTarget({
+  resolution,
+  requestedSheetId,
+  isManual,
+  captureContext,
+  captureId,
+}) {
   if (!resolution?.rollout?.enabled) return null;
   if (resolution.status === "auto_targeted" && resolution.target) return resolution.target;
-  if (isManual) {
-    const selected = (resolution.candidates || []).find(
-      (candidate) => Number(candidate.sheetId) === Number(requestedSheetId)
+  if (!isManual) {
+    throw autoUploadError(
+      "account_target_manual_required",
+      "当前账号在采集时刻没有唯一匹配的数据单，请在工作台选择实际数据单后重试"
     );
-    if (selected) return selected;
   }
-  throw autoUploadError(
-    "account_target_manual_required",
-    "当前账号在采集时刻没有唯一匹配的数据单，请在工作台选择实际数据单后重试"
+  const candidates = await requestJson("/api/live-data-sheets/plugin-targets/manual-candidates", {
+    method: "POST",
+    body: { captureContext, captureId },
+  });
+  const selected = (candidates?.candidates || []).find(
+    (candidate) => Number(candidate.sheetId) === Number(requestedSheetId)
   );
+  if (!selected) {
+    throw autoUploadError(
+      "account_target_manual_required",
+      "所选数据单不在当前账号和采集时刻的可选范围内，请回到工作台重新选择"
+    );
+  }
+  const decision = await requestJson("/api/live-data-sheets/plugin-targets/manual-select", {
+    method: "POST",
+    body: {
+      captureContext,
+      captureId,
+      sheetId: selected.sheetId,
+      reasonCode: "PLUGIN_OPERATOR_SELECTED_DATA_SHEET",
+    },
+  });
+  if (!decision?.target) {
+    throw autoUploadError("account_target_manual_required", "人工选择数据单未成功保存，请刷新后重试");
+  }
+  return decision.target;
 }
 
 async function recordLiveDashboardAccountTargetSmoke({ captureContext, selectionToken }) {
@@ -553,18 +634,32 @@ async function recordLiveDashboardAccountTargetSmoke({ captureContext, selection
   });
 }
 
-async function submitLiveDashboardSchedule({ executor, schedule, state, triggerType, targetSheet = null, now = new Date() }) {
+async function submitLiveDashboardSchedule({
+  executor,
+  schedule,
+  state,
+  triggerType,
+  targetSheet = null,
+  retryCapture = null,
+  now = new Date(),
+}) {
   let failureNode = "validate_snapshot";
-  if (!LiveDashboardSubmission.isSnapshotFresh(state, now)) {
+  let captureId = "";
+  let captureCapturedAt = "";
+  let captureEnvelope = null;
+  const profileId = executor.profileId;
+  const isQianchuan = profileId === "qianchuan_dashboard";
+  const reusableCapture = isQianchuan ? null : retryCapture;
+  if (!reusableCapture && !LiveDashboardSubmission.isSnapshotFresh(state, now)) {
     throw errorWithFailureNode(
       new Error("直播大屏最近数据已过期，未提交到数据单"),
       failureNode
     );
   }
-  const snapshot = state.snapshot || {};
-  const profileId = executor.profileId;
-  const isQianchuan = profileId === "qianchuan_dashboard";
-  const metrics = isQianchuan
+  const snapshot = state?.snapshot || {};
+  const metrics = reusableCapture
+    ? reusableCapture.captureEnvelope.basePatch
+    : isQianchuan
     ? snapshot.metrics || {}
     : LiveDashboardSubmission.mapLiveDashboardMetrics(snapshot.metrics || {});
   if (!Object.keys(metrics).length) {
@@ -601,7 +696,8 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
   const importSubmissionKey = isManual ? `${key}|manual:${submittedAt}` : key;
   const actualEndAt = dashboardActualEndAt(
     snapshot,
-    triggerType === "manual" ? submittedAt : scheduledEndAt?.toISOString() || submittedAt
+    reusableCapture?.actualEndAt ||
+      (triggerType === "manual" ? submittedAt : scheduledEndAt?.toISOString() || submittedAt)
   );
   const saveSubmission = (patch) => isManual
     ? saveLiveDashboardSubmission(key, { key, ...patch })
@@ -623,16 +719,71 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
     let sheetId;
     let accountTarget = null;
     let accountTargetSmokePending = false;
+    let compassCapture = null;
     if (!isQianchuan) {
+      if (reusableCapture) {
+        assertReusableCaptureConnection(reusableCapture, captureContext);
+        captureId = reusableCapture.captureId;
+        captureCapturedAt = reusableCapture.capturedAt;
+        captureEnvelope = reusableCapture.captureEnvelope;
+        compassCapture = {
+          rawPayload: captureEnvelope.rawPayload,
+          evidence: captureEnvelope.evidence,
+          sourceMetadata: captureEnvelope.sourceMetadata,
+        };
+      } else {
+        captureId = createLiveDashboardCaptureId();
+        captureCapturedAt = snapshot.capturedAt || submittedAt;
+        failureNode = "build_capture_evidence";
+        const rawPayload = LiveDashboardSubmission.buildStructuredImportPayload({
+          metrics,
+          captureContext,
+          source: "compass_dashboard",
+          submissionKey: importSubmissionKey,
+          extensionVersion: browserExtensionVersion(),
+          triggerType,
+          uploadStage: failureNode,
+        });
+        const evidence = await payloadEvidence(rawPayload);
+        const sourceMetadata = {
+          pluginVersion: browserExtensionVersion(),
+          capturedAt: captureCapturedAt,
+          captureId,
+          captureConnectionId: Number(captureContext.connectionId) || null,
+          captureContext,
+        };
+        captureEnvelope = {
+          inputSchemaVersion: "live-v1",
+          basePatch: metrics,
+          rawPayload,
+          evidence,
+          sourceMetadata,
+        };
+        compassCapture = { rawPayload, evidence, sourceMetadata };
+      }
+      await saveSubmission({
+        status: "submitting",
+        scheduleEntryId: Number(schedule.id),
+        triggerType,
+        captureId,
+        captureCapturedAt,
+        captureStatus: "resolving",
+        captureEnvelope,
+        updatedAt: new Date().toISOString(),
+      });
       failureNode = "resolve_account_target";
       const resolution = await resolveLiveDashboardAccountTarget({
         captureContext,
-        capturedAt: snapshot.capturedAt || submittedAt,
+        capturedAt: captureCapturedAt,
+        captureId,
+        capture: captureEnvelope,
       });
-      accountTarget = selectLiveDashboardAccountTarget({
+      accountTarget = await selectLiveDashboardAccountTarget({
         resolution,
         requestedSheetId: targetSheet?.id,
         isManual,
+        captureContext,
+        captureId,
       });
       if (accountTarget) {
         targetSheet = {
@@ -697,23 +848,18 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
         : targetSheet || await findLiveDataSheetForSchedule(schedule);
       sheetId = Number(sheet.id);
       failureNode = "upload_data_sheet";
-      const rawPayload = LiveDashboardSubmission.buildStructuredImportPayload({
-          metrics,
-          captureContext,
-          source: "compass_dashboard",
-          submissionKey: importSubmissionKey,
-          extensionVersion: browserExtensionVersion(),
-          triggerType,
-          uploadStage: failureNode,
-      });
-          savedSheet = await submitVersionedInput({
-            route: "/api/live-data-sheets",
-            sheet,
-            basePatch: metrics,
-        rawPayload,
+      const rawPayload = compassCapture?.rawPayload;
+      if (!rawPayload) throw new Error("直播大屏采集证据尚未准备完成");
+      savedSheet = await submitVersionedInput({
+          route: "/api/live-data-sheets",
+          sheet,
+          basePatch: metrics,
+          rawPayload,
+          evidence: compassCapture.evidence,
           sourceMetadata: {
+            ...compassCapture.sourceMetadata,
             pluginVersion: browserExtensionVersion(),
-            capturedAt: snapshot.capturedAt || submittedAt,
+            capturedAt: captureCapturedAt || submittedAt,
             executionContext: {
               triggerType,
               captureContext,
@@ -721,12 +867,22 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
                 ? {
                   accountTarget: {
                     selectionToken: accountTarget.selectionToken,
-                    capturedAt: snapshot.capturedAt || submittedAt,
+                    capturedAt: captureCapturedAt || submittedAt,
+                    captureId,
                   },
                 }
                 : {}),
             },
           },
+          ...(accountTarget
+            ? {
+              accountTarget: {
+                selectionToken: accountTarget.selectionToken,
+                capturedAt: captureCapturedAt || submittedAt,
+                captureId,
+              },
+            }
+            : {}),
           ...(accountTarget
             ? {
               operation: {
@@ -748,6 +904,14 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
         triggerType,
         scheduledEndAt: scheduledEndAt?.toISOString() || "",
         actualEndAt,
+        ...(captureId
+          ? {
+            captureId,
+            captureCapturedAt,
+            captureStatus: "submitted",
+            captureEnvelope,
+          }
+          : {}),
         updatedAt: new Date().toISOString(),
       });
     }
@@ -781,6 +945,14 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
           accountTargetSmokePending,
         }
         : {}),
+      ...(captureId
+        ? {
+          captureId,
+          captureCapturedAt,
+          captureStatus: importResult.protected ? "protected" : "submitted",
+          captureEnvelope,
+        }
+        : {}),
       updatedAt: new Date().toISOString(),
       sheetStatus: savedStatus,
     });
@@ -794,6 +966,14 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       actualEndAt,
       errorMessage,
       failureNode: error.failureNode || failureNode,
+      ...(captureId
+        ? {
+          captureId,
+          captureCapturedAt,
+          captureStatus: "retry_pending",
+          captureEnvelope,
+        }
+        : {}),
       updatedAt: new Date().toISOString(),
     });
     const submissionError = new Error(errorMessage);
@@ -887,6 +1067,16 @@ async function retryLiveDashboardAutoUpload(input = {}) {
     throw autoUploadError("auto_upload_target_unavailable", "目标实际数据单已不可用，请刷新后重试");
   }
   const schedule = LiveDashboardSubmission.scheduleFromDataSheet(targetSheet);
+  const retryCapture = reusableCompassCapture(autoUpload.current?.record);
+  if (retryCapture) {
+    return submitLiveDashboardSchedule({
+      executor,
+      schedule,
+      targetSheet,
+      retryCapture,
+      triggerType: "manual_retry",
+    });
+  }
   let state;
   try {
     state = await prepareScheduledLiveDashboardState(executor);

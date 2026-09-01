@@ -322,8 +322,15 @@ export function BrowserSessionsView() {
       ({ compass: "罗盘", qianchuan: "千川", shop: "抖店", buyin: "buyin" }[
         connection.sourceType
       ] || connection.sourceType);
+    const availableRooms = Array.isArray(connection.availableRoomNames)
+      ? connection.availableRoomNames.filter(Boolean)
+      : [];
+    const accountLabel = connection.accountName || "未命名账号";
+    const scopeLabel = availableRooms.length
+      ? `可用于：${availableRooms.join("、")}`
+      : connection.roomName || "历史直播间范围";
     const confirmed = window.confirm(
-      `确定删除「${sourceLabel} · ${connection.roomName} · ${connection.accountName}」？\n删除后将释放该连接归属和采集租约；在线插件仍可能按当前配置重新建立连接。`
+      `确定删除「${sourceLabel} · ${accountLabel}」？\n${scopeLabel}\n删除后将释放该连接归属和采集租约；在线插件仍可能按当前配置重新建立连接。`
     );
     if (!confirmed) return;
 
@@ -336,6 +343,7 @@ export function BrowserSessionsView() {
         roomName: connection.roomName,
         accountName: connection.accountName,
       });
+      if (connection.connectionId) query.set("connectionId", String(connection.connectionId));
       await api.delete(`/api/browser-sessions/connections?${query.toString()}`);
       setConnections((current) =>
         current.filter(
@@ -346,7 +354,7 @@ export function BrowserSessionsView() {
       if (result.superseded) return;
       setNotice(
         result.ok
-          ? `数据连接「${sourceLabel} · ${connection.roomName} · ${connection.accountName}」已删除。`
+          ? `数据连接「${sourceLabel} · ${accountLabel}」已删除。`
           : "数据连接已删除；其他读取失败的数据保持上次值。"
       );
     } catch (err) {
@@ -538,14 +546,27 @@ export function BrowserSessionsView() {
             value),
       },
       {
-        key: "roomName",
-        label: "直播间",
-        width: 160,
-      },
-      {
         key: "accountName",
-        label: "账号",
-        width: 120,
+        label: "账号 / 可用直播间",
+        width: 260,
+        format: (value, row) => {
+          const availableRooms = Array.isArray(row.availableRoomNames)
+            ? row.availableRoomNames.filter(Boolean)
+            : [];
+          const roomText = availableRooms.length
+            ? `可用于：${availableRooms.join("、")}`
+            : row.roomName
+              ? `历史范围：${row.roomName}`
+              : "直播间范围待确认";
+          return (
+            <div className="min-w-0">
+              <div className="font-medium text-ed-ink">{value || "未命名账号"}</div>
+              <div className="mt-0.5 truncate text-xs text-ed-muted" title={roomText}>
+                {roomText}
+              </div>
+            </div>
+          );
+        },
       },
       {
         key: "containerLabel",
@@ -594,7 +615,7 @@ export function BrowserSessionsView() {
               type="button"
               disabled={isLoading}
               onClick={() => handleDeleteConnection(row)}
-              aria-label={`删除数据连接 ${row.roomName} ${row.accountName}`}
+              aria-label={`删除数据连接 ${row.accountName || row.roomName}`}
               className="inline-flex items-center gap-1.5 rounded-md border border-ed-danger/30 bg-ed-surface px-2.5 py-1.5 text-xs font-semibold text-ed-danger hover:bg-ed-danger-soft disabled:opacity-60"
             >
               {isLoading ? (

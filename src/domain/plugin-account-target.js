@@ -1,6 +1,7 @@
 const { toShanghaiDate } = require("../db/time");
 
 const MATCH_BASES = new Set(["schedule_projection", "actual_confirmed"]);
+const CAPTURE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function targetError(code, message) {
   const error = new Error(message);
@@ -24,6 +25,31 @@ function normalizeCapturedAt(value) {
     throw targetError("PLUGIN_TARGET_INVALID", "插件账号目标缺少有效采集时间");
   }
   return capturedAt;
+}
+
+function normalizeCaptureId(value) {
+  const captureId = String(value || "").trim().toLowerCase();
+  if (!CAPTURE_ID_PATTERN.test(captureId)) {
+    throw targetError("PLUGIN_CAPTURE_INVALID", "插件采集缺少有效 captureId");
+  }
+  return captureId;
+}
+
+function assertCaptureFreshness(capturedAt, {
+  now = new Date(),
+  futureToleranceMs = 60 * 1000,
+  maximumAgeMs = 2 * 60 * 60 * 1000,
+} = {}) {
+  const value = normalizeCapturedAt(capturedAt);
+  const nowValue = normalizeCapturedAt(now);
+  const delta = value.getTime() - nowValue.getTime();
+  if (delta > futureToleranceMs) {
+    throw targetError("PLUGIN_CAPTURE_STALE", "采集时间不能超过当前时间 1 分钟");
+  }
+  if (nowValue.getTime() - value.getTime() > maximumAgeMs) {
+    throw targetError("PLUGIN_CAPTURE_STALE", "采集已超过可上传时限，请重新采集");
+  }
+  return value;
 }
 
 function sheetMatchBasis(sheet = {}) {
@@ -117,6 +143,8 @@ function targetDecision({ accountId, capturedAt, sheets = [] } = {}) {
 module.exports = {
   MATCH_BASES,
   candidatesForCapture,
+  assertCaptureFreshness,
+  normalizeCaptureId,
   normalizeCapturedAt,
   normalizePositiveInteger,
   serializeCandidate,

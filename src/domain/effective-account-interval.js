@@ -7,8 +7,28 @@ function positiveInteger(value) {
   return Number.isSafeInteger(number) && number > 0 ? number : null;
 }
 
+function shanghaiDateText(value) {
+  if (value instanceof Date && Number.isFinite(value.getTime())) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(value);
+    const fields = Object.fromEntries(
+      parts.filter((part) => part.type !== "literal").map((part) => [part.type, part.value])
+    );
+    return `${fields.year}-${fields.month}-${fields.day}`;
+  }
+  return String(value || "").slice(0, 10);
+}
+
 function businessDate(row) {
-  return String(read(row, "business_date", "businessDate") || "").slice(0, 10);
+  return shanghaiDateText(
+    read(row, "business_date", "businessDate") ??
+    read(row, "schedule_date", "scheduleDate") ??
+    ""
+  );
 }
 
 function absoluteMinute(row, field) {
@@ -110,4 +130,5 @@ module.exports = {
   effectiveAccountIntervals,
   findAccountIntervalConflict,
   positiveInteger,
+  shanghaiDateText,
 };

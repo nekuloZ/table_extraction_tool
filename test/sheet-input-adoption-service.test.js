@@ -166,6 +166,128 @@ test("plugin_auto 自动采用把输入创建时间传给实际输入保护", as
   assert.equal(appended[0].actualInputAt, candidate.created_at);
 });
 
+test("已持久化的插件采集根输入只派生数据单子输入，不重复写入根记录", async () => {
+  const sheet = {
+    id: 18,
+    revision: 7,
+    status: "pending",
+    occurrence_state: "waiting",
+    business_date: "2026-09-01",
+    room_id: 2,
+    room_name: "直播间 A",
+    account_name: "小号",
+    start_minute: 600,
+    end_minute: 720,
+  };
+  const root = {
+    id: 701,
+    sheet_type: "live",
+    live_data_sheet_id: null,
+    parent_input_version_id: null,
+    source_type: "plugin_auto",
+    submission_key: "plugin:live:capture:capture-1",
+    payload_hash: "payload-hash",
+    created_at: "2026-09-01T02:05:00.000Z",
+  };
+  const assigned = {
+    ...root,
+    id: 702,
+    live_data_sheet_id: 18,
+    parent_input_version_id: 701,
+  };
+  const calls = [];
+  const service = createSheetInputAdoptionService({
+    pool: { connect() {} },
+    sheetType: "live",
+    repository: {
+      async getSheet() {
+        return sheet;
+      },
+      async listActualTopologyCandidates() {
+        return [sheet];
+      },
+    },
+    inputService: {
+      verifyPluginToken() {
+        return {
+          sheetId: 18,
+          sheetType: "live",
+          baseRevision: 7,
+          submissionKey: "plugin:live:capture:capture-1:sheet:18",
+          inputSchemaVersion: "live-v1",
+        };
+      },
+      normalizeSubmission(input) {
+        return { ...input, inputSchemaVersion: "live-v1", schemaSupported: true, payloadHash: "payload-hash" };
+      },
+      async persistRootCandidate() {
+        throw new Error("持久化 capture 根输入不应再次调用 persistRootCandidate");
+      },
+      async assignUnresolvedInput(input) {
+        calls.push(["assign", input]);
+        return { input: assigned, idempotent: false };
+      },
+    },
+    inputRepository: {
+      withClient: () => ({
+        async getInputForUpdate(id) {
+          assert.equal(id, 701);
+          return root;
+        },
+        async getAdoptedMetricVersionId() {
+          return null;
+        },
+      }),
+    },
+    versionRepository: {
+      async findCurrentVersion() {
+        return null;
+      },
+      async appendCurrentVersion(input) {
+        calls.push(["append", input.inputVersionId, input.markActualInput]);
+        return { version: { id: 301 }, sheet: { ...sheet, has_actual_input: true } };
+      },
+    },
+    getSheet: async () => sheet,
+    canWriteSheet: () => true,
+    validatePluginSubmission: async () => {},
+    runLifecycle: async (_sheetId, _options, operation) => operation({
+      client: {},
+      repository: {
+        async getSheet() {
+          return sheet;
+        },
+        async listActualTopologyCandidates() {
+          return [sheet];
+        },
+      },
+      sheet,
+      lockedSheets: [sheet],
+    }),
+    calculate: async ({ baseMetrics }) => ({ metrics: baseMetrics, warnings: [] }),
+    calculationVersion: "test-v1",
+  });
+
+  const result = await service.submitPlugin({
+    operationToken: "signed-token",
+    submissionKey: "plugin:live:capture:capture-1:sheet:18",
+    inputSchemaVersion: "live-v1",
+    basePatch: { liveRevenue: { value: 100 } },
+    prePersistedRootInputId: 701,
+    sourceMetadata: { executionContext: { captureContext: { connectionId: 9 } } },
+  });
+
+  assert.equal(result.code, "SHEET_INPUT_ADOPTED");
+  assert.equal(result.inputVersionId, 702);
+  assert.deepEqual(calls[0], ["assign", {
+    inputVersionId: 701,
+    sheetType: "live",
+    sheetId: 18,
+    repository: calls[0][1].repository,
+  }]);
+  assert.deepEqual(calls[1], ["append", 702, true]);
+});
+
 test("OCR 补录在生命周期事务内校验 expectedRevision 后仅创建候选", async () => {
   const calls = [];
   const sheet = { id: 18, revision: 7, status: "pending" };

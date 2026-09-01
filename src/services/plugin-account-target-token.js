@@ -2,11 +2,12 @@ const crypto = require("node:crypto");
 const { stableStringify } = require("./sheet-input-token");
 const {
   normalizeCapturedAt,
+  normalizeCaptureId,
   normalizePositiveInteger,
   targetError,
 } = require("../domain/plugin-account-target");
 
-const TOKEN_VERSION = 1;
+const TOKEN_VERSION = 2;
 
 function encode(value) {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -49,14 +50,20 @@ function normalizedPayload(input = {}) {
   if (!Number.isSafeInteger(revision) || revision < 0) {
     throw targetError("PLUGIN_TARGET_TOKEN_INVALID", "插件目标令牌缺少数据单版本");
   }
+  const version = Number(input.v || TOKEN_VERSION);
+  if (![1, TOKEN_VERSION].includes(version)) {
+    throw targetError("PLUGIN_TARGET_TOKEN_INVALID", "插件目标令牌版本无效");
+  }
+  const captureId = version >= 2 ? normalizeCaptureId(input.captureId) : null;
   return {
-    v: TOKEN_VERSION,
+    v: version,
     accountId: normalizePositiveInteger(input.accountId, "PLUGIN_TARGET_TOKEN_INVALID"),
     connectionId: normalizePositiveInteger(input.connectionId, "PLUGIN_TARGET_TOKEN_INVALID"),
     capturedAt: capturedAt.toISOString(),
     sheetId: normalizePositiveInteger(input.sheetId, "PLUGIN_TARGET_TOKEN_INVALID"),
     revision,
     matchBasis,
+    ...(captureId ? { captureId } : {}),
     expiresAt: expiresAt.toISOString(),
   };
 }
@@ -83,7 +90,7 @@ function verifyPluginAccountTargetToken(token, { secret, now = () => Date.now() 
   } catch {
     throw targetError("PLUGIN_TARGET_STALE", "插件目标令牌无法解析，请重新匹配");
   }
-  if (!decoded || decoded.v !== TOKEN_VERSION) {
+  if (!decoded || ![1, TOKEN_VERSION].includes(Number(decoded.v))) {
     throw targetError("PLUGIN_TARGET_STALE", "插件目标令牌版本无效，请重新匹配");
   }
   let payload;

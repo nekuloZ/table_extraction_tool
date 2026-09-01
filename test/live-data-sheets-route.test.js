@@ -61,6 +61,14 @@ test("新版插件目标接口先按账号解析数据单，并单独确认上�
         calls.push(["smoke", input]);
         return { connection: { connectionId: 9 } };
       },
+      async listPluginTargetManualCandidates(input) {
+        calls.push(["manual-candidates", input]);
+        return { status: "manual_pending", candidates: [{ sheetId: 8 }] };
+      },
+      async selectPluginTargetManually(input) {
+        calls.push(["manual-select", input]);
+        return { status: "manual_selected", target: { sheetId: 8 } };
+      },
     }),
   });
   const body = {
@@ -77,10 +85,33 @@ test("新版插件目标接口先按账号解析数据单，并单独确认上�
     .post("/api/live-data-sheets/plugin-targets/smoke")
     .send({ ...body, selectionToken: "signed" })
     .expect(200);
+  await request(app)
+    .post("/api/live-data-sheets/plugin-targets/manual-candidates")
+    .send({ captureId: "0b9acec8-34b8-4a01-8d6c-8d4543490611" })
+    .expect(200)
+    .expect(({ body: response }) => assert.equal(response.data.candidates[0].sheetId, 8));
+  await request(app)
+    .post("/api/live-data-sheets/plugin-targets/manual-select")
+    .send({
+      captureId: "0b9acec8-34b8-4a01-8d6c-8d4543490611",
+      sheetId: 8,
+      reasonCode: "OPERATOR_CONFIRMED",
+    })
+    .expect(200)
+    .expect(({ body: response }) => assert.equal(response.data.target.sheetId, 8));
 
   assert.deepEqual(calls, [
     ["resolve", body],
     ["smoke", { ...body, selectionToken: "signed" }],
+    ["manual-candidates", { captureId: "0b9acec8-34b8-4a01-8d6c-8d4543490611" }],
+    [
+      "manual-select",
+      {
+        captureId: "0b9acec8-34b8-4a01-8d6c-8d4543490611",
+        sheetId: 8,
+        reasonCode: "OPERATOR_CONFIRMED",
+      },
+    ],
   ]);
 });
 

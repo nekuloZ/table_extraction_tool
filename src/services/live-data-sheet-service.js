@@ -93,6 +93,26 @@ function liveSheetInputPatch(metrics = {}) {
   );
 }
 
+// accountTarget 是账号级路由的短期签名，不属于采集原文。将它放在顶层可让
+// capture 的输入摘要在“解析目标前 / 提交时”保持完全一致；旧插件仍可从
+// sourceMetadata 读取，兼容既有请求。
+function pluginAccountTargetFromInput(input = {}) {
+  return (
+    input?.accountTarget ||
+    input?.sourceMetadata?.accountTarget ||
+    input?.sourceMetadata?.executionContext?.accountTarget ||
+    null
+  );
+}
+
+function pluginCaptureContextFromInput(input = {}) {
+  return (
+    input?.sourceMetadata?.executionContext?.captureContext ||
+    input?.rawPayload?.capture?.captureContext ||
+    null
+  );
+}
+
 function createLiveDataSheetService({
   pool,
   repository,
@@ -291,18 +311,17 @@ function createLiveDataSheetService({
                  code: "SHEET_INPUT_SOURCE_UNVERIFIED",
                });
              }
-             const accountTarget =
-               input?.sourceMetadata?.accountTarget ||
-               input?.sourceMetadata?.executionContext?.accountTarget ||
-               null;
-             if (accountTarget?.selectionToken && pluginAccountTargetService) {
-               await pluginAccountTargetService.validateSubmission({
-                 captureContext,
-                 sheet,
-                 selectionToken: accountTarget.selectionToken,
-                 capturedAt: accountTarget.capturedAt,
-               });
-               return;
+             const accountTarget = pluginAccountTargetFromInput(input);
+              if (accountTarget?.selectionToken && pluginAccountTargetService) {
+                await pluginAccountTargetService.validateSubmission({
+                  captureContext,
+                  sheet,
+                  selectionToken: accountTarget.selectionToken,
+                  capturedAt: accountTarget.capturedAt,
+                  captureId: accountTarget.captureId,
+                  input,
+                });
+                return;
              }
              await browserSessionContainerService.assertCompassSubmission({
                captureContext,
@@ -1211,6 +1230,20 @@ function createLiveDataSheetService({
       return pluginAccountTargetService.markSmoke(input);
     },
 
+    async listPluginTargetManualCandidates(input = {}) {
+      if (!pluginAccountTargetService) {
+        throw sheetError("插件账号目标服务尚未启用", 503);
+      }
+      return pluginAccountTargetService.manualCandidates(input);
+    },
+
+    async selectPluginTargetManually(input = {}) {
+      if (!pluginAccountTargetService) {
+        throw sheetError("插件账号目标服务尚未启用", 503);
+      }
+      return pluginAccountTargetService.manualSelect(input);
+    },
+
     async listUnresolvedPluginInputs() {
       requireInputAdoption();
       const inputs = await inputVersionRepository.listUnresolvedPluginInputs({
@@ -1227,7 +1260,17 @@ function createLiveDataSheetService({
     },
 
     async submitPluginInput(input = {}) {
-      return requireInputAdoption().submitPlugin(input);
+      const result = await requireInputAdoption().submitPlugin(input);
+      const accountTarget = pluginAccountTargetFromInput(input);
+      const captureContext = pluginCaptureContextFromInput(input);
+      if (pluginAccountTargetService && accountTarget?.captureId && captureContext) {
+        await pluginAccountTargetService.recordSubmissionResult({
+          captureContext,
+          captureId: accountTarget.captureId,
+          result,
+        });
+      }
+      return result;
     },
 
     async createOcrInput(id, input = {}) {

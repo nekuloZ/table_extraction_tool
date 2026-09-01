@@ -409,8 +409,30 @@ test("自动上传按执行器和实际数据单生成稳定 key，不受快照�
       profileId: "compass_live_dashboard",
       roomName: "水泵直播间",
       accountName: "小小号",
+      accountId: 45,
     }),
-    '["compass_live_dashboard","水泵直播间","小小号"]'
+    '["compass_live_dashboard","account",45]'
+  );
+});
+
+test("已重绑账号按 accountId 汇集跨直播间数据单，不再按名称和房间猜测", () => {
+  const scope = {
+    profileId: "compass_live_dashboard",
+    roomName: "吹风机直播间",
+    accountName: "共用小号",
+    accountId: 45,
+  };
+  const sheets = submission.matchingDataSheets([
+    { id: 1, accountId: 45, roomName: "吹风机直播间", accountName: "共用小号", startMinute: 600, endMinute: 720 },
+    { id: 2, accountId: 45, roomName: "水泵直播间", accountName: "共用小号", startMinute: 720, endMinute: 840 },
+    { id: 3, accountId: 46, roomName: "吹风机直播间", accountName: "共用小号", startMinute: 840, endMinute: 960 },
+    { id: 4, roomName: "吹风机直播间", accountName: "共用小号", startMinute: 960, endMinute: 1080 },
+  ], scope);
+
+  assert.deepEqual(sheets.map((sheet) => sheet.id), [1, 2]);
+  assert.equal(
+    submission.autoUploadScopeKey({ ...scope, roomName: "水泵直播间" }),
+    submission.autoUploadScopeKey(scope)
   );
 });
 
