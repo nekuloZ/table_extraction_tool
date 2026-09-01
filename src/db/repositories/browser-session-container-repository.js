@@ -860,26 +860,44 @@ function createBrowserSessionContainerRepository(pool) {
           ) AS pending_capture ON TRUE
           LEFT JOIN LATERAL (
             SELECT COALESCE(
-              jsonb_agg(
-                jsonb_build_object(
-                  'accountId', candidate.id,
-                  'displayName', candidate.display_name
+              (
+                SELECT jsonb_agg(
+                  jsonb_build_object(
+                    'accountId', exact_candidate.id,
+                    'displayName', exact_candidate.display_name,
+                    'matchType', 'exact'
+                  )
+                  ORDER BY exact_candidate.id
                 )
-                ORDER BY candidate.id
+                FROM (
+                  SELECT DISTINCT account.id, account.display_name
+                  FROM schedule_rooms AS room
+                  JOIN schedule_room_accounts AS room_account
+                    ON room_account.room_id = room.slot_index
+                  JOIN live_accounts AS account
+                    ON account.id = room_account.account_id
+                  WHERE room.name = connection.room_name
+                    AND LOWER(BTRIM(account.display_name)) = LOWER(BTRIM(connection.account_name))
+                    AND account.status = 'confirmed'
+                ) AS exact_candidate
+              ),
+              (
+                SELECT jsonb_agg(
+                  jsonb_build_object(
+                    'accountId', manual_candidate.id,
+                    'displayName', manual_candidate.display_name,
+                    'matchType', 'manual'
+                  )
+                  ORDER BY manual_candidate.id
+                )
+                FROM (
+                  SELECT account.id, account.display_name
+                  FROM live_accounts AS account
+                  WHERE account.status = 'confirmed'
+                ) AS manual_candidate
               ),
               '[]'::jsonb
             ) AS candidate_accounts
-            FROM (
-              SELECT DISTINCT account.id, account.display_name
-              FROM schedule_rooms AS room
-              JOIN schedule_room_accounts AS room_account
-                ON room_account.room_id = room.slot_index
-              JOIN live_accounts AS account
-                ON account.id = room_account.account_id
-              WHERE room.name = connection.room_name
-                AND LOWER(BTRIM(account.display_name)) = LOWER(BTRIM(connection.account_name))
-                AND account.status = 'confirmed'
-            ) AS candidate
           ) AS candidates ON TRUE
           WHERE connection.connection_id = ANY($1::bigint[])
           ORDER BY connection.connection_id

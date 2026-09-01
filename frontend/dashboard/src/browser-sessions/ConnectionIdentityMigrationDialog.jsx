@@ -82,6 +82,9 @@ export function ConnectionIdentityMigrationDialog({ connection, onClose, onCompl
   const candidates = Array.isArray(preview?.candidateAccounts)
     ? preview.candidateAccounts
     : [];
+  const requiresManualAccountConfirmation = candidates.some(
+    (candidate) => candidate?.matchType === "manual"
+  );
   const selectable = preview?.status === "ready" && candidates.length > 0;
   const selectedCandidate = candidates.find(
     (candidate) => String(candidate.accountId) === selectedAccountId
@@ -184,29 +187,36 @@ export function ConnectionIdentityMigrationDialog({ connection, onClose, onCompl
               </div>
 
               {selectable ? (
-                <label className="block text-sm">
-                  <span className="mb-1.5 block font-medium text-ed-ink">目标全局账号</span>
-                  <select
-                    value={selectedAccountId}
-                    onChange={(event) => setSelectedAccountId(event.target.value)}
-                    className="h-11 w-full rounded-lg border border-ed-border bg-ed-surface px-3 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
-                  >
-                    <option value="">请选择全局账号</option>
-                    {candidates.map((candidate) => (
-                      <option key={candidate.accountId} value={candidate.accountId}>
-                        {candidate.displayName} · ID {candidate.accountId}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="mt-1.5 block text-xs text-ed-muted">
-                    候选仅供确认，系统不会按同名自动合并。
-                  </span>
-                </label>
+                <>
+                  {requiresManualAccountConfirmation ? (
+                    <div className="rounded-lg border border-ed-warning/40 bg-ed-warning-soft px-3 py-3 text-sm text-ed-warning">
+                      未找到与旧直播间和账号名称完全一致的自动匹配。请根据来源连接手动确认目标全局账号；系统不会自动合并。
+                    </div>
+                  ) : null}
+                  <label className="block text-sm">
+                    <span className="mb-1.5 block font-medium text-ed-ink">目标全局账号</span>
+                    <select
+                      value={selectedAccountId}
+                      onChange={(event) => setSelectedAccountId(event.target.value)}
+                      className="h-11 w-full rounded-lg border border-ed-border bg-ed-surface px-3 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+                    >
+                      <option value="">请选择全局账号</option>
+                      {candidates.map((candidate) => (
+                        <option key={candidate.accountId} value={candidate.accountId}>
+                          {candidate.displayName} · ID {candidate.accountId}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="mt-1.5 block text-xs text-ed-muted">
+                      候选仅供确认，系统不会按同名自动合并。
+                    </span>
+                  </label>
+                </>
               ) : null}
 
               {preview.status === "ready" && !candidates.length ? (
                 <div className="rounded-lg border border-ed-warning/40 bg-ed-warning-soft px-3 py-3 text-sm text-ed-warning">
-                  未找到可确认的全局账号。请先在账号管理中确认账号，再重新预览。
+                  账号管理中暂无已确认的全局账号。请先确认账号，再重新预览。
                 </div>
               ) : null}
             </>

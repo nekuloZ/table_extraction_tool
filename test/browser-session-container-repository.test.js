@@ -23,6 +23,24 @@ test("连接身份对账只统计未收口的全局账号身份", async () => {
   assert.match(calls[0].statement, /lifecycle_state, 'active'\) <> 'superseded'/);
 });
 
+test("身份迁移预览在精确候选缺失时提供全部已确认账号供人工确认", async () => {
+  const calls = [];
+  const repository = createBrowserSessionContainerRepository({
+    async query(sql, params = []) {
+      calls.push({ statement: String(sql).replace(/\s+/g, " ").trim(), params });
+      return { rows: [] };
+    },
+  });
+
+  const result = await repository.previewIdentityMigrations({ sourceConnectionIds: [12, 12] });
+
+  assert.deepEqual(result, []);
+  assert.deepEqual(calls[0].params[0], [12]);
+  assert.match(calls[0].statement, /'matchType', 'exact'/);
+  assert.match(calls[0].statement, /'matchType', 'manual'/);
+  assert.match(calls[0].statement, /FROM live_accounts AS account WHERE account.status = 'confirmed'/);
+});
+
 test("登记安装实例时会幂等写入容器和实例", async () => {
   const calls = [];
   const handler = (statement, params) => {

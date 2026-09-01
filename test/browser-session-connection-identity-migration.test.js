@@ -33,7 +33,7 @@ test("身份迁移预览返回候选账号、阻塞状态和缺失连接", async
       async previewIdentityMigrations() {
         return [connection({
           pending_capture_count: 2,
-          candidate_accounts: [{ accountId: 44, displayName: "吹风机小号" }],
+          candidate_accounts: [{ accountId: 44, displayName: "吹风机小号", matchType: "manual" }],
         })];
       },
     },
@@ -59,7 +59,7 @@ test("身份迁移预览返回候选账号、阻塞状态和缺失连接", async
     },
     previewRevision: "",
     lifecycleState: "active",
-    candidateAccounts: [{ accountId: 44, displayName: "吹风机小号" }],
+    candidateAccounts: [{ accountId: 44, displayName: "吹风机小号", matchType: "manual" }],
     pendingCaptureCount: 2,
     leaseActive: false,
     status: "pending_capture",

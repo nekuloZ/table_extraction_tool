@@ -135,7 +135,7 @@
 | GET | `/api/browser-sessions/connections` | 运营管理端列出当前连接、所属电脑/容器和已确认的运行 URL；默认隐藏已收口旧连接，传 `includeSuperseded=true` 仅供迁移审计读取；插件禁止使用此全局接口 |
 | GET | `/api/browser-sessions/connections/identity-audit` | 只读返回连接稳定 ID 回填、唯一性与就绪状态；仅用于迁移 Validate，不包含连接或登录态数据 |
 | POST | `/api/browser-sessions/connections/page` | 由当前归属容器更新该连接的运行 URL；地址按来源严格校验 |
-| POST | `/api/browser-sessions/connection-identity-migrations/preview` | 按旧连接 ID 返回候选全局账号、迁移 revision、活跃租约和待处理采集阻塞状态；候选只供人工确认 |
+| POST | `/api/browser-sessions/connection-identity-migrations/preview` | 按旧连接 ID 返回候选全局账号、迁移 revision、活跃租约和待处理采集阻塞状态；优先返回旧直播间和账号名称的精确候选，名称已变更时回退到全部已确认全局账号，均只供人工确认 |
 | POST | `/api/browser-sessions/connection-identity-migrations/apply` | 以 `sourceConnectionId + targetAccountId + operationId + previewRevision` 执行幂等账号身份迁移；不移动浏览器容器 |
 | POST | `/api/browser-sessions/connections/:connectionId/rebind` | 目标电脑插件在当前页面明确确认后重新绑定账号连接；成功后收口旧运行关联，但不退出或删除旧 Chrome 会话 |
 | GET | `/api/browser-sessions/account-target-rollout` | 查看新版账号目标灰度与两台授权电脑的能力、重绑、上传验证就绪情况 |

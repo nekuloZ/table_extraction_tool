@@ -158,6 +158,10 @@ test("数据连接迁移中心先预览、人工确认账号，并明确不移�
   assert.match(dialog, /operationId/);
   assert.match(dialog, /previewRevision/);
   assert.match(dialog, /候选仅供确认，系统不会按同名自动合并/);
+  assert.match(dialog, /requiresManualAccountConfirmation/);
+  assert.match(dialog, /未找到与旧直播间和账号名称完全一致的自动匹配/);
+  assert.match(dialog, /账号管理中暂无已确认的全局账号/);
+  assert.doesNotMatch(dialog, /未找到可确认的全局账号/);
   assert.match(dialog, /不会移动、退出或删除浏览器会话/);
   assert.match(dialog, /释放旧工作台关联和上传资格/);
 });
