@@ -513,10 +513,22 @@ async function submitVersionedInput({
 }
 
 async function resolveLiveDashboardAccountTarget({ captureContext, capturedAt }) {
-  return requestJson("/api/live-data-sheets/plugin-targets/resolve", {
-    method: "POST",
-    body: { captureContext, capturedAt },
-  });
+  try {
+    return await requestJson("/api/live-data-sheets/plugin-targets/resolve", {
+      method: "POST",
+      body: { captureContext, capturedAt },
+    });
+  } catch (error) {
+    // 新版目标解析接口尚未上线，或客户端暂时无法访问它时，保留原有排班定位上传。
+    // 非兼容性错误仍需上抛，避免掩盖已上线接口的业务异常。
+    if (Number(error?.status) === 404 || error?.name === "TypeError") {
+      return {
+        status: "legacy_fallback",
+        rollout: { enabled: false },
+      };
+    }
+    throw error;
+  }
 }
 
 function selectLiveDashboardAccountTarget({ resolution, requestedSheetId, isManual }) {

@@ -73,6 +73,9 @@ test("新版罗盘上传以账号和采集时刻解析直播数据单，并显�
   assert.match(controller, /account_target_v1/);
   assert.match(autoSubmission, /\/api\/live-data-sheets\/plugin-targets\/resolve/);
   assert.match(autoSubmission, /\/api\/live-data-sheets\/plugin-targets\/smoke/);
+  assert.match(autoSubmission, /Number\(error\?\.status\) === 404/);
+  assert.match(autoSubmission, /error\?\.name === "TypeError"/);
+  assert.match(autoSubmission, /status: "legacy_fallback"/);
   assert.match(autoSubmission, /account_target_manual_required/);
   assert.match(context, /accountId/);
 });
