@@ -57,6 +57,14 @@ const modelFile = path.join(
   "competitors",
   "competitorTableModel.js"
 );
+const viewportFitFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "comparison",
+  "tableViewportFit.js"
+);
 
 const fixtureFile = path.join(
   root,
@@ -106,6 +114,7 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.match(workspace, /getSubRows/);
   assert.match(workspace, /renderExpandedContent/);
   assert.match(workspace, /showExpandToggle=\{false\}/);
+  assert.match(workspace, /viewportFit=\{\{ minHeight: 320, bottomInset: 16 \}\}/);
   assert.match(workspace, /同行分析/);
   assert.match(workspace, /真实样本摘要/);
   assert.match(workspace, /持续变强/);
@@ -136,7 +145,7 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.match(workspace, /canFilterClassification/);
   assert.match(workspace, /classificationState/);
   assert.match(workspace, /sceneSort/);
-  for (const label of ["达人 / 实际品类", "场次 / 覆盖天数", "较昨日 / 趋势", "曝光", "观看", "观看 / 曝光", "成交人数", "成交 / 观看", "成交 / 小时", "峰值", "均在线", "商品数", "完整状态", "备注"]) {
+  for (const label of ["达人 / 实际品类", "场次 / 覆盖天数", "较昨日 / 趋势", "曝光", "观看", "观看 / 曝光", "成交人数", "成交 / 观看", "成交 / 小时", "峰值", "均在线", "商品数", "完整状态", "备注", "操作"]) {
     assert.match(table, new RegExp(label));
   }
   assert.match(table, /PencilLine|备注/);
@@ -144,6 +153,11 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.match(table, /flex min-w-0 items-start gap-1\.5/);
   assert.match(table, /min-w-0 flex-1 break-words font-semibold leading-5 text-ed-ink">\{row\.displayName\}/);
   assert.doesNotMatch(table, /min-w-0 truncate font-semibold text-ed-ink">\{row\.displayName\}/);
+  assert.match(table, /function AccountNoteCell/);
+  assert.match(table, /key: "accountNote",\s+label: "备注"/);
+  assert.match(table, /key: "actions",\s+label: "操作"/);
+  assert.match(table, /break-words text-xs leading-5 text-ed-ink-soft/);
+  assert.doesNotMatch(table, /备注：\{row\.accountNote\}/);
   assert.doesNotMatch(table, /label: "证据"/);
   for (const [key, label] of [
     ["totalExposedViewers", "曝光"],
@@ -170,11 +184,27 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.match(table, /productsText/);
   assert.match(dataTable, /renderExpandedContent/);
   assert.match(dataTable, /showExpandToggle/);
+  assert.match(dataTable, /viewportFit/);
+  assert.match(dataTable, /scrollAreaRef/);
+  assert.match(dataTable, /resolvedMaxHeight/);
+  assert.doesNotMatch(table, /max-h-\[360px\]/);
+  assert.doesNotMatch(table, /<thead className="sticky/);
   const noteDialog = fs.readFileSync(noteDialogFile, "utf8");
   assert.match(noteDialog, /账号备注/);
   assert.match(noteDialog, /maxLength=\{500\}/);
   assert.match(noteDialog, /不参与同类产品筛选/);
   assert.doesNotMatch(table, /api\.delete|deleteProfile|Trash2|商品标签|profileTagEditor/);
+});
+test("共享表格 viewportFit 仅在桌面且剩余高度足够时启用", async () => {
+  const { calculateViewportFitMaxHeight, normalizeViewportFit } = await import(
+    pathToFileURL(viewportFitFile).href
+  );
+  const viewportFit = normalizeViewportFit({ minHeight: 320, bottomInset: 16 });
+
+  assert.deepEqual(viewportFit, { minHeight: 320, bottomInset: 16 });
+  assert.equal(calculateViewportFitMaxHeight({ viewportFit, viewportWidth: 1440, viewportHeight: 900, scrollAreaTop: 240 }), 644);
+  assert.equal(calculateViewportFitMaxHeight({ viewportFit, viewportWidth: 1023, viewportHeight: 900, scrollAreaTop: 240 }), null);
+  assert.equal(calculateViewportFitMaxHeight({ viewportFit, viewportWidth: 1440, viewportHeight: 650, scrollAreaTop: 360 }), null);
 });
 test("同行分析读取模型区分初始失败、空态、部分结果与保留旧数据的刷新失败", () => {
   const data = fs.readFileSync(analysisDataFile, "utf8");

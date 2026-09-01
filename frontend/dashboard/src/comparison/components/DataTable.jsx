@@ -24,6 +24,7 @@ import {
   isComparisonSettingsOutsidePointer,
   resolveComparisonAnomalyActivation,
 } from "../navigationState";
+import { calculateViewportFitMaxHeight, normalizeViewportFit } from "../tableViewportFit";
 
 const DEFAULT_COLUMN_WIDTH = 124;
 const STORAGE_PREFIX = "live-comparison.table";
@@ -347,6 +348,7 @@ export default function DataTable({
   getRowClassName,
   getRowKey,
   maxHeight = "",
+  viewportFit,
   expandedRowKeys,
   onExpandedRowKeysChange,
   onAnomalyActivate,
@@ -371,6 +373,7 @@ export default function DataTable({
   const settingsButtonRef = useRef(null);
   const settingsContainerRef = useRef(null);
   const settingsDialogRef = useRef(null);
+  const scrollAreaRef = useRef(null);
   const rowRefs = useRef(new Map());
   const pendingAnomalyFocusRef = useRef(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -380,6 +383,18 @@ export default function DataTable({
   const [internalExpandedKeys, setInternalExpandedKeys] = useState(() => new Set());
   const [columnState, setColumnState] = useState(() =>
     readColumnState(storageKey, columns)
+  );
+  const [viewportFitMaxHeight, setViewportFitMaxHeight] = useState(null);
+  const viewportFitEnabled = viewportFit === true || Boolean(
+    viewportFit && typeof viewportFit === "object"
+  );
+  const viewportFitMinHeight =
+    viewportFit && typeof viewportFit === "object" ? viewportFit.minHeight : undefined;
+  const viewportFitBottomInset =
+    viewportFit && typeof viewportFit === "object" ? viewportFit.bottomInset : undefined;
+  const viewportFitOptions = useMemo(
+    () => normalizeViewportFit(viewportFit),
+    [viewportFitEnabled, viewportFitMinHeight, viewportFitBottomInset]
   );
   const expandedKeys = useMemo(() => {
     if (!expandedControlled) return internalExpandedKeys;
@@ -427,6 +442,53 @@ export default function DataTable({
     if (!storageKey || typeof window === "undefined") return;
     window.localStorage.setItem(storageKey, JSON.stringify(columnState));
   }, [storageKey, columnState]);
+
+  useEffect(() => {
+    const scrollArea = scrollAreaRef.current;
+    if (!viewportFitOptions || !scrollArea || typeof window === "undefined") {
+      setViewportFitMaxHeight(null);
+      return undefined;
+    }
+
+    let frame = 0;
+    const visualViewport = window.visualViewport;
+    const update = () => {
+      frame = 0;
+      const viewportWidth = visualViewport?.width ?? window.innerWidth;
+      const viewportHeight = visualViewport?.height ?? window.innerHeight;
+      const nextHeight = calculateViewportFitMaxHeight({
+        viewportFit: viewportFitOptions,
+        viewportWidth,
+        viewportHeight,
+        scrollAreaTop: scrollArea.getBoundingClientRect().top,
+      });
+      setViewportFitMaxHeight((current) => (current === nextHeight ? current : nextHeight));
+    };
+    const scheduleUpdate = () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(update);
+    };
+    const resizeObserver = typeof ResizeObserver === "undefined"
+      ? null
+      : new ResizeObserver(scheduleUpdate);
+
+    update();
+    resizeObserver?.observe(scrollArea.parentElement || scrollArea);
+    window.addEventListener("resize", scheduleUpdate);
+    window.addEventListener("orientationchange", scheduleUpdate);
+    window.addEventListener("scroll", scheduleUpdate, true);
+    visualViewport?.addEventListener("resize", scheduleUpdate);
+    visualViewport?.addEventListener("scroll", scheduleUpdate);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      resizeObserver?.disconnect();
+      window.removeEventListener("resize", scheduleUpdate);
+      window.removeEventListener("orientationchange", scheduleUpdate);
+      window.removeEventListener("scroll", scheduleUpdate, true);
+      visualViewport?.removeEventListener("resize", scheduleUpdate);
+      visualViewport?.removeEventListener("scroll", scheduleUpdate);
+    };
+  }, [viewportFitOptions]);
 
   useEffect(() => {
     if (settingsOpen) focusComparisonSettingsDialog(settingsDialogRef);
@@ -587,6 +649,10 @@ export default function DataTable({
     640,
     displayColumns.reduce((sum, col) => sum + getColumnWidth(col), 0)
   );
+  const resolvedMaxHeight = viewportFitOptions
+    ? viewportFitMaxHeight ? `${viewportFitMaxHeight}px` : ""
+    : maxHeight;
+  const hasVerticalScroll = Boolean(resolvedMaxHeight);
 
   function resetColumns() {
     setColumnState(createDefaultState(columns));
@@ -1027,11 +1093,12 @@ export default function DataTable({
         左右滑动查看完整字段；已固定的比较对象始终保留在左侧。
       </p>
       <div
+        ref={scrollAreaRef}
         tabIndex={0}
-        aria-label="数据对比表横向滚动区域"
+        aria-label={hasVerticalScroll ? "数据对比表滚动区域" : "数据对比表横向滚动区域"}
         aria-describedby={scrollHintId}
-        className="overflow-auto"
-        style={maxHeight ? { maxHeight } : undefined}
+        className="overflow-x-auto overflow-y-auto"
+        style={resolvedMaxHeight ? { maxHeight: resolvedMaxHeight } : undefined}
       >
         <table className="w-full table-fixed text-sm" style={{ minWidth: `${tableMinWidth}px` }}>
           <colgroup>
@@ -1042,7 +1109,7 @@ export default function DataTable({
           <thead
             className={[
               "bg-ed-surface-soft",
-              maxHeight ? "sticky top-0 z-20" : "",
+              hasVerticalScroll ? "sticky top-0 z-20" : "",
             ].join(" ")}
           >
             {showColumnGroups ? (

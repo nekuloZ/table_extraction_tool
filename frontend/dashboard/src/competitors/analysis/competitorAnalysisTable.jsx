@@ -180,11 +180,6 @@ function CompetitorIdentityCell({ row, classificationState, onToggleEvidence, is
           ) : null}
         </span>
         <span className="mt-1 block truncate text-xs text-ed-muted">{classificationLabel(row, classificationState)}</span>
-        {row.accountNote ? (
-          <span className="mt-1 block truncate text-xs text-ed-ink-soft" title={row.accountNote}>
-            备注：{row.accountNote}
-          </span>
-        ) : null}
       </span>
     </span>
   );
@@ -232,6 +227,15 @@ function StatusCell({ row, classificationState }) {
   );
 }
 
+function AccountNoteCell({ row }) {
+  if (!row.accountNote) return <span className="text-xs text-ed-muted">-</span>;
+  return (
+    <span className="block break-words text-xs leading-5 text-ed-ink-soft" title={row.accountNote}>
+      {row.accountNote}
+    </span>
+  );
+}
+
 function EvidenceActions({ row, onEditNote }) {
   if (!row.hasPersistedProfile) return null;
   return (
@@ -261,9 +265,9 @@ export function CompetitorSessionEvidenceTable({ row, periodLabel = "所选时�
         <strong className="text-sm text-ed-ink">{periodLabel} {sessions.length} 场单场证据</strong>
         <span className="text-xs text-ed-muted">同日多场先汇总，再与昨日汇总比较；每场原始指标仍逐行保留。</span>
       </div>
-      <div className="max-h-[360px] overflow-auto rounded-md border border-ed-border bg-ed-surface" tabIndex={0} aria-label="单场证据横向滚动区域">
+      <div className="overflow-x-auto rounded-md border border-ed-border bg-ed-surface" tabIndex={0} aria-label="单场证据横向滚动区域">
         <table className="w-full min-w-[1285px] table-fixed text-xs">
-          <thead className="sticky top-0 z-10 bg-ed-surface-soft">
+          <thead className="bg-ed-surface-soft">
             <tr>
               {[
                 ["开播时间 / 时长", "text-left", 190],
@@ -415,8 +419,17 @@ export function buildCompetitorAnalysisColumns({ classificationState, observatio
       format: (_value, row) => <StatusCell row={row} classificationState={classificationState} />,
     },
     {
-      key: "actions",
+      key: "accountNote",
       label: "备注",
+      mono: false,
+      sortable: false,
+      truncate: false,
+      width: 180,
+      format: (_value, row) => <AccountNoteCell row={row} />,
+    },
+    {
+      key: "actions",
+      label: "操作",
       mono: false,
       sortable: false,
       hideable: false,

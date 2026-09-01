@@ -311,7 +311,7 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
                 getRowKey={(row) => row.key}
                 expandedRowKeys={expandedProfileKey ? [expandedProfileKey] : []}
                 onExpandedRowKeysChange={handleExpandedRowsChange}
-                maxHeight="min(62vh, 620px)"
+                viewportFit={{ minHeight: 320, bottomInset: 16 }}
               />
             ) : isEmpty || !profiles.length ? (
               <div className="px-4 py-10 text-center">
