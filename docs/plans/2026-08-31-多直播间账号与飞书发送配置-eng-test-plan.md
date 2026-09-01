@@ -1,7 +1,7 @@
 # 多直播间账号与飞书发送配置：工程测试计划
 
-生成：2026-08-31  
-分支：`codex/release-schedule-fix-on-1.1.193`  
+生成：2026-08-31
+分支：`codex/release-schedule-fix-on-1.1.193`
 仓库：`table-extraction-tool`
 
 ## Affected Pages/Routes
