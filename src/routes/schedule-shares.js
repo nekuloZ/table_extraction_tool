@@ -20,6 +20,14 @@ function createScheduleSharesRouter({ service }) {
     }
   });
 
+  router.get("/readiness", async (req, res, next) => {
+    try {
+      res.json({ data: await service.readiness(req.query || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/:recordId", async (req, res, next) => {
     try {
       res.json({ data: await service.get(req.params.recordId) });

@@ -283,28 +283,6 @@ export function ScheduleView() {
   });
 
   const {
-    shareDate,
-    setShareDate,
-    sharingSchedule,
-    shareConfirmOpen,
-    setShareConfirmOpen,
-    readiness,
-    readinessLoading,
-    readinessError,
-    openShareConfirm,
-    refreshReadiness,
-    handleShareDaySchedule,
-  } = useScheduleShare({
-    activeRoom,
-    activeRoomRecord,
-    onCreated: (record) => {
-      setMonthShareRecords((current) => [record, ...current]);
-      setFocusedShareRecord(record);
-      setShareRecordsOpen(true);
-    },
-  });
-
-  const {
     accounts: liveAccounts,
     sendConfigs,
     loading: configurationLoading,
@@ -324,6 +302,31 @@ export function ScheduleView() {
     createSendConfig,
     updateSendConfig,
   } = useScheduleConfiguration({ refreshDictionaries });
+
+  const {
+    shareDate,
+    sendConfigId,
+    setShareDate,
+    setSendConfigId,
+    sharingSchedule,
+    shareConfirmOpen,
+    setShareConfirmOpen,
+    readiness,
+    readinessLoading,
+    readinessError,
+    openShareConfirm,
+    refreshReadiness,
+    handleShareDaySchedule,
+  } = useScheduleShare({
+    activeRoomRecord,
+    sendConfigs,
+    refreshSendConfigs: refreshConfiguration,
+    onCreated: (record) => {
+      setMonthShareRecords((current) => [record, ...current]);
+      setFocusedShareRecord(record);
+      setShareRecordsOpen(true);
+    },
+  });
 
   const {
     isOpen: roomSettingsOpen,
@@ -895,17 +898,18 @@ export function ScheduleView() {
 
       <ScheduleShareDialog
         isOpen={shareConfirmOpen}
-        activeRoom={activeRoom}
-        activeRoomRecord={activeRoomRecord}
+        sendConfigs={sendConfigs}
+        sendConfigId={sendConfigId}
         shareDate={shareDate}
         onShareDateChange={setShareDate}
+        onSendConfigChange={setSendConfigId}
         readiness={readiness}
         readinessLoading={readinessLoading}
         readinessError={readinessError}
         sharingSchedule={sharingSchedule}
         onClose={() => setShareConfirmOpen(false)}
         onRefreshReadiness={refreshReadiness}
-        onConfigureRoom={configureActiveRoom}
+        onConfigureSendConfig={openSendConfigs}
         onSubmit={handleShareDaySchedule}
       />
 

@@ -31,6 +31,8 @@ test("外发记录按创建时间查询，未来排班发送后也能立即撤�
   assert.match(query.statement, /record\.created_at >= \(\$2::date::timestamp AT TIME ZONE 'Asia\/Shanghai'\)/);
   assert.match(query.statement, /record\.created_at < \(\$3::date::timestamp AT TIME ZONE 'Asia\/Shanghai'\)/);
   assert.doesNotMatch(query.statement, /record\.schedule_date >=/);
+  assert.match(query.statement, /jsonb_array_elements/);
+  assert.match(query.statement, /record\.schedule_snapshot -> 'rooms'/);
   assert.deepEqual(query.params.slice(0, 3), [1, "2026-08-13", "2026-08-14"]);
 });
 

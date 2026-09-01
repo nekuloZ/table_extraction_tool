@@ -297,8 +297,9 @@
 | PATCH | `/api/schedules/:id/correction` | 修正已开播排班的计划；须提交当前 `revision` 和 `reason`，不会修改实际数据单、实际导出或飞书快照 |
 | GET | `/api/schedules/:id/corrections` | 获取已开播排班的修订审计链 |
 | DELETE | `/api/schedules/:id` | 删除排班 |
-| POST | `/api/schedule-shares` | 创建飞书外发记录；必须提交 `requestId`、`date`、`roomId`、`expectedGeneration`、`expectedRoomRevision`，目标只从直播间配置读取 |
-| GET | `/api/schedule-shares?roomId&from&to&cursor` | 分页读取当前固定直播间近 30 天外发摘要；范围最长 365 天，默认 `limit=50`、最大 100 |
+| GET | `/api/schedule-shares/readiness?sendConfigId&date` | 读取发送配置所含全部直播间当天的汇总 readiness，并返回配置版本和各直播间版本/范围 generation |
+| POST | `/api/schedule-shares` | 创建飞书外发记录；新请求必须提交 `requestId`、`date`、`sendConfigId`、`expectedConfigRevision` 和每个直播间的 `expectedRooms` 版本快照，目标只从发送配置读取；旧 `roomId` 请求保留兼容 |
+| GET | `/api/schedule-shares?roomId&from&to&cursor` | 按当前直播间分页读取近 30 天外发摘要；配置汇总记录按其冻结的直播间快照回显，范围最长 365 天，默认 `limit=50`、最大 100 |
 | GET | `/api/schedule-shares/:recordId` | 读取排班快照和逐目标发送/撤回状态；不返回原始 chat ID 或飞书 card/payload |
 | POST | `/api/schedule-shares/:recordId/retry` | 以新的 `requestId` 仅重试该记录最后失败目标的原快照 |
 | POST | `/api/schedule-shares/:recordId/revoke` | 以新的 `requestId` 发起按记录撤回；`unknown` 后需 `confirmedMessagePresent: true` 才能再次人工确认撤回 |

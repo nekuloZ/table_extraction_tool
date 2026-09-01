@@ -90,6 +90,8 @@ function evaluateScheduleReadiness(context = {}) {
   const from = dateFrom(context.from);
   const to = dateFrom(context.to);
   const now = context.now || new Date();
+  // 单房旧发送仍要求直播间自身配置群；多房发送由发送配置提供唯一群目标。
+  const requireRoomTarget = context.requireRoomTarget !== false;
   const issues = [];
 
   if (!room || !roomId || !from || !to || from >= to) {
@@ -97,7 +99,7 @@ function evaluateScheduleReadiness(context = {}) {
   }
 
   const entries = Array.isArray(context.entries) ? context.entries : [];
-  if (!nonBlank(room.lark_chat_id ?? room.larkChatId)) {
+  if (requireRoomTarget && !nonBlank(room.lark_chat_id ?? room.larkChatId)) {
     issues.push(
       createIssue({
         ruleCode: "LARK_TARGET_MISSING",

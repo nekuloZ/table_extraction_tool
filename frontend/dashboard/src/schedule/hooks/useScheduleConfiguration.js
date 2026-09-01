@@ -22,10 +22,14 @@ export function useScheduleConfiguration({ refreshDictionaries }) {
         api.get("/api/schedules/accounts"),
         api.get("/api/schedules/send-configs"),
       ]);
-      setAccounts(Array.isArray(accountsResponse?.data) ? accountsResponse.data : []);
-      setSendConfigs(Array.isArray(configsResponse?.data) ? configsResponse.data : []);
+      const nextAccounts = Array.isArray(accountsResponse?.data) ? accountsResponse.data : [];
+      const nextSendConfigs = Array.isArray(configsResponse?.data) ? configsResponse.data : [];
+      setAccounts(nextAccounts);
+      setSendConfigs(nextSendConfigs);
+      return { accounts: nextAccounts, sendConfigs: nextSendConfigs };
     } catch (err) {
       setError(errorMessage(err));
+      return { accounts: [], sendConfigs: [] };
     } finally {
       setLoading(false);
     }

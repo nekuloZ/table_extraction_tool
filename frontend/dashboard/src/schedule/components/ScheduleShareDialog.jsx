@@ -6,28 +6,32 @@ function readinessTone(issue) {
 
 export function ScheduleShareDialog({
   isOpen,
-  activeRoom,
-  activeRoomRecord,
+  sendConfigs,
+  sendConfigId,
   shareDate,
   onShareDateChange,
+  onSendConfigChange,
   readiness,
   readinessLoading,
   readinessError,
   sharingSchedule,
   onClose,
   onRefreshReadiness,
-  onConfigureRoom,
+  onConfigureSendConfig,
   onSubmit,
 }) {
   if (!isOpen) return null;
 
   const issues = Array.isArray(readiness?.issues) ? readiness.issues : [];
   const isBlocked = readiness && !readiness.isReady;
-  const needsRoomConfiguration = issues.some(
-    (issue) => issue.action?.type === "configure_room"
+  const selectedConfig = (sendConfigs || []).find(
+    (config) => Number(config.id) === Number(sendConfigId)
+  );
+  const needsSendConfig = !selectedConfig || issues.some(
+    (issue) => issue.action?.type === "configure_send_config"
   );
   const canSubmit = Boolean(
-    readiness && !readinessLoading && !readinessError && !isBlocked && !sharingSchedule
+    selectedConfig && readiness && !readinessLoading && !readinessError && !isBlocked && !sharingSchedule
   );
 
   return (
@@ -70,17 +74,37 @@ export function ScheduleShareDialog({
           aria-label="选择发送排班日期"
         />
 
+        <label htmlFor="share-send-config" className="mt-4 block text-sm font-medium text-ed-ink">
+          发送配置
+        </label>
+        <select
+          id="share-send-config"
+          value={sendConfigId || ""}
+          onChange={(event) => onSendConfigChange(event.target.value)}
+          className="mt-2 w-full rounded-lg border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+          disabled={sharingSchedule}
+        >
+          <option value="">请选择发送配置</option>
+          {(sendConfigs || []).map((config) => (
+            <option key={config.id} value={config.id}>
+              {config.name} · {config.rooms?.length || 0} 个直播间{config.enabled ? "" : "（已停用）"}
+            </option>
+          ))}
+        </select>
+
         <div className="mt-4 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2 text-sm">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-ed-muted">固定直播间</span>
+            <span className="text-ed-muted">发送群</span>
             <span className="font-medium text-ed-ink">
-              {activeRoom || "-"}
+              {selectedConfig?.chatIdMasked ? "已配置（已脱敏）" : "未配置"}
             </span>
           </div>
           <div className="mt-2 flex items-center justify-between gap-3">
-            <span className="text-ed-muted">发送群</span>
-            <span className="font-medium text-ed-ink">
-              {activeRoomRecord?.larkChatId ? "已配置（已脱敏）" : "未配置"}
+            <span className="text-ed-muted">汇总直播间</span>
+            <span className="text-right font-medium text-ed-ink">
+              {selectedConfig?.rooms?.length
+                ? selectedConfig.rooms.map((room) => room.name).join("、")
+                : "待选择"}
             </span>
           </div>
           <div className="mt-2 flex items-center justify-between gap-3">
@@ -93,7 +117,7 @@ export function ScheduleShareDialog({
             <div className="mt-2 flex items-center justify-between gap-3">
               <span className="text-ed-muted">当前版本</span>
               <span className="font-medium text-ed-ink">
-                排班 v{readiness.scopeGeneration} · 房间 v{readiness.roomRevision}
+                配置 v{readiness.sendConfig?.revision || 0} · {readiness.rooms?.length || 0} 个直播间
               </span>
             </div>
           )}
@@ -138,10 +162,10 @@ export function ScheduleShareDialog({
           >
             取消
           </button>
-          {needsRoomConfiguration ? (
+          {needsSendConfig ? (
             <button
               type="button"
-              onClick={onConfigureRoom}
+              onClick={onConfigureSendConfig}
               disabled={sharingSchedule}
               className="rounded-lg bg-ed-primary px-4 py-2 text-sm font-medium text-ed-surface hover:opacity-90 disabled:opacity-60"
             >

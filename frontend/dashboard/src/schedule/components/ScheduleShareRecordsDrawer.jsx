@@ -239,8 +239,20 @@ export function ScheduleShareRecordsDrawer({
                   </div>
                   <div className="mt-2 flex items-center justify-between gap-3">
                     <span className="text-ed-muted">冻结版本</span>
-                    <span className="font-medium text-ed-ink">排班 v{detail.scopeGeneration} · 房间 v{detail.roomRevision}</span>
+                    <span className="text-right font-medium text-ed-ink">
+                      {detail.sendConfigNameSnapshot
+                        ? `配置「${detail.sendConfigNameSnapshot}」v${detail.sendConfigRevision}`
+                        : `排班 v${detail.scopeGeneration} · 房间 v${detail.roomRevision}`}
+                    </span>
                   </div>
+                  {detail.sendConfigNameSnapshot && (
+                    <div className="mt-2 flex items-start justify-between gap-3">
+                      <span className="text-ed-muted">汇总直播间</span>
+                      <span className="text-right font-medium text-ed-ink">
+                        {(detail.scheduleSnapshot?.rooms || []).map((room) => room.roomName).join("、") || "-"}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div>

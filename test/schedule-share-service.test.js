@@ -156,6 +156,112 @@ test("排班外发拒绝客户端指定飞书目标，并要求 generation 与�
   assert.equal(called, false);
 });
 
+test("发送配置外发冻结多直播间汇总快照，目标仍只由服务端配置提供", async () => {
+  let captured = null;
+  let persisted = null;
+  const delivery = buildDelivery();
+  const repository = {
+    async createSendConfigShareRecord(input) {
+      captured = input;
+      const snapshot = await input.buildSnapshot({
+        sendConfig: { id: 7, name: "吹风机日排班群", revision: 4 },
+        roomSnapshots: [
+          { roomId: 3, roomName: "吹风机直播间3", roomRevision: 9, scopeGeneration: 5 },
+          { roomId: 4, roomName: "吹风机直播间4", roomRevision: 11, scopeGeneration: 8 },
+        ],
+        entries: [
+          {
+            id: 9,
+            schedule_date: new Date("2026-09-01T16:00:00.000Z"),
+            room_id: 3,
+            room_name: "吹风机直播间3",
+            start_minute: 480,
+            end_minute: 600,
+            host_names: ["主播 A"],
+            account_name: "吹风机小号",
+          },
+          {
+            id: 10,
+            schedule_date: new Date("2026-09-01T16:00:00.000Z"),
+            room_id: 4,
+            room_name: "吹风机直播间4",
+            start_minute: 600,
+            end_minute: 720,
+            host_names: ["主播 B"],
+            account_name: "吹风机大号",
+          },
+        ],
+        targetSnapshot: delivery.targetSnapshot,
+        controlShiftSnapshot: null,
+        controlShiftOverride: null,
+      });
+      persisted = buildRecord({
+        roomId: null,
+        roomNameSnapshot: null,
+        roomRevision: null,
+        scopeGeneration: null,
+        sendConfigId: 7,
+        sendConfigNameSnapshot: "吹风机日排班群",
+        sendConfigRevision: 4,
+        scheduleSnapshot: snapshot.scheduleSnapshot,
+        payloadSnapshot: snapshot.payloadSnapshot,
+      });
+      return { duplicate: false, record: persisted, deliveries: [delivery] };
+    },
+    async getShareRecord() {
+      return { record: persisted, deliveries: [delivery] };
+    },
+  };
+  const service = createScheduleShareService({
+    repository,
+    messenger: { isConfigured: true, async sendInteractiveMessage() {} },
+    createUuid: () => "a99578c0-fefe-4e0e-b006-49c4a4c5d0b1",
+  });
+
+  const result = await service.create({
+    requestId: "share-config-7-20260902",
+    date: "2026-09-02",
+    sendConfigId: 7,
+    expectedConfigRevision: 4,
+    expectedRooms: [
+      { roomId: 3, roomRevision: 9, scopeGeneration: 5 },
+      { roomId: 4, roomRevision: 11, scopeGeneration: 8 },
+    ],
+  });
+
+  assert.equal(captured.sendConfigId, 7);
+  assert.equal(captured.expectedRooms.length, 2);
+  assert.equal(result.sendConfigNameSnapshot, "吹风机日排班群");
+  assert.deepEqual(
+    result.scheduleSnapshot.rooms.map((room) => room.roomName),
+    ["吹风机直播间3", "吹风机直播间4"]
+  );
+  assert.match(result.scheduleSnapshot.entries.map((entry) => entry.roomName).join(" "), /吹风机直播间3/);
+  assert.equal("targetSnapshot" in result.deliveries[0], false);
+});
+
+test("发送配置预检只以配置 ID 和日期请求服务端事实", async () => {
+  let captured = null;
+  const service = createScheduleShareService({
+    repository: {
+      async getSendConfigReadiness(input) {
+        captured = input;
+        return { isReady: true, rooms: [] };
+      },
+    },
+    now: () => new Date("2026-09-01T03:00:00.000Z"),
+  });
+
+  const result = await service.readiness({ sendConfigId: 7, date: "2026-09-02" });
+  assert.equal(result.isReady, true);
+  assert.equal(captured.sendConfigId, 7);
+  assert.equal(captured.scheduleDate, "2026-09-02");
+  await assert.rejects(
+    () => service.readiness({ sendConfigId: 0, date: "2026-09-02" }),
+    (error) => error.code === "INVALID_SEND_CONFIG_ID"
+  );
+});
+
 test("排班外发列表以汇总状态分页，重试和撤回以持久化记录为准", async () => {
   const calls = [];
   const record = buildRecord();

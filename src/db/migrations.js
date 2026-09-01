@@ -1132,6 +1132,26 @@ const SCHEDULE_CONFIGURATION_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS schedule_send_config_rooms_room_idx
     ON schedule_send_config_rooms (room_id, config_id)
   `,
+  // 外发记录先保留旧单房字段，新增配置级快照；历史记录无需迁移或重写。
+  `
+    ALTER TABLE schedule_share_records
+      ADD COLUMN IF NOT EXISTS send_config_id BIGINT
+        REFERENCES schedule_send_configs(id) ON DELETE RESTRICT,
+      ADD COLUMN IF NOT EXISTS send_config_name_snapshot TEXT,
+      ADD COLUMN IF NOT EXISTS send_config_revision BIGINT
+  `,
+  `
+    ALTER TABLE schedule_share_records
+      ALTER COLUMN room_id DROP NOT NULL,
+      ALTER COLUMN room_name_snapshot DROP NOT NULL,
+      ALTER COLUMN room_revision DROP NOT NULL,
+      ALTER COLUMN scope_generation DROP NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_share_records_config_created_idx
+    ON schedule_share_records (send_config_id, created_at DESC, id DESC)
+    WHERE send_config_id IS NOT NULL
+  `,
 ];
 
 const LIVE_DATA_MIGRATIONS = [

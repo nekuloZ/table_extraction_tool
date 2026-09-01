@@ -6,6 +6,7 @@ const {
   loadScheduleReadinessContext,
 } = require("./schedule-readiness-repository");
 const {
+  compareIssues,
   evaluateScheduleReadiness,
 } = require("../../services/schedule-readiness");
 
@@ -31,10 +32,15 @@ function serializeRecord(row) {
     id: Number(row.id),
     requestId: row.request_id,
     scheduleDate: normalizeDate(row.schedule_date),
-    roomId: Number(row.room_id),
-    roomNameSnapshot: row.room_name_snapshot,
-    roomRevision: Number(row.room_revision),
-    scopeGeneration: Number(row.scope_generation),
+    roomId: row.room_id === null || row.room_id === undefined ? null : Number(row.room_id),
+    roomNameSnapshot: row.room_name_snapshot || null,
+    roomRevision: row.room_revision === null || row.room_revision === undefined ? null : Number(row.room_revision),
+    scopeGeneration: row.scope_generation === null || row.scope_generation === undefined ? null : Number(row.scope_generation),
+    sendConfigId: row.send_config_id === null || row.send_config_id === undefined ? null : Number(row.send_config_id),
+    sendConfigNameSnapshot: row.send_config_name_snapshot || null,
+    sendConfigRevision: row.send_config_revision === null || row.send_config_revision === undefined
+      ? null
+      : Number(row.send_config_revision),
     scheduleSnapshot: row.schedule_snapshot || {},
     payloadSnapshot: row.payload_snapshot || {},
     createdAt: row.created_at,
@@ -106,6 +112,160 @@ async function getDeliveries(client, recordId) {
     [recordId]
   );
   return result.rows;
+}
+
+function serializeSendConfig(config, rooms = []) {
+  if (!config) return null;
+  return {
+    id: Number(config.id),
+    name: String(config.name || ""),
+    enabled: Boolean(config.enabled),
+    revision: Number(config.revision || 0),
+    rooms: rooms.map((room) => ({
+      roomId: Number(room.slot_index),
+      roomName: String(room.name || ""),
+      roomRevision: Number(room.revision || 0),
+    })),
+  };
+}
+
+async function loadSendConfig(client, sendConfigId, { forUpdate = false } = {}) {
+  const configResult = await client.query(
+    `
+      SELECT id, name, chat_id, enabled, revision
+      FROM schedule_send_configs
+      WHERE id = $1
+      LIMIT 1
+      ${forUpdate ? "FOR UPDATE" : ""}
+    `,
+    [sendConfigId]
+  );
+  const config = configResult.rows[0] || null;
+  if (!config) return { config: null, rooms: [] };
+  const roomsResult = await client.query(
+    `
+      SELECT room.slot_index, room.name, room.revision
+      FROM schedule_send_config_rooms AS config_room
+      JOIN schedule_rooms AS room ON room.slot_index = config_room.room_id
+      WHERE config_room.config_id = $1
+      ORDER BY room.slot_index
+      ${forUpdate ? "FOR UPDATE OF room" : ""}
+    `,
+    [sendConfigId]
+  );
+  return { config, rooms: roomsResult.rows };
+}
+
+function sendConfigIssue({ ruleCode, sendConfigId, date, message, action }) {
+  return {
+    issueKey: `${ruleCode}:${sendConfigId}:${date}`,
+    ruleCode,
+    severity: "blocking",
+    roomId: 0,
+    date,
+    message,
+    action,
+  };
+}
+
+async function loadSendConfigReadiness(
+  client,
+  { sendConfigId, scheduleDate, now = new Date(), lockRooms = false } = {}
+) {
+  const { config, rooms } = await loadSendConfig(client, sendConfigId, { forUpdate: lockRooms });
+  if (!config) return { config: null, rooms: [], entries: [], issues: [], isReady: false };
+
+  const issues = [];
+  if (!config.enabled) {
+    issues.push(
+      sendConfigIssue({
+        ruleCode: "SEND_CONFIG_DISABLED",
+        sendConfigId,
+        date: scheduleDate,
+        message: "当前发送配置已停用，请先启用后再发送。",
+        action: { type: "configure_send_config", sendConfigId },
+      })
+    );
+  }
+  if (!String(config.chat_id || "").trim()) {
+    issues.push(
+      sendConfigIssue({
+        ruleCode: "SEND_CONFIG_TARGET_MISSING",
+        sendConfigId,
+        date: scheduleDate,
+        message: "当前发送配置缺少飞书群 chat_id，请先补齐。",
+        action: { type: "configure_send_config", sendConfigId },
+      })
+    );
+  }
+  if (!rooms.length) {
+    issues.push(
+      sendConfigIssue({
+        ruleCode: "SEND_CONFIG_ROOMS_MISSING",
+        sendConfigId,
+        date: scheduleDate,
+        message: "当前发送配置未关联直播间，请先补齐。",
+        action: { type: "configure_send_config", sendConfigId },
+      })
+    );
+  }
+
+  const roomReadiness = [];
+  const entries = [];
+  for (const configuredRoom of rooms) {
+    const roomId = Number(configuredRoom.slot_index);
+    const context = await loadScheduleReadinessContext(client, {
+      roomId,
+      from: scheduleDate,
+      to: addDays(scheduleDate, 1),
+      lockRoom: lockRooms,
+    });
+    if (!context.room) {
+      issues.push(
+        sendConfigIssue({
+          ruleCode: "SEND_CONFIG_ROOM_MISSING",
+          sendConfigId,
+          date: scheduleDate,
+          message: "发送配置引用的直播间不存在，请重新保存配置。",
+          action: { type: "configure_send_config", sendConfigId },
+        })
+      );
+      continue;
+    }
+    const readiness = evaluateScheduleReadiness({
+      ...context,
+      roomId,
+      from: scheduleDate,
+      to: addDays(scheduleDate, 1),
+      now,
+      requireRoomTarget: false,
+    });
+    const scopeGeneration = Number(
+      context.scopeGenerations.find(
+        (row) => normalizeDate(row.schedule_date) === scheduleDate
+      )?.generation || 0
+    );
+    roomReadiness.push({
+      roomId,
+      roomName: String(context.room.name || ""),
+      roomRevision: Number(context.room.revision || 0),
+      scopeGeneration,
+      entryCount: context.entries.length,
+      issues: readiness.issues,
+    });
+    entries.push(...context.entries);
+    issues.push(...readiness.issues);
+  }
+  const deduplicatedIssues = [
+    ...new Map(issues.map((issue) => [issue.issueKey, issue])).values(),
+  ].sort(compareIssues);
+  return {
+    config,
+    rooms: roomReadiness,
+    entries,
+    issues: deduplicatedIssues,
+    isReady: !deduplicatedIssues.some((issue) => issue.severity === "blocking"),
+  };
 }
 
 function createScheduleShareRepository(pool) {
@@ -287,6 +447,219 @@ function createScheduleShareRepository(pool) {
       });
     },
 
+    async getSendConfigReadiness({ sendConfigId, scheduleDate, now = new Date() }) {
+      const result = await loadSendConfigReadiness(pool, {
+        sendConfigId,
+        scheduleDate,
+        now,
+      });
+      if (!result.config) {
+        throw repositoryError("发送配置不存在", "SEND_CONFIG_NOT_FOUND", 404);
+      }
+      return {
+        sendConfig: serializeSendConfig(result.config, result.rooms.map((room) => ({
+          slot_index: room.roomId,
+          name: room.roomName,
+          revision: room.roomRevision,
+        }))),
+        rooms: result.rooms,
+        entryCount: result.entries.length,
+        issues: result.issues,
+        isReady: result.isReady,
+      };
+    },
+
+    async createSendConfigShareRecord({
+      requestId,
+      sendConfigId,
+      scheduleDate,
+      expectedConfigRevision,
+      expectedRooms,
+      idempotencyKey,
+      dispatchDeadlineAt,
+      buildSnapshot,
+    }) {
+      return withTransaction(pool, async (client) => {
+        const existing = await client.query(
+          "SELECT * FROM schedule_share_records WHERE request_id = $1 LIMIT 1 FOR UPDATE",
+          [requestId]
+        );
+        if (existing.rows[0]) {
+          return {
+            duplicate: true,
+            record: serializeRecord(existing.rows[0]),
+            deliveries: (await getDeliveries(client, existing.rows[0].id)).map(serializeDelivery),
+          };
+        }
+
+        const lockedConfig = await loadSendConfig(client, sendConfigId, { forUpdate: true });
+        if (!lockedConfig.config) {
+          throw repositoryError("发送配置不存在", "SEND_CONFIG_NOT_FOUND", 404);
+        }
+        const lockDates = [addDays(scheduleDate, -1), scheduleDate].sort();
+        for (const room of lockedConfig.rooms) {
+          for (const lockDate of lockDates) {
+            await client.query(
+              "SELECT pg_advisory_xact_lock($1::integer, $2::integer)",
+              [Number(room.slot_index), dayLockKey(lockDate)]
+            );
+          }
+        }
+        const repeated = await client.query(
+          "SELECT * FROM schedule_share_records WHERE request_id = $1 LIMIT 1 FOR UPDATE",
+          [requestId]
+        );
+        if (repeated.rows[0]) {
+          return {
+            duplicate: true,
+            record: serializeRecord(repeated.rows[0]),
+            deliveries: (await getDeliveries(client, repeated.rows[0].id)).map(serializeDelivery),
+          };
+        }
+
+        for (const room of lockedConfig.rooms) {
+          await client.query(
+            `
+              INSERT INTO schedule_scope_revisions (
+                room_id, schedule_date, generation, updated_at
+              )
+              VALUES ($1, $2, 0, NOW())
+              ON CONFLICT (room_id, schedule_date) DO NOTHING
+            `,
+            [Number(room.slot_index), scheduleDate]
+          );
+        }
+        const readiness = await loadSendConfigReadiness(client, {
+          sendConfigId,
+          scheduleDate,
+          now: new Date(),
+          lockRooms: true,
+        });
+        if (!readiness.config) {
+          throw repositoryError("发送配置不存在", "SEND_CONFIG_NOT_FOUND", 404);
+        }
+        if (Number(readiness.config.revision) !== Number(expectedConfigRevision)) {
+          throw repositoryError("发送配置已变化，请重新确认发送", "SEND_CONFIG_CHANGED");
+        }
+        const expectedByRoomId = new Map(
+          expectedRooms.map((room) => [Number(room.roomId), room])
+        );
+        if (
+          expectedByRoomId.size !== readiness.rooms.length ||
+          readiness.rooms.some((room) => {
+            const expected = expectedByRoomId.get(room.roomId);
+            return !expected ||
+              Number(expected.roomRevision) !== Number(room.roomRevision) ||
+              Number(expected.scopeGeneration) !== Number(room.scopeGeneration);
+          })
+        ) {
+          throw repositoryError("发送范围或排班已变化，请重新确认发送", "SEND_CONFIG_SCOPE_CHANGED");
+        }
+        if (!readiness.isReady) {
+          throw repositoryError(
+            "排班尚未就绪，请先处理待处理项",
+            "SCHEDULE_NOT_READY",
+            409,
+            { issues: readiness.issues }
+          );
+        }
+        const controlSnapshotResult = await client.query(
+          `
+            SELECT *
+            FROM control_shift_snapshots
+            WHERE schedule_date = $1::date
+            LIMIT 1
+          `,
+          [scheduleDate]
+        );
+        const controlOverrideResult = await client.query(
+          `
+            SELECT *
+            FROM control_shift_overrides
+            WHERE schedule_date = $1::date
+            LIMIT 1
+          `,
+          [scheduleDate]
+        );
+        const targetSnapshot = {
+          chatId: String(readiness.config.chat_id).trim(),
+          receiveIdType: "chat_id",
+        };
+        const snapshot = await buildSnapshot({
+          sendConfig: serializeSendConfig(readiness.config, readiness.rooms.map((room) => ({
+            slot_index: room.roomId,
+            name: room.roomName,
+            revision: room.roomRevision,
+          }))),
+          roomSnapshots: readiness.rooms,
+          entries: readiness.entries,
+          targetSnapshot,
+          controlShiftSnapshot: controlSnapshotResult.rows[0] || null,
+          controlShiftOverride: controlOverrideResult.rows[0] || null,
+        });
+        let recordResult;
+        try {
+          recordResult = await client.query(
+            `
+              INSERT INTO schedule_share_records (
+                request_id, schedule_date, room_id, room_name_snapshot,
+                room_revision, scope_generation, send_config_id,
+                send_config_name_snapshot, send_config_revision,
+                schedule_snapshot, payload_snapshot
+              )
+              VALUES ($1, $2, NULL, NULL, NULL, NULL, $3, $4, $5, $6::jsonb, $7::jsonb)
+              RETURNING *
+            `,
+            [
+              requestId,
+              scheduleDate,
+              Number(readiness.config.id),
+              String(readiness.config.name || ""),
+              Number(readiness.config.revision),
+              JSON.stringify(snapshot.scheduleSnapshot || {}),
+              JSON.stringify(snapshot.payloadSnapshot || {}),
+            ]
+          );
+        } catch (error) {
+          if (error?.code !== "23505") throw error;
+          const concurrent = await client.query(
+            "SELECT * FROM schedule_share_records WHERE request_id = $1 LIMIT 1",
+            [requestId]
+          );
+          if (!concurrent.rows[0]) throw error;
+          return {
+            duplicate: true,
+            record: serializeRecord(concurrent.rows[0]),
+            deliveries: (await getDeliveries(client, concurrent.rows[0].id)).map(serializeDelivery),
+          };
+        }
+        const record = recordResult.rows[0];
+        const deliveryResult = await client.query(
+          `
+            INSERT INTO schedule_share_deliveries (
+              record_id, attempt_no, target_key, target_snapshot, payload_snapshot,
+              idempotency_key, dispatch_deadline_at, send_status, next_attempt_at
+            )
+            VALUES ($1, 1, $2, $3::jsonb, $4::jsonb, $5::uuid, $6, 'pending', NOW())
+            RETURNING *
+          `,
+          [
+            record.id,
+            snapshot.targetKey,
+            JSON.stringify(targetSnapshot),
+            JSON.stringify(snapshot.payloadSnapshot || {}),
+            idempotencyKey,
+            dispatchDeadlineAt,
+          ]
+        );
+        return {
+          duplicate: false,
+          record: serializeRecord(record),
+          deliveries: deliveryResult.rows.map(serializeDelivery),
+        };
+      });
+    },
+
     async getShareRecord(recordId) {
       const recordResult = await pool.query(
         "SELECT * FROM schedule_share_records WHERE id = $1 LIMIT 1",
@@ -312,7 +685,16 @@ function createScheduleShareRepository(pool) {
             COUNT(delivery.id) FILTER (WHERE delivery.send_status IN ('pending', 'sending'))::integer AS pending_count
           FROM schedule_share_records record
           LEFT JOIN schedule_share_deliveries delivery ON delivery.record_id = record.id
-          WHERE record.room_id = $1
+          WHERE (
+            record.room_id = $1
+            OR EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(
+                COALESCE(record.schedule_snapshot -> 'rooms', '[]'::jsonb)
+              ) AS snapshot_room
+              WHERE (snapshot_room ->> 'roomId')::smallint = $1
+            )
+          )
             AND record.created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Shanghai')
             AND record.created_at < ($3::date::timestamp AT TIME ZONE 'Asia/Shanghai')
             AND (

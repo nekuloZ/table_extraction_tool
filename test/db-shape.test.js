@@ -35,6 +35,9 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /dispatch_deadline_at TIMESTAMPTZ NOT NULL/i);
   assert.match(sql, /UNIQUE \(record_id, attempt_no, target_key\)/i);
   assert.match(sql, /schedule_share_records_room_created_idx/i);
+  assert.match(sql, /send_config_id BIGINT/i);
+  assert.match(sql, /send_config_name_snapshot TEXT/i);
+  assert.match(sql, /schedule_share_records_config_created_idx/i);
   assert.match(sql, /schedule_share_deliveries_ready_claim_idx/i);
   assert.match(sql, /schedule_share_deliveries_sending_lease_idx/i);
   assert.match(sql, /host_names JSONB/i);

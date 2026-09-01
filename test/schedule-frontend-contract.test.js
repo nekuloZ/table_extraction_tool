@@ -588,7 +588,7 @@ test("排班复制粘贴以鼠标位置、时间块预览和自动顺延完成",
   assert.doesNotMatch(timelineGrid, /pasteTargetRef/);
 });
 
-test("排班页以 record-first 发送，确认版本后只在记录抽屉处理重试和撤回", () => {
+test("排班页以发送配置汇总 record-first 发送，确认版本后只在记录抽屉处理重试和撤回", () => {
   assert.match(scheduleToolbar, /发送排班/);
   assert.match(scheduleToolbar, /发送记录/);
   assert.match(view, /新增班次/);
@@ -604,12 +604,12 @@ test("排班页以 record-first 发送，确认版本后只在记录抽屉处理
   assert.match(scheduleShareHook, /shareDateTouched/);
   assert.match(scheduleShareHook, /setInterval/);
   assert.doesNotMatch(scheduleShareHook, /addDays\(selectedDate, 1\)/);
-  assert.match(scheduleShareHook, /\/api\/schedules\/readiness/);
+  assert.match(scheduleShareHook, /\/api\/schedule-shares\/readiness/);
   assert.match(scheduleShareHook, /\/api\/schedule-shares/);
   assert.match(scheduleShareHook, /requestId/);
-  assert.match(scheduleShareHook, /roomId: activeRoomRecord\.slotIndex/);
-  assert.match(scheduleShareHook, /expectedGeneration: currentReadiness\.scopeGeneration/);
-  assert.match(scheduleShareHook, /expectedRoomRevision: currentReadiness\.roomRevision/);
+  assert.match(scheduleShareHook, /sendConfigId/);
+  assert.match(scheduleShareHook, /expectedConfigRevision/);
+  assert.match(scheduleShareHook, /expectedRooms/);
   assert.doesNotMatch(scheduleShareHook, /target: \{ chatId \}/);
   assert.doesNotMatch(scheduleShareHook, /\/api\/schedules\/share-day/);
   assert.doesNotMatch(scheduleShareHook, /lastShare/);
@@ -623,7 +623,9 @@ test("排班页以 record-first 发送，确认版本后只在记录抽屉处理
   assert.match(scheduleShareDialog, /确认发送/);
   assert.match(scheduleShareDialog, /发送日期/);
   assert.match(scheduleShareDialog, /选择发送排班日期/);
+  assert.match(scheduleShareDialog, /发送配置/);
   assert.match(scheduleShareDialog, /发送群/);
+  assert.match(scheduleShareDialog, /汇总直播间/);
   assert.match(scheduleShareDialog, /已脱敏/);
   assert.match(scheduleShareDialog, /排班条目/);
   assert.match(scheduleShareDialog, /当前版本/);
@@ -950,8 +952,8 @@ test("待处理气泡与发送确认复用 readiness 事实并提供可定位回
   assert.match(view, /发送最新排班/);
   assert.match(view, /openLatestShare/);
   assert.match(view, /配置发送群/);
-  assert.match(scheduleShareDialog, /needsRoomConfiguration/);
-  assert.match(scheduleShareDialog, /onConfigureRoom/);
+  assert.match(scheduleShareDialog, /needsSendConfig/);
+  assert.match(scheduleShareDialog, /onConfigureSendConfig/);
 });
 
 test("待处理消息收起时使用紧凑气泡，不遮挡排班时间轴", () => {

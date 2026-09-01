@@ -29,6 +29,37 @@ function normalizeRoomId(value) {
   return roomId;
 }
 
+function normalizeSendConfigId(value) {
+  const sendConfigId = Number(value);
+  if (!Number.isSafeInteger(sendConfigId) || sendConfigId < 1) {
+    throw scheduleError("sendConfigId 无效", 400, "INVALID_SEND_CONFIG_ID");
+  }
+  return sendConfigId;
+}
+
+function normalizeExpectedRooms(value) {
+  if (!Array.isArray(value) || !value.length) {
+    throw scheduleError("expectedRooms 缺失或无效", 400, "INVALID_EXPECTED_CONFIG_ROOMS");
+  }
+  const rooms = value.map((room) => ({
+    roomId: normalizeRoomId(room?.roomId),
+    roomRevision: normalizeRevision(
+      room?.roomRevision,
+      "expectedRooms.roomRevision",
+      "INVALID_EXPECTED_CONFIG_ROOMS"
+    ),
+    scopeGeneration: normalizeRevision(
+      room?.scopeGeneration,
+      "expectedRooms.scopeGeneration",
+      "INVALID_EXPECTED_CONFIG_ROOMS"
+    ),
+  }));
+  if (new Set(rooms.map((room) => room.roomId)).size !== rooms.length) {
+    throw scheduleError("expectedRooms 存在重复直播间", 400, "INVALID_EXPECTED_CONFIG_ROOMS");
+  }
+  return rooms.sort((left, right) => left.roomId - right.roomId);
+}
+
 function normalizeRecordId(value) {
   const recordId = Number(value);
   if (!Number.isSafeInteger(recordId) || recordId < 1) {
@@ -116,6 +147,9 @@ function redactedRecord(record, deliveries, { includeSnapshot = false } = {}) {
     roomNameSnapshot: record.roomNameSnapshot,
     roomRevision: record.roomRevision,
     scopeGeneration: record.scopeGeneration,
+    sendConfigId: record.sendConfigId || null,
+    sendConfigNameSnapshot: record.sendConfigNameSnapshot || null,
+    sendConfigRevision: record.sendConfigRevision || null,
     status: summarizeDeliveries(deliveries),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
@@ -177,10 +211,34 @@ function createScheduleShareService({
         "INVALID_SHARE_TARGET_OVERRIDE"
       );
     }
-    return {
+    const common = {
       requestId: normalizeRequestId(input.requestId),
-      roomId: normalizeRoomId(input.roomId),
       scheduleDate: normalizeDate(input.date || input.scheduleDate),
+    };
+    if (Object.prototype.hasOwnProperty.call(input, "sendConfigId")) {
+      if (
+        Object.prototype.hasOwnProperty.call(input, "roomId") ||
+        Object.prototype.hasOwnProperty.call(input, "expectedGeneration") ||
+        Object.prototype.hasOwnProperty.call(input, "expectedRoomRevision")
+      ) {
+        throw scheduleError("发送配置外发不能混用单直播间参数", 400, "INVALID_SHARE_SCOPE");
+      }
+      return {
+        ...common,
+        scope: "send_config",
+        sendConfigId: normalizeSendConfigId(input.sendConfigId),
+        expectedConfigRevision: normalizeRevision(
+          input.expectedConfigRevision,
+          "expectedConfigRevision",
+          "INVALID_EXPECTED_CONFIG_REVISION"
+        ),
+        expectedRooms: normalizeExpectedRooms(input.expectedRooms),
+      };
+    }
+    return {
+      ...common,
+      scope: "room_legacy",
+      roomId: normalizeRoomId(input.roomId),
       expectedGeneration: normalizeRevision(
         input.expectedGeneration,
         "expectedGeneration",
@@ -197,6 +255,8 @@ function createScheduleShareService({
   async function buildSnapshot({
     room,
     generation,
+    sendConfig = null,
+    roomSnapshots = null,
     entries,
     targetSnapshot,
     controlShiftSnapshot,
@@ -210,19 +270,34 @@ function createScheduleShareService({
       snapshot: controlShiftSnapshot,
       override: controlShiftOverride,
     });
-    const roomName = String(room.name || "");
+    const roomName = String(room?.name || "");
     const payloadSnapshot = {
       text: formatDayScheduleMessage(date, scheduleEntries, { controlShift }),
       card: formatDayScheduleCard(date, scheduleEntries, { controlShift }),
     };
-    const scheduleSnapshot = {
-      date,
-      roomId: Number(room.slot_index),
-      roomName,
-      generation,
-      entries: scheduleEntries,
-      controlShift,
-    };
+    const scheduleSnapshot = sendConfig
+      ? {
+          date,
+          sendConfigId: Number(sendConfig.id),
+          sendConfigName: String(sendConfig.name || ""),
+          sendConfigRevision: Number(sendConfig.revision || 0),
+          rooms: (roomSnapshots || []).map((item) => ({
+            roomId: Number(item.roomId),
+            roomName: String(item.roomName || ""),
+            roomRevision: Number(item.roomRevision || 0),
+            scopeGeneration: Number(item.scopeGeneration || 0),
+          })),
+          entries: scheduleEntries,
+          controlShift,
+        }
+      : {
+          date,
+          roomId: Number(room.slot_index),
+          roomName,
+          generation,
+          entries: scheduleEntries,
+          controlShift,
+        };
     const targetKey = createHash("sha256")
       .update(shareTargetKey(targetSnapshot))
       .digest("hex");
@@ -250,14 +325,30 @@ function createScheduleShareService({
       assertMessengerConfigured();
       const command = normalizeCreateInput(input);
       const createdAt = now();
-      const result = await repository.createShareRecord({
+      const request = {
         ...command,
         idempotencyKey: createUuid(),
         dispatchDeadlineAt: new Date(createdAt.getTime() + dispatchWindowMs),
         buildSnapshot: (context) => buildSnapshot({ ...context, date: command.scheduleDate }),
-      });
+      };
+      const result = command.scope === "send_config"
+        ? await repository.createSendConfigShareRecord(request)
+        : await repository.createShareRecord(request);
       if (!result.duplicate) await drainRecord(result.record.id);
       return getDetail(result.record.id);
+    },
+
+    async readiness(input = {}) {
+      if (typeof repository.getSendConfigReadiness !== "function") {
+        throw scheduleError("当前存储层不支持发送配置外发", 503, "SEND_CONFIG_SHARE_UNAVAILABLE");
+      }
+      const sendConfigId = normalizeSendConfigId(input.sendConfigId);
+      const scheduleDate = normalizeDate(input.date || input.scheduleDate);
+      return repository.getSendConfigReadiness({
+        sendConfigId,
+        scheduleDate,
+        now: now(),
+      });
     },
 
     async get(recordId) {

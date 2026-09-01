@@ -8,9 +8,23 @@ function createRequestId() {
   return uuid || `share-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-export function useScheduleShare({ activeRoom, activeRoomRecord, onCreated }) {
+function defaultSendConfigId(configs, activeRoomId) {
+  const available = Array.isArray(configs) ? configs : [];
+  const matching = available.find((config) =>
+    (config.rooms || []).some((room) => Number(room.slotIndex) === Number(activeRoomId))
+  );
+  return Number(matching?.id || available[0]?.id || 0) || null;
+}
+
+export function useScheduleShare({
+  activeRoomRecord,
+  sendConfigs,
+  refreshSendConfigs,
+  onCreated,
+}) {
   const [shareDate, setShareDate] = useState(tomorrowShanghaiDate);
   const [shareDateTouched, setShareDateTouched] = useState(false);
+  const [sendConfigId, setSendConfigId] = useState(null);
   const [sharingSchedule, setSharingSchedule] = useState(false);
   const [shareConfirmOpen, setShareConfirmOpen] = useState(false);
   const [readiness, setReadiness] = useState(null);
@@ -23,12 +37,12 @@ export function useScheduleShare({ activeRoom, activeRoomRecord, onCreated }) {
   };
 
   const refreshReadiness = async () => {
-    if (!activeRoomRecord?.slotIndex || !shareDate) return null;
+    if (!sendConfigId || !shareDate) return null;
     setReadinessLoading(true);
     setReadinessError(null);
     try {
       const result = await api.get(
-        `/api/schedules/readiness?roomId=${encodeURIComponent(activeRoomRecord.slotIndex)}&date=${encodeURIComponent(shareDate)}`
+        `/api/schedule-shares/readiness?sendConfigId=${encodeURIComponent(sendConfigId)}&date=${encodeURIComponent(shareDate)}`
       );
       setReadiness(result.data);
       return result.data;
@@ -43,10 +57,10 @@ export function useScheduleShare({ activeRoom, activeRoomRecord, onCreated }) {
   };
 
   useEffect(() => {
-    if (!shareConfirmOpen) return undefined;
+    if (!shareConfirmOpen || !sendConfigId) return undefined;
     void refreshReadiness();
     return undefined;
-  }, [shareConfirmOpen, shareDate, activeRoomRecord?.slotIndex]);
+  }, [shareConfirmOpen, shareDate, sendConfigId]);
 
   useEffect(() => {
     if (!shareConfirmOpen || shareDateTouched) return undefined;
@@ -56,15 +70,8 @@ export function useScheduleShare({ activeRoom, activeRoomRecord, onCreated }) {
     return () => window.clearInterval(timer);
   }, [shareConfirmOpen, shareDateTouched]);
 
-  const openShareConfirm = ({ date } = {}) => {
+  const openShareConfirm = async ({ date } = {}) => {
     if (sharingSchedule) return;
-    if (!activeRoomRecord?.slotIndex) {
-      setReadinessError({
-        mode: "error",
-        message: "请先选择一个固定直播间。",
-      });
-      return;
-    }
     if (date) {
       setShareDate(date);
       setShareDateTouched(true);
@@ -73,6 +80,16 @@ export function useScheduleShare({ activeRoom, activeRoomRecord, onCreated }) {
     }
     setReadiness(null);
     setReadinessError(null);
+    const refreshed = await refreshSendConfigs?.();
+    const configs = refreshed?.sendConfigs || sendConfigs || [];
+    const nextSendConfigId = defaultSendConfigId(configs, activeRoomRecord?.slotIndex);
+    setSendConfigId(nextSendConfigId);
+    if (!nextSendConfigId) {
+      setReadinessError({
+        mode: "error",
+        message: "请先新增一个包含直播间的发送配置。",
+      });
+    }
     setShareConfirmOpen(true);
   };
 
@@ -81,9 +98,15 @@ export function useScheduleShare({ activeRoom, activeRoomRecord, onCreated }) {
     setShareDateTouched(true);
   };
 
+  const handleSendConfigChange = (nextId) => {
+    setSendConfigId(Number(nextId) || null);
+    setReadiness(null);
+    setReadinessError(null);
+  };
+
   const handleShareDaySchedule = async (event) => {
     event.preventDefault();
-    if (sharingSchedule || !activeRoomRecord?.slotIndex) return;
+    if (sharingSchedule || !sendConfigId) return;
 
     const currentReadiness = await refreshReadiness();
     if (!currentReadiness?.isReady) return;
@@ -93,13 +116,20 @@ export function useScheduleShare({ activeRoom, activeRoomRecord, onCreated }) {
     try {
       const result = await api.post("/api/schedule-shares", {
         requestId: createRequestId(),
-        roomId: activeRoomRecord.slotIndex,
+        sendConfigId,
         date: shareDate,
-        expectedGeneration: currentReadiness.scopeGeneration,
-        expectedRoomRevision: currentReadiness.roomRevision,
+        expectedConfigRevision: currentReadiness.sendConfig.revision,
+        expectedRooms: (currentReadiness.rooms || []).map((room) => ({
+          roomId: room.roomId,
+          roomRevision: room.roomRevision,
+          scopeGeneration: room.scopeGeneration,
+        })),
       });
       setShareConfirmOpen(false);
-      onCreated?.(result.data, { roomName: activeRoom, date: shareDate });
+      onCreated?.(result.data, {
+        sendConfigName: currentReadiness.sendConfig.name,
+        date: shareDate,
+      });
     } catch (err) {
       const recovery = scheduleRecovery(err);
       setReadinessError(recovery);
@@ -113,6 +143,7 @@ export function useScheduleShare({ activeRoom, activeRoomRecord, onCreated }) {
 
   return {
     shareDate,
+    sendConfigId,
     sharingSchedule,
     shareConfirmOpen,
     setShareConfirmOpen,
@@ -120,6 +151,7 @@ export function useScheduleShare({ activeRoom, activeRoomRecord, onCreated }) {
     readinessLoading,
     readinessError,
     setShareDate: handleShareDateChange,
+    setSendConfigId: handleSendConfigChange,
     openShareConfirm,
     refreshReadiness,
     handleShareDaySchedule,
