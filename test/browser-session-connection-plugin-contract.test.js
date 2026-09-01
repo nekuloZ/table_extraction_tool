@@ -71,6 +71,16 @@ test("迁移后的旧连接只允许显式确认重新绑定，且规范 ID 优�
   assert.match(contentScript, /selectedSourceMissing/);
 });
 
+test("插件侧栏以全局账号展示名作为迁移后连接的主名称", () => {
+  const connectionSources = readLiveDashboardConnectionSources();
+  const contentScript = readContentPageSources();
+
+  assert.match(connectionSources, /accountDisplayName: connection\.accountDisplayName/);
+  assert.match(contentScript, /const accountDisplayName = String\(source\.accountDisplayName \|\| ""\)\.trim\(\)/);
+  assert.match(contentScript, /return accountDisplayName \|\| accountName \|\| "未选账号"/);
+  assert.match(contentScript, /name\.textContent = liveDashboardSourceLabel\(source\)/);
+});
+
 test("扩展清单与内容脚本声明同一版本，确保重新绑定逻辑会被 Chrome 刷新", () => {
   const manifest = JSON.parse(readExtensionFile("manifest.json"));
   const contentScript = readExtensionFile("content-script.js");

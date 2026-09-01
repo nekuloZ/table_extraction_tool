@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.46";
+const BROWSER_EXTENSION_VERSION = "0.2.47";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -2025,8 +2025,9 @@ function liveDashboardSourceTypeLabel(sourceType = "") {
 }
 
 function liveDashboardSourceLabel(source = {}) {
+  const accountDisplayName = String(source.accountDisplayName || "").trim();
   const accountName = String(source.accountName || "").trim();
-  return accountName || "未选账号";
+  return accountDisplayName || accountName || "未选账号";
 }
 
 function liveDashboardSessionContext() {
@@ -2105,7 +2106,7 @@ function liveDashboardConnectionGroups(sources = []) {
       sources: group.sources.sort((left, right) => {
         const rankDifference = liveDashboardConnectionSortRank(left) - liveDashboardConnectionSortRank(right);
         if (rankDifference) return rankDifference;
-        return String(left.accountName || "").localeCompare(String(right.accountName || ""), "zh-CN");
+        return liveDashboardSourceLabel(left).localeCompare(liveDashboardSourceLabel(right), "zh-CN");
       }),
     }))
     .sort((left, right) =>
@@ -2131,7 +2132,7 @@ function liveDashboardConnectionButton(source, { pinned = false } = {}) {
 
   const name = document.createElement("span");
   name.className = "connection-tab-name";
-  name.textContent = source.accountName || "未选账号";
+  name.textContent = liveDashboardSourceLabel(source);
 
   const meta = document.createElement("span");
   meta.className = "connection-tab-meta";

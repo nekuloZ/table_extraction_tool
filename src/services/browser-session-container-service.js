@@ -155,6 +155,9 @@ function serializeConnection(row) {
   const containerId = String(row.container_id || row.containerId || "");
   const ownerDeviceId = String(row.owner_device_id || row.ownerDeviceId || "");
   const accountId = Number(row.account_id ?? row.accountId);
+  const accountDisplayName = String(
+    row.account_display_name ?? row.accountDisplayName ?? ""
+  ).trim();
   const supersededByConnectionId = Number(
     row.superseded_by_connection_id ?? row.supersededByConnectionId
   );
@@ -170,6 +173,7 @@ function serializeConnection(row) {
     roomName: String(row.room_name || row.roomName || ""),
     accountName: String(row.account_name || row.accountName || ""),
     ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
+    ...(accountDisplayName ? { accountDisplayName } : {}),
     ...(lifecycleState ? { lifecycleState } : {}),
     ...(Number.isSafeInteger(supersededByConnectionId) && supersededByConnectionId > 0
       ? { supersededByConnectionId }

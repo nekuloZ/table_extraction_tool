@@ -10,6 +10,7 @@ function normalizeSource(input = {}) {
     sourceType: input.sourceType,
     roomName: input.roomName || "",
     accountName: input.accountName || "",
+    ...(input.accountDisplayName ? { accountDisplayName: input.accountDisplayName } : {}),
     ...(connectionId ? { connectionId } : {}),
     ...(Number(input.accountId) ? { accountId: Number(input.accountId) } : {}),
     bindingStatus: input.bindingStatus || (input.containerId ? "bound" : "unbound"),
@@ -111,6 +112,22 @@ test("重新绑定只以旧连接 ID、确认账号和当前页提交，不传�
     confirmed: true,
   });
   assert.equal("targetContainerId" in requests[0].options.body, false);
+});
+
+test("已迁移连接保留全局账号展示名，供插件替代历史简称显示", () => {
+  const controller = createController([]);
+
+  const source = controller.liveDashboardSourceFromConnection({
+    connectionId: 43,
+    sourceType: "compass",
+    roomName: "吹风机直播间",
+    accountName: "小号",
+    accountDisplayName: "吹风机小号",
+    accountId: 2,
+  });
+
+  assert.equal(source.accountName, "小号");
+  assert.equal(source.accountDisplayName, "吹风机小号");
 });
 
 test("无排班范围的已确认账号仍可建立规范连接", async () => {

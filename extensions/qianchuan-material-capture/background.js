@@ -1189,6 +1189,7 @@ function normalizeLiveDashboardDataSource(input = {}) {
     : "compass";
   const roomName = String(input.roomName || "").trim();
   const accountName = String(input.accountName || "").trim();
+  const accountDisplayName = String(input.accountDisplayName || "").trim();
   const connectionId = BrowserSessionContext.normalizeOptionalConnectionId(input.connectionId);
   const accountId = BrowserSessionContext.normalizeOptionalAccountId(input.accountId);
   const container = input.container && typeof input.container === "object"
@@ -1203,6 +1204,7 @@ function normalizeLiveDashboardDataSource(input = {}) {
     bindingStatus: input.bindingStatus === "unbound" || !(input.sessionContainerId || input.containerId || container.id) ? "unbound" : "bound",
     roomName,
     accountName,
+    ...(accountDisplayName ? { accountDisplayName } : {}),
     sessionContainerId: String(input.sessionContainerId || input.containerId || "").trim(),
     sessionContainer: {
       id: String(container.id || input.sessionContainerId || input.containerId || "").trim(),

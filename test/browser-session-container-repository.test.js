@@ -23,6 +23,32 @@ test("连接身份对账只统计未收口的全局账号身份", async () => {
   assert.match(calls[0].statement, /lifecycle_state, 'active'\) <> 'superseded'/);
 });
 
+test("连接列表返回全局账号展示名，同时保留旧账号名作为兼容字段", async () => {
+  const calls = [];
+  const repository = createBrowserSessionContainerRepository({
+    async query(sql, params = []) {
+      calls.push({ statement: String(sql).replace(/\s+/g, " ").trim(), params });
+      return {
+        rows: [{
+          connection_id: 43,
+          source_type: "compass",
+          room_name: "吹风机直播间",
+          account_name: "小号",
+          account_id: 2,
+          account_display_name: "吹风机小号",
+        }],
+      };
+    },
+  });
+
+  const connections = await repository.listConnections();
+
+  assert.equal(connections[0].account_name, "小号");
+  assert.equal(connections[0].account_display_name, "吹风机小号");
+  assert.match(calls[0].statement, /account\.display_name AS account_display_name/);
+  assert.match(calls[0].statement, /LEFT JOIN live_accounts AS account ON account\.id = connection\.account_id/);
+});
+
 test("身份迁移预览在精确候选缺失时提供全部已确认账号供人工确认", async () => {
   const calls = [];
   const repository = createBrowserSessionContainerRepository({
@@ -388,8 +414,9 @@ test("心跳返回 null 当安装实例不存在", async () => {
 test("连接仓储读取连接、只允许原容器更新地址且不再公开容器迁移", async () => {
   const fake = createFakePool((statement, params) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
-    if (statement.startsWith("SELECT connection.*, container.label AS container_label")) {
+    if (statement.startsWith("SELECT connection.*,") && statement.includes("container.label AS container_label")) {
       assert.deepEqual(params, [false]);
+      assert.match(statement, /account\.display_name AS account_display_name/);
       return {
         rows: [
           {

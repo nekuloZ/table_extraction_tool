@@ -3,7 +3,22 @@ const test = require("node:test");
 
 const {
   createBrowserSessionContainerService,
+  serializeConnection,
 } = require("../src/services/browser-session-container-service");
+
+test("连接序列化优先暴露全局账号展示名，旧账号名仍只用于兼容", () => {
+  const connection = serializeConnection({
+    connection_id: 43,
+    source_type: "compass",
+    room_name: "吹风机直播间",
+    account_name: "小号",
+    account_id: 2,
+    account_display_name: "吹风机小号",
+  });
+
+  assert.equal(connection.accountName, "小号");
+  assert.equal(connection.accountDisplayName, "吹风机小号");
+});
 
 function createMemoryRepository() {
   const containers = new Map();

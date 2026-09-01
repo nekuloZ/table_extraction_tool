@@ -698,6 +698,7 @@ function createBrowserSessionContainerRepository(pool) {
         `
           SELECT
             connection.*,
+            account.display_name AS account_display_name,
             container.label AS container_label,
             container.mode AS container_mode,
             COALESCE((
@@ -707,6 +708,8 @@ function createBrowserSessionContainerRepository(pool) {
               WHERE room_account.account_id = connection.account_id
             ), ARRAY[]::text[]) AS available_room_names
           FROM browser_session_connections AS connection
+          LEFT JOIN live_accounts AS account
+            ON account.id = connection.account_id
           LEFT JOIN browser_session_containers AS container
             ON container.id = connection.container_id
           WHERE ($1::boolean = TRUE OR COALESCE(connection.lifecycle_state, 'active') <> 'superseded')
@@ -737,6 +740,7 @@ function createBrowserSessionContainerRepository(pool) {
         `
           SELECT
             connection.*,
+            account.display_name AS account_display_name,
             container.label AS container_label,
             container.mode AS container_mode,
             COALESCE((
@@ -746,6 +750,8 @@ function createBrowserSessionContainerRepository(pool) {
               WHERE room_account.account_id = connection.account_id
             ), ARRAY[]::text[]) AS available_room_names
           FROM browser_session_connections AS connection
+          LEFT JOIN live_accounts AS account
+            ON account.id = connection.account_id
           LEFT JOIN browser_session_containers AS container
             ON container.id = connection.container_id
           WHERE connection.owner_device_id = $1
@@ -763,6 +769,7 @@ function createBrowserSessionContainerRepository(pool) {
         `
           SELECT
             connection.*,
+            account.display_name AS account_display_name,
             COALESCE((
               SELECT array_agg(room.name ORDER BY room.slot_index)
               FROM schedule_room_accounts AS room_account
@@ -770,6 +777,8 @@ function createBrowserSessionContainerRepository(pool) {
               WHERE room_account.account_id = connection.account_id
             ), ARRAY[]::text[]) AS available_room_names
           FROM browser_session_connections AS connection
+          LEFT JOIN live_accounts AS account
+            ON account.id = connection.account_id
           WHERE container_id = $1
             AND COALESCE(lifecycle_state, 'active') <> 'superseded'
           ORDER BY updated_at DESC, source_type, room_name, account_name

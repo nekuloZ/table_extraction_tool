@@ -27,6 +27,7 @@
         sourceType,
         roomName: connection.roomName,
         accountName: connection.accountName,
+        accountDisplayName: connection.accountDisplayName,
         containerId: connection.containerId,
         bindingStatus: connection.bindingStatus,
         container: connection.container,
