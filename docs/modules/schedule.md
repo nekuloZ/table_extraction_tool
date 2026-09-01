@@ -66,7 +66,7 @@
 ### 直播间、账号与发送配置
 
 - 直播间是稳定槽位，允许改名，并可维护一个“品”和多个可用账号。
-- 全局账号分为 `candidate` 与 `confirmed`；同名旧账号必须人工确认或合并，系统不会自动推断同一个账号。
+- 全局账号分为 `candidate` 与 `confirmed`；同名旧账号必须人工确认或合并，系统不会自动推断同一个账号。账号改名只更新稳定账号的展示名称和后续可选项，不改写历史排班或数据单。
 - 合并账号只迁移直播间可用账号关联，不改写已有排班、直播数据单或千川数据单。
 - 发送配置独立于直播间，包含名称、飞书群 `chat_id`、启用状态和多个直播间关联；列表只显示脱敏 chat ID。
 - 本阶段不把多直播间发送配置接入既有发送、重试和撤回执行链路。
@@ -138,6 +138,7 @@
 | POST | `/api/schedules/projections/:date/data_sheets/retry` | 重试失败投影；历史事实阻断时须提交当前 `generation`，只重新入队，不修改事实数据单 |
 | PUT | `/api/schedules/rooms/:slot` | 更新直播间名称、品和可用账号稳定 ID |
 | GET / POST | `/api/schedules/accounts` | 读取或创建全局直播账号 |
+| PATCH | `/api/schedules/accounts/:id` | 修改未合并账号的展示名称；稳定账号 ID、房间关联及历史排班/数据单不变 |
 | POST | `/api/schedules/accounts/:id/confirm` | 确认候选账号 |
 | POST | `/api/schedules/accounts/:id/merge` | 人工合并候选账号到已确认账号，不改写历史数据 |
 | GET / POST | `/api/schedules/send-configs` | 读取或新建可关联多直播间的发送配置 |

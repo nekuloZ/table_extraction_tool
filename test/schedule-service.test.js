@@ -1293,6 +1293,44 @@ test("同名旧账号以候选身份分别保留，只有人工合并才改变�
   assert.deepEqual(calls, [{ sourceAccountId: 11, targetAccountId: 13 }]);
 });
 
+test("已确认账号改名保持稳定账号身份，不改写历史排班或数据单", async () => {
+  const calls = [];
+  const service = createScheduleService({
+    repository: {
+      async renameLiveAccount(input) {
+        calls.push(input);
+        return {
+          id: input.accountId,
+          display_name: input.displayName,
+          status: "confirmed",
+          room_refs: [{ slotIndex: 2, name: "水泵直播间" }],
+        };
+      },
+    },
+  });
+
+  const account = await service.renameLiveAccount(13, { displayName: "水泵大号" });
+
+  assert.deepEqual(calls, [{
+    accountId: 13,
+    displayName: "水泵大号",
+    normalizedName: "水泵大号",
+  }]);
+  assert.deepEqual(account, {
+    id: 13,
+    displayName: "水泵大号",
+    status: "confirmed",
+    sourceRoomId: null,
+    revision: 0,
+    roomIds: [2],
+    roomNames: ["水泵直播间"],
+  });
+  await assert.rejects(
+    service.renameLiveAccount(13, { displayName: "" }),
+    /账号名称不能为空/
+  );
+});
+
 test("发送配置允许一个群关联多个直播间，读取时不回显原始 chat_id", async () => {
   const created = [];
   const service = createScheduleService({

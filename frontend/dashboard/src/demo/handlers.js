@@ -9,6 +9,7 @@ import {
   getLiveAccounts,
   addLiveAccount,
   confirmLiveAccount,
+  renameLiveAccount,
   mergeLiveAccount,
   getSendConfigs,
   addSendConfig,
@@ -383,6 +384,11 @@ function handleSchedule(method, pathname, searchParams, body) {
   if (method === "POST" && accountConfirmMatch) {
     const account = confirmLiveAccount(accountConfirmMatch[1]);
     return account ? ok(account) : notFound("账号不存在");
+  }
+  const accountRenameMatch = pathname.match(/^\/api\/schedules\/accounts\/(\d+)$/);
+  if (method === "PATCH" && accountRenameMatch) {
+    const account = renameLiveAccount(accountRenameMatch[1], body?.displayName);
+    return account ? ok(account) : badRequest("请填写账号名称");
   }
   const accountMergeMatch = pathname.match(/^\/api\/schedules\/accounts\/(\d+)\/merge$/);
   if (method === "POST" && accountMergeMatch) {

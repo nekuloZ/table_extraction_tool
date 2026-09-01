@@ -88,6 +88,16 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
     }
   });
 
+  router.patch("/accounts/:id", async (req, res, next) => {
+    try {
+      const data = await service.renameLiveAccount(req.params.id, req.body || {});
+      await notify(req, data, "live_account", "update", ["displayName"], req.params.id);
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/accounts/:id/merge", async (req, res, next) => {
     try {
       const data = await service.mergeLiveAccount(req.params.id, req.body || {});

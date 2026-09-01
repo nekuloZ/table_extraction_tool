@@ -1325,6 +1325,24 @@ function createScheduleService({
       return serializeLiveAccount(account);
     },
 
+    async renameLiveAccount(id, input) {
+      if (typeof repository.renameLiveAccount !== "function") {
+        throw scheduleError("当前存储层不支持直播账号管理", 503);
+      }
+      const accountId = Number(id);
+      if (!Number.isSafeInteger(accountId) || accountId <= 0) {
+        throw scheduleError("直播账号标识无效");
+      }
+      const { displayName, normalizedName } = normalizeLiveAccountName(input?.displayName);
+      const account = await repository.renameLiveAccount({
+        accountId,
+        displayName,
+        normalizedName,
+      });
+      if (!account) throw scheduleError("直播账号不存在或已合并", 404);
+      return serializeLiveAccount(account);
+    },
+
     async mergeLiveAccount(id, input) {
       if (typeof repository.mergeLiveAccountInto !== "function") {
         throw scheduleError("当前存储层不支持直播账号管理", 503);

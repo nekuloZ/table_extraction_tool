@@ -259,6 +259,7 @@
 | GET | `/api/schedules/rooms` | 获取直播间稳定槽位、名称、品和可用账号关联 |
 | PUT | `/api/schedules/rooms/:slot` | 更新直播间名称、`productName` 和 `accountIds`；不再写入飞书群或账号名称数组 |
 | GET / POST | `/api/schedules/accounts` | 读取全局直播账号，或创建一个已确认账号 |
+| PATCH | `/api/schedules/accounts/:id` | 修改未合并账号的展示名称；稳定账号 ID、直播间关联和历史排班/数据单不变 |
 | POST | `/api/schedules/accounts/:id/confirm` | 将候选账号确认成独立全局账号 |
 | POST | `/api/schedules/accounts/:id/merge` | 将候选账号人工合并到一个已确认账号；只迁移直播间可用账号关联，不改写历史排班或数据单 |
 | GET / POST | `/api/schedules/send-configs` | 读取或新建发送配置；一条配置可关联多个直播间 |

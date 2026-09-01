@@ -21,10 +21,13 @@ export function ScheduleAccountsDrawer({
   onClose,
   onCreate,
   onConfirm,
+  onRename,
   onMerge,
 }) {
   const [newAccountName, setNewAccountName] = useState("");
   const [mergeTargets, setMergeTargets] = useState({});
+  const [editingAccountId, setEditingAccountId] = useState(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const candidates = useMemo(
     () => accounts.filter((account) => account.status === "candidate"),
     [accounts]
@@ -38,6 +41,31 @@ export function ScheduleAccountsDrawer({
     event.preventDefault();
     const saved = await onCreate(newAccountName.trim());
     if (saved) setNewAccountName("");
+  };
+
+  const startRename = (account) => {
+    setEditingAccountId(account.id);
+    setRenameDraft(account.displayName);
+  };
+
+  const cancelRename = () => {
+    if (saving) return;
+    setEditingAccountId(null);
+    setRenameDraft("");
+  };
+
+  const submitRename = async (event, account) => {
+    event.preventDefault();
+    const displayName = renameDraft.trim();
+    if (!displayName || displayName === account.displayName) {
+      cancelRename();
+      return;
+    }
+    const saved = await onRename(account.id, displayName);
+    if (saved) {
+      setEditingAccountId(null);
+      setRenameDraft("");
+    }
   };
 
   return (
@@ -138,13 +166,60 @@ export function ScheduleAccountsDrawer({
           <h3 className="text-sm font-semibold text-ed-ink">已确认账号</h3>
           <span className="text-xs text-ed-muted">{confirmed.length} 个</span>
         </div>
+        <p className="mt-1 text-xs leading-5 text-ed-muted">
+          改名只更新账号展示名称和后续可选项，不改写历史排班或数据单，也不会自动合并同名账号。
+        </p>
         <div className="mt-3 divide-y divide-ed-border rounded-md border border-ed-border">
           {confirmed.length === 0 ? (
             <p className="px-3 py-4 text-sm text-ed-muted">确认账号后会显示在这里。</p>
           ) : confirmed.map((account) => (
             <div key={account.id} className="px-3 py-3">
-              <p className="text-sm font-semibold text-ed-ink">{account.displayName}</p>
-              <RoomNames account={account} />
+              {editingAccountId === account.id ? (
+                <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => submitRename(event, account)}>
+                  <label className="min-w-48 flex-1 text-xs font-medium text-ed-muted">
+                    账号名称
+                    <input
+                      autoFocus
+                      value={renameDraft}
+                      onChange={(event) => setRenameDraft(event.target.value)}
+                      maxLength={30}
+                      aria-label={`修改 ${account.displayName} 的账号名称`}
+                      className="mt-1 w-full rounded-md border border-ed-border bg-ed-surface px-2 py-1.5 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={saving || !renameDraft.trim()}
+                    className="rounded-md bg-ed-primary px-3 py-1.5 text-xs font-semibold text-ed-surface disabled:opacity-50"
+                  >
+                    保存
+                  </button>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={cancelRename}
+                    className="rounded-md border border-ed-border px-3 py-1.5 text-xs font-semibold text-ed-ink hover:border-ed-primary hover:text-ed-primary disabled:opacity-50"
+                  >
+                    取消
+                  </button>
+                </form>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-semibold text-ed-ink">{account.displayName}</p>
+                    <RoomNames account={account} />
+                  </div>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => startRename(account)}
+                    aria-label={`修改 ${account.displayName} 的账号名称`}
+                    className="rounded-md border border-ed-border px-3 py-1.5 text-xs font-semibold text-ed-ink hover:border-ed-primary hover:text-ed-primary disabled:opacity-50"
+                  >
+                    编辑
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>

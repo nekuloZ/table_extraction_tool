@@ -75,6 +75,10 @@ export function useScheduleConfiguration({ refreshDictionaries }) {
       withSaving(() => api.post("/api/schedules/accounts", { displayName })),
     confirmAccount: (accountId) =>
       withSaving(() => api.post(`/api/schedules/accounts/${accountId}/confirm`, {})),
+    renameAccount: (accountId, displayName) =>
+      withSaving(() =>
+        api.patch(`/api/schedules/accounts/${accountId}`, { displayName })
+      ),
     mergeAccount: (accountId, targetAccountId) =>
       withSaving(() =>
         api.post(`/api/schedules/accounts/${accountId}/merge`, { targetAccountId })

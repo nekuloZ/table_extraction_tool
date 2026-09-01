@@ -288,6 +288,26 @@ const apiFile = path.join(
   "src",
   "api.js"
 );
+const scheduleAccountsDrawerFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "components",
+  "ScheduleAccountsDrawer.jsx"
+);
+const scheduleConfigurationHookFile = path.join(
+  __dirname,
+  "..",
+  "frontend",
+  "dashboard",
+  "src",
+  "schedule",
+  "hooks",
+  "useScheduleConfiguration.js"
+);
 
 const view = fs.readFileSync(viewFile, "utf8");
 const timelineGrid = fs.readFileSync(timelineGridFile, "utf8");
@@ -335,6 +355,11 @@ const timelineRendering = fs.readFileSync(timelineRenderingFile, "utf8");
 const controlShifts = fs.readFileSync(controlShiftsFile, "utf8");
 const pointerSession = fs.readFileSync(pointerSessionFile, "utf8");
 const apiClient = fs.readFileSync(apiFile, "utf8");
+const scheduleAccountsDrawer = fs.readFileSync(scheduleAccountsDrawerFile, "utf8");
+const scheduleConfigurationHook = fs.readFileSync(
+  scheduleConfigurationHookFile,
+  "utf8"
+);
 const scheduleVisualUi = [
   view,
   timelineGrid,
@@ -885,6 +910,12 @@ test("直播间可用账号与发送配置使用独立入口", () => {
   assert.match(view, /useScheduleConfiguration/);
   assert.match(view, /ScheduleAccountsDrawer/);
   assert.match(view, /ScheduleSendConfigsDrawer/);
+  assert.match(scheduleAccountsDrawer, /改名只更新账号展示名称/);
+  assert.match(scheduleAccountsDrawer, /修改 .*账号名称/);
+  assert.match(scheduleAccountsDrawer, /onRename/);
+  assert.match(scheduleConfigurationHook, /renameAccount/);
+  assert.match(scheduleConfigurationHook, /api\.patch\(`\/api\/schedules\/accounts\/\$\{accountId\}`/);
+  assert.match(view, /confirmAccount,\s*renameAccount,\s*mergeAccount/);
   assert.match(scheduleToolbar, /账号管理/);
   assert.match(scheduleToolbar, /发送配置/);
 });

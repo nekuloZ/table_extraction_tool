@@ -169,6 +169,20 @@ export function confirmLiveAccount(id) {
   return { ...account };
 }
 
+export function renameLiveAccount(id, displayName) {
+  const account = LIVE_ACCOUNTS.find((item) => item.id === Number(id));
+  const nextName = String(displayName || "").trim();
+  if (!account || !nextName) return null;
+  account.displayName = nextName;
+  ROOMS.forEach((room) => {
+    room.accountNames = (room.accountIds || [])
+      .map((accountId) => LIVE_ACCOUNTS.find((item) => item.id === accountId)?.displayName)
+      .filter(Boolean);
+  });
+  syncLiveAccountRoomReferences();
+  return { ...account, roomIds: [...account.roomIds], roomNames: [...account.roomNames] };
+}
+
 export function mergeLiveAccount(sourceId, targetId) {
   const source = LIVE_ACCOUNTS.find((item) => item.id === Number(sourceId));
   const target = LIVE_ACCOUNTS.find((item) => item.id === Number(targetId));

@@ -95,6 +95,24 @@ function createScheduleConfigurationRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async renameLiveAccount({ accountId, displayName, normalizedName }) {
+      const result = await pool.query(
+        `
+          UPDATE live_accounts
+          SET
+            display_name = $2,
+            normalized_name = $3,
+            revision = revision + 1,
+            updated_at = NOW()
+          WHERE id = $1
+            AND merged_into_account_id IS NULL
+          RETURNING *
+        `,
+        [accountId, displayName, normalizedName]
+      );
+      return result.rows[0] || null;
+    },
+
     async mergeLiveAccountInto({ sourceAccountId, targetAccountId }) {
       return withTransaction(pool, async (client) => {
         const accounts = await client.query(

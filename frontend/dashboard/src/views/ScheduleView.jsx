@@ -319,6 +319,7 @@ export function ScheduleView() {
     closeSendConfigs,
     createAccount,
     confirmAccount,
+    renameAccount,
     mergeAccount,
     createSendConfig,
     updateSendConfig,
@@ -944,6 +945,7 @@ export function ScheduleView() {
         onClose={closeAccounts}
         onCreate={createAccount}
         onConfirm={confirmAccount}
+        onRename={renameAccount}
         onMerge={mergeAccount}
       />
 

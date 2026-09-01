@@ -117,6 +117,10 @@ test("排班 API 暴露账号管理和多直播间发送配置", async () => {
       calls.push(["confirm-account", id]);
       return { id: Number(id), displayName: "小小号", status: "confirmed" };
     },
+    async renameLiveAccount(id, input) {
+      calls.push(["rename-account", id, input]);
+      return { id: Number(id), displayName: input.displayName, status: "confirmed" };
+    },
     async mergeLiveAccount(id, input) {
       calls.push(["merge-account", id, input]);
       return { id: Number(id), displayName: "小小号", status: "candidate" };
@@ -145,6 +149,10 @@ test("排班 API 暴露账号管理和多直播间发送配置", async () => {
     .expect(201);
   await request(app).post("/api/schedules/accounts/1/confirm").send({}).expect(200);
   await request(app)
+    .patch("/api/schedules/accounts/1")
+    .send({ displayName: "水泵大号" })
+    .expect(200);
+  await request(app)
     .post("/api/schedules/accounts/1/merge")
     .send({ targetAccountId: 2 })
     .expect(200);
@@ -161,6 +169,7 @@ test("排班 API 暴露账号管理和多直播间发送配置", async () => {
   assert.deepEqual(calls, [
     ["create-account", { displayName: "大号" }],
     ["confirm-account", "1"],
+    ["rename-account", "1", { displayName: "水泵大号" }],
     ["merge-account", "1", { targetAccountId: 2 }],
     ["create-config", { name: "日常排班群", chatId: "oc_example", roomIds: [1, 2] }],
     ["update-config", "4", { roomIds: [2] }],
