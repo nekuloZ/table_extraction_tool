@@ -725,6 +725,7 @@ const SCHEDULE_MIGRATIONS = [
         FROM schedule_streamers streamer
         CROSS JOIN LATERAL jsonb_array_elements_text(streamer.room_names) AS legacy_room(value)
         WHERE BTRIM(legacy_room.value) <> ''
+          AND cardinality(streamer.room_ids) = 0
       ),
       unresolved AS (
         SELECT

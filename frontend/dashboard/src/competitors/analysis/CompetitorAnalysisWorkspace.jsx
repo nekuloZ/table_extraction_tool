@@ -28,7 +28,7 @@ const ANALYSIS_PERIOD_OPTIONS = [
 
 function SummaryMetric({ label, value, detail = "" }) {
   return (
-    <div className="min-w-0 border-b border-r border-ed-border px-3 py-2.5 last:border-r-0 sm:border-b-0">
+    <div className="min-w-0 border-b border-r border-ed-border px-3 py-2 last:border-r-0 sm:border-b-0">
       <span className="text-xs text-ed-muted">{label}</span>
       <strong className="ml-2 font-mono text-base text-ed-ink">{value}</strong>
       {detail ? <span className="mt-1 block text-[11px] text-ed-ink-soft">{detail}</span> : null}
@@ -38,7 +38,7 @@ function SummaryMetric({ label, value, detail = "" }) {
 
 function CompetitorAnalysisOverview({ summary, periodLabel, continuouslyGrowingCount }) {
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-1">
       <section className="grid overflow-hidden rounded-lg border border-ed-border bg-ed-surface sm:grid-cols-3 xl:grid-cols-6" aria-label={`${periodLabel}真实样本摘要`}>
         <SummaryMetric label="有直播达人" value={formatNumber(summary.profileCount)} />
         <SummaryMetric label="直播场次" value={formatNumber(summary.sessionCount)} />
@@ -47,8 +47,34 @@ function CompetitorAnalysisOverview({ summary, periodLabel, continuouslyGrowingC
         <SummaryMetric label="成交人数" value={formatNumber(summary.totalTransactions)} />
         <SummaryMetric label="持续变强" value={formatNumber(continuouslyGrowingCount)} detail="连续 3 个可比日" />
       </section>
-      <p className="px-1 text-xs text-ed-muted">{periodLabel}为观察范围；父表按最近开播日与昨日比较。{summary.completeSessionCount} / {summary.sessionCount} 场必填采集字段完整。</p>
+      <p className="px-1 text-xs text-ed-muted">{periodLabel}为观察范围；父表按最近开播日与前一自然日比较。{summary.completeSessionCount} / {summary.sessionCount} 场必填采集字段完整。</p>
     </div>
+  );
+}
+
+function attentionNames(rows) {
+  const names = rows.slice(0, 2).map((row) => row.displayName).filter(Boolean);
+  if (rows.length > names.length) names.push(`等 ${formatNumber(rows.length)} 位`);
+  return names.join("、");
+}
+
+function LedgerAttentionStrip({ attention, activeFilter, onFilter }) {
+  const items = [
+    { key: "growing", label: "持续走强", rows: attention.growing, className: "border-ed-success/40 text-ed-success hover:bg-ed-success-soft" },
+    { key: "declining", label: "回落", rows: attention.declining, className: "border-ed-danger/35 text-ed-danger hover:bg-ed-danger-soft" },
+  ].filter((item) => item.rows.length);
+  if (!items.length) return null;
+  return (
+    <section aria-label="运营关注" className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-lg border border-ed-border bg-ed-surface px-3 py-1.5">
+      <strong className="mr-1 text-xs text-ed-ink">先看</strong>
+      {items.map((item) => (
+        <button key={item.key} type="button" onClick={() => onFilter(activeFilter === item.key ? "" : item.key)} aria-pressed={activeFilter === item.key} className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2 text-xs font-semibold transition-colors ${item.className} ${activeFilter === item.key ? "bg-ed-surface-soft ring-1 ring-current/20" : "bg-ed-surface"}`}>
+          <span>{item.label} {formatNumber(item.rows.length)}</span>
+          <span className="max-w-56 truncate font-normal text-ed-ink-soft">· {attentionNames(item.rows)}</span>
+        </button>
+      ))}
+      <span className="text-[11px] text-ed-muted">点击筛选账本行</span>
+    </section>
   );
 }
 
@@ -104,7 +130,7 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
   const [expandedProfileKey, setExpandedProfileKey] = useState("");
   const [sceneSort, setSceneSort] = useState({ key: "latestLiveStartedAt", direction: "desc" });
   const [periodDays, setPeriodDays] = useState(7);
-  const [showGrowingOnly, setShowGrowingOnly] = useState(false);
+  const [attentionFilter, setAttentionFilter] = useState("");
 
   const classificationsByDouyinId = useMemo(() => Object.fromEntries(
     collectionTargets
@@ -159,13 +185,19 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
     () => latestDayCompetitorRows.filter((row) => row.isContinuouslyGrowing).length,
     [latestDayCompetitorRows]
   );
+  const filteredRows = useMemo(() => filterCompetitorAnalysisRows(latestDayCompetitorRows, {
+    analysisSegment: canFilterClassification ? actualCategoryFilter : "",
+    query: searchQuery,
+  }), [actualCategoryFilter, canFilterClassification, latestDayCompetitorRows, searchQuery]);
+  const attention = useMemo(() => ({
+    growing: filteredRows.filter((row) => row.isContinuouslyGrowing),
+    declining: filteredRows.filter((row) => row.latestDayGrowthState === "declining"),
+  }), [filteredRows]);
   const visibleRows = useMemo(() => {
-    const filteredRows = filterCompetitorAnalysisRows(latestDayCompetitorRows, {
-      analysisSegment: canFilterClassification ? actualCategoryFilter : "",
-      query: searchQuery,
-    });
-    return showGrowingOnly ? filteredRows.filter((row) => row.isContinuouslyGrowing) : filteredRows;
-  }, [actualCategoryFilter, canFilterClassification, latestDayCompetitorRows, searchQuery, showGrowingOnly]);
+    if (attentionFilter === "growing") return attention.growing;
+    if (attentionFilter === "declining") return attention.declining;
+    return filteredRows;
+  }, [attention, attentionFilter, filteredRows]);
   const actualCategoryOptions = useMemo(() => (
     canFilterClassification
       ? [...new Set(latestDayCompetitorRows.map((row) => row.analysisSegment).filter(Boolean))]
@@ -227,16 +259,20 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
   const classificationDescription = classificationState === "initial_unavailable"
     ? `${periodLabel}内 ${summary.profileCount} 位达人已纳入分析；分类读取失败时不会把达人计为待分类。`
     : `${periodLabel}内 ${summary.profileCount} 位达人已纳入分析，${summary.classifiedProfileCount} 位有实际品类。${summary.completeSessionCount} / ${summary.sessionCount} 场必填采集字段完整；待分类不等于数据缺失。`;
+  const classificationInlineDetail = classificationState === "fresh"
+    ? `${summary.classifiedProfileCount} / ${summary.profileCount} 已确认实际品类`
+    : "";
+  const showClassificationDetail = classificationState === "initial_unavailable" || classificationState === "stale";
 
   return (
-    <div className="flex flex-col gap-3 md:gap-4" data-view-state={viewState} data-classification-state={classificationState}>
-      <section className="rounded-lg border border-ed-border bg-ed-surface px-3 py-3" aria-label="同行分析筛选">
-        <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
+    <div className="flex flex-col gap-2.5 md:gap-3" data-view-state={viewState} data-classification-state={classificationState}>
+      <section className="rounded-lg border border-ed-border bg-ed-surface px-3 py-2.5" aria-label="同行分析筛选">
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-end xl:justify-between">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight text-ed-ink">同行分析</h1>
-            <p className="mt-1 text-sm text-ed-ink-soft">按上海自然日统计；父行展示最近开播日、覆盖天数与较昨日表现，连续 3 个可比日成交人数和成交/小时同时提升才标记持续变强。</p>
+            <h1 className="text-xl font-bold tracking-tight text-ed-ink sm:text-2xl">同行分析</h1>
+            {lastSuccessfulAt ? <p className="mt-0.5 text-[11px] text-ed-muted">截至 {timeRange.endAt ? formatDateTime(timeRange.endAt) : "暂无开播记录"} · 更新 {formatDateTime(lastSuccessfulAt)}</p> : null}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-[1800px]:flex-nowrap">
             <AnalysisPeriodControl periodDays={periodDays} onChange={setPeriodDays} />
             <label className="inline-flex h-11 items-center rounded-md border border-ed-border bg-ed-surface px-2 sm:h-10">
               <span className="sr-only">搜索达人名称或抖音号</span>
@@ -255,18 +291,16 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
                 {actualCategoryOptions.map((category) => <option key={category} value={category}>{category}</option>)}
               </select>
             </label>
-            <button type="button" onClick={() => setActualCategoryFilter("__unclassified__")} aria-pressed={actualCategoryFilter === "__unclassified__"} disabled={!canFilterClassification || !summary.unclassifiedProfileCount} className="h-11 rounded-md border border-ed-warning/50 bg-ed-surface px-3 text-xs font-semibold text-ed-warning hover:bg-ed-warning-soft disabled:cursor-not-allowed disabled:opacity-50 sm:h-10">
-              只看待分类 {canFilterClassification ? formatNumber(summary.unclassifiedProfileCount) : "-"}
-            </button>
-            <button type="button" onClick={() => setShowGrowingOnly((current) => !current)} aria-pressed={showGrowingOnly} disabled={!continuouslyGrowingCount} className="h-11 rounded-md border border-ed-success/50 bg-ed-surface px-3 text-xs font-semibold text-ed-success hover:bg-ed-success-soft disabled:cursor-not-allowed disabled:opacity-50 sm:h-10">
-              只看持续变强 {formatNumber(continuouslyGrowingCount)}
-            </button>
+            {canFilterClassification && summary.unclassifiedProfileCount ? <button type="button" onClick={() => setActualCategoryFilter("__unclassified__")} aria-pressed={actualCategoryFilter === "__unclassified__"} className="h-11 rounded-md border border-ed-warning/50 bg-ed-surface px-3 text-xs font-semibold text-ed-warning hover:bg-ed-warning-soft sm:h-10">
+              只看待分类 {formatNumber(summary.unclassifiedProfileCount)}
+            </button> : null}
+
             <button type="button" onClick={refresh} disabled={isRefreshing} className="inline-flex h-11 items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft disabled:opacity-60 sm:h-10">
               <RefreshCcw className={isRefreshing ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />刷新快照
             </button>
           </div>
         </div>
-        {lastSuccessfulAt ? <p className="mt-2 text-xs text-ed-muted">{periodLabel}截至 {timeRange.endAt ? formatDateTime(timeRange.endAt) : "暂无开播记录"} · 每日与前一自然日比较 · 本次读取于 {formatDateTime(lastSuccessfulAt)}</p> : null}
+
       </section>
 
       {isInitialLoading ? (
@@ -284,16 +318,23 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
       ) : (
         <>
           <CompetitorAnalysisOverview summary={summary} periodLabel={periodLabel} continuouslyGrowingCount={continuouslyGrowingCount} />
-          <section className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-ed-border bg-ed-surface-soft px-3 py-2.5" aria-label="分类状态">
-            <span className={`rounded-full px-2 py-1 text-xs font-semibold ${classificationState === "fresh" ? "bg-ed-success-soft text-ed-success" : "bg-ed-warning-soft text-ed-warning"}`}>{classificationStatus}</span>
-            <span className="text-xs text-ed-ink-soft">{classificationDescription}</span>
-            {actualCategoryFilter || searchQuery || showGrowingOnly ? <button type="button" onClick={() => { setActualCategoryFilter(""); setSearchQuery(""); setShowGrowingOnly(false); }} className="ml-auto h-11 text-xs font-semibold text-ed-primary hover:underline sm:h-8">重置筛选</button> : null}
-          </section>
+          <LedgerAttentionStrip attention={attention} activeFilter={attentionFilter} onFilter={setAttentionFilter} />
+
           <AnalysisStateMessage viewState={viewState} message={message} onRefresh={refresh} />
           <section className="overflow-hidden rounded-lg border border-ed-border bg-ed-surface" aria-busy={isRefreshing || undefined}>
-            <div className="flex flex-col gap-2 border-b border-ed-border px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <strong className="text-sm text-ed-ink">近{periodDays}天达人最近开播日表现、较昨日趋势与单场证据</strong>
-              <span className="text-xs text-ed-muted">显示 {visibleRows.length} / {summary.profileCount} 位达人 · 默认按最近开播排序</span>
+            <div className="border-b border-ed-border px-3 py-2">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <strong className="text-sm text-ed-ink">全量运营账本</strong>
+                    <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${classificationState === "fresh" ? "bg-ed-success-soft text-ed-success" : "bg-ed-warning-soft text-ed-warning"}`}>{classificationStatus}</span>
+                    {classificationInlineDetail ? <span className="text-[11px] text-ed-muted">{classificationInlineDetail}</span> : null}
+                  </div>
+                  <p className="mt-0.5 text-xs text-ed-muted">每行 = 最近开播日；走势 = 较前一自然日。展开可查看原始单场证据。</p>
+                  {showClassificationDetail ? <p className="mt-1 text-xs text-ed-ink-soft">{classificationDescription}</p> : null}
+                </div>
+                <span className="text-xs text-ed-muted">显示 {visibleRows.length} / {summary.profileCount} 位达人 · 默认按最近开播排序</span>
+              </div>
             </div>
             {visibleRows.length ? (
               <DataTable
@@ -311,7 +352,7 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
                 getRowKey={(row) => row.key}
                 expandedRowKeys={expandedProfileKey ? [expandedProfileKey] : []}
                 onExpandedRowKeysChange={handleExpandedRowsChange}
-                viewportFit={{ minHeight: 320, bottomInset: 16 }}
+
               />
             ) : isEmpty || !profiles.length ? (
               <div className="px-4 py-10 text-center">
@@ -324,8 +365,8 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
               </div>
             ) : (
               <div className="px-4 py-10 text-center">
-                <p className="text-sm text-ed-muted">{showGrowingOnly ? "当前范围没有连续 3 个可比日增长的达人。" : searchQuery ? "未找到匹配的达人名称或抖音号。" : "当前实际品类范围没有直播证据。"}</p>
-                <button type="button" onClick={() => { setActualCategoryFilter(""); setSearchQuery(""); setShowGrowingOnly(false); }} className="mt-3 h-11 rounded-md border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft sm:h-10">清除筛选</button>
+                <p className="text-sm text-ed-muted">{attentionFilter === "growing" ? "当前范围没有连续 3 个可比日增长的达人。" : attentionFilter === "declining" ? "当前范围没有较前一自然日回落的达人。" : searchQuery ? "未找到匹配的达人名称或抖音号。" : "当前实际品类范围没有直播证据。"}</p>
+                <button type="button" onClick={() => { setActualCategoryFilter(""); setSearchQuery(""); setAttentionFilter(""); }} className="mt-3 h-11 rounded-md border border-ed-border bg-ed-surface px-3 text-xs font-semibold text-ed-ink hover:bg-ed-surface-soft sm:h-10">清除筛选</button>
               </div>
             )}
           </section>
