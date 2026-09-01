@@ -52,6 +52,10 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /room_ids SMALLINT\[\]/i);
   assert.match(sql, /schedule_streamers_room_ids_check/i);
   assert.match(sql, /cardinality\(room_ids\) BETWEEN 1 AND 5/i);
+  assert.match(
+    sql,
+    /legacy_room_names[\s\S]*?WHERE BTRIM\(legacy_room\.value\) <> ''\s+AND cardinality\(streamer\.room_ids\) = 0/i
+  );
   assert.match(sql, /ALTER COLUMN room_name DROP NOT NULL/i);
   assert.match(sql, /cooperation_status TEXT/i);
   assert.match(sql, /trial_abandoned/i);
