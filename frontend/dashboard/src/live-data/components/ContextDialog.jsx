@@ -3,7 +3,7 @@ import { Dialog, Transition } from "@headlessui/react";
 import { minuteToInput, inputToMinute } from "@/lib/date";
 import { filterStreamersForRoom } from "@/lib/streamers";
 
-function configuredAccountOptions(room) {
+function configuredAccountNames(room) {
   return (room?.accounts || [])
     .filter((account) => account.status === "confirmed")
     .map((account) => ({
@@ -14,7 +14,7 @@ function configuredAccountOptions(room) {
 }
 
 function accountOptionsForRoom(rooms, roomName, currentAccountName, currentAccountId) {
-  const configured = configuredAccountOptions(
+  const configured = configuredAccountNames(
     rooms.find((room) => room.name === roomName)
   );
   if (
@@ -105,7 +105,7 @@ export function ContextDialog({
 
   const handleRoomChange = (value) => {
     setRoomName(value);
-    const nextAccounts = configuredAccountOptions(
+    const nextAccounts = configuredAccountNames(
       rooms.find((room) => room.name === value)
     );
     const retained = nextAccounts.find((account) => Number(account.id) === Number(accountId));

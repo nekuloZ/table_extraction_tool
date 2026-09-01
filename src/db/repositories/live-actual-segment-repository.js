@@ -232,7 +232,7 @@ async function resolveActualRoomContext(client, context, fallbackRoomId) {
   return actualContext;
 }
 
-async function resolveConfirmedActualAccount(client, {
+async function resolveActualAccount(client, {
   roomId,
   accountId = null,
   accountName = null,
@@ -268,12 +268,15 @@ async function resolveConfirmedActualAccount(client, {
       normalizedName,
     ]
   );
-  if (result.rows.length !== 1) {
-    throw repositoryError("账号未确认或不属于当前直播间，请先在账号管理中确认", {
-      code: "LIVE_ACCOUNT_UNRESOLVED",
-    });
+  if (result.rows.length === 1) {
+    return { ...result.rows[0], confirmed: true };
   }
-  return result.rows[0];
+  // 历史数据单允许保留旧账号名称并继续修正；只有已确认账号才参与跨直播间占用校验。
+  return {
+    id: null,
+    display_name: String(accountName || "").trim(),
+    confirmed: false,
+  };
 }
 
 async function upsertQianchuanContext(client, liveSheet) {
@@ -395,31 +398,33 @@ function createLiveActualSegmentRepository() {
         context,
         current.room_id
       );
-      const account = await resolveConfirmedActualAccount(client, {
+      const account = await resolveActualAccount(client, {
         roomId: actualContext.room_id ?? current.room_id,
-        accountId: context.account_id,
-        accountName: context.account_name,
+        accountId: context.account_id ?? current.account_id,
+        accountName: context.account_name ?? current.account_name,
       });
-      const accountIntervalRepository = createAccountIntervalRepository(client);
-      await accountIntervalRepository.assertAvailable({
-        actualSheets: [
-          {
-            id: liveDataSheetId,
-            schedule_entry_id: current.schedule_entry_id,
-            business_date: current.business_date,
-            account_id: account.id,
-            start_minute: context.start_minute,
-            end_minute: context.end_minute,
-            actual_interval_confirmed_at: new Date().toISOString(),
-          },
-        ],
-        excludeScheduleEntryIds: current.schedule_entry_id ? [current.schedule_entry_id] : [],
-        excludeLiveDataSheetIds: [liveDataSheetId],
-      });
+      if (account.confirmed) {
+        const accountIntervalRepository = createAccountIntervalRepository(client);
+        await accountIntervalRepository.assertAvailable({
+          actualSheets: [
+            {
+              id: liveDataSheetId,
+              schedule_entry_id: current.schedule_entry_id,
+              business_date: current.business_date,
+              account_id: account.id,
+              start_minute: context.start_minute,
+              end_minute: context.end_minute,
+              actual_interval_confirmed_at: new Date().toISOString(),
+            },
+          ],
+          excludeScheduleEntryIds: current.schedule_entry_id ? [current.schedule_entry_id] : [],
+          excludeLiveDataSheetIds: [liveDataSheetId],
+        });
+      }
       await assertNoActualSegmentOverlap(client, {
         context: {
           room_id: actualContext.room_id ?? current.room_id,
-          account_name: account.display_name,
+          account_name: account.display_name || context.account_name || current.account_name,
           business_date: current.business_date,
         },
         range: context,
@@ -464,8 +469,8 @@ function createLiveActualSegmentRepository() {
           [
             context.room_name,
             context.host_name,
-            account.display_name,
-            account.id,
+            account.display_name || context.account_name || current.account_name,
+            account.confirmed ? account.id : null,
             context.operator_name || null,
             context.product_name || null,
             context.start_minute,
@@ -520,11 +525,6 @@ function createLiveActualSegmentRepository() {
         if (sourceSheet.schedule_entry_id === null) {
           throw repositoryError("对应排班已删除，不能新增实际直播数据单");
         }
-        if (!Number.isSafeInteger(Number(sourceSheet.account_id))) {
-          throw repositoryError("账号尚未确认，不能新增实际续播数据单", {
-            code: "LIVE_ACCOUNT_UNRESOLVED",
-          });
-        }
         if (Number(range.start_minute) < Number(sourceSheet.end_minute)) {
           throw repositoryError("续播开始时间必须不早于前一段实际结束时间", {
             code: "SHEET_PREDECESSOR_INVALID",
@@ -535,20 +535,22 @@ function createLiveActualSegmentRepository() {
           context: sourceSheet,
           range,
         });
-        const accountIntervalRepository = createAccountIntervalRepository(client);
-        await accountIntervalRepository.assertAvailable({
-          actualSheets: [
-            {
-              schedule_entry_id: sourceSheet.schedule_entry_id,
-              business_date: sourceSheet.business_date,
-              account_id: sourceSheet.account_id,
-              start_minute: range.start_minute,
-              end_minute: range.end_minute,
-              actual_interval_confirmed_at: new Date().toISOString(),
-            },
-          ],
-          excludeScheduleEntryIds: [sourceSheet.schedule_entry_id],
-        });
+        if (Number.isSafeInteger(Number(sourceSheet.account_id))) {
+          const accountIntervalRepository = createAccountIntervalRepository(client);
+          await accountIntervalRepository.assertAvailable({
+            actualSheets: [
+              {
+                schedule_entry_id: sourceSheet.schedule_entry_id,
+                business_date: sourceSheet.business_date,
+                account_id: sourceSheet.account_id,
+                start_minute: range.start_minute,
+                end_minute: range.end_minute,
+                actual_interval_confirmed_at: new Date().toISOString(),
+              },
+            ],
+            excludeScheduleEntryIds: [sourceSheet.schedule_entry_id],
+          });
+        }
         const segmentResult = await client.query(
           `
             SELECT COALESCE(MAX(segment_no), 0) + 1 AS next_segment_no
