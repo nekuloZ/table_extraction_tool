@@ -99,6 +99,7 @@ function createLiveDataSheetService({
   scheduleRepository,
   snapshotService,
   browserSessionContainerService,
+  pluginAccountTargetService = null,
   actualSegmentRepository = null,
   qianchuanDataSheetService = null,
   versionRepository = null,
@@ -283,12 +284,25 @@ function createLiveDataSheetService({
            versionRepository,
            getSheet: getRequiredSheet,
            canWriteSheet: canReceiveInput,
-           validatePluginSubmission: async ({ captureContext, sheet }) => {
+           validatePluginSubmission: async ({ captureContext, sheet, input }) => {
              if (!browserSessionContainerService) {
                throw sheetError("直播大屏自动上传缺少浏览器会话校验服务", {
                  status: 503,
                  code: "SHEET_INPUT_SOURCE_UNVERIFIED",
                });
+             }
+             const accountTarget =
+               input?.sourceMetadata?.accountTarget ||
+               input?.sourceMetadata?.executionContext?.accountTarget ||
+               null;
+             if (accountTarget?.selectionToken && pluginAccountTargetService) {
+               await pluginAccountTargetService.validateSubmission({
+                 captureContext,
+                 sheet,
+                 selectionToken: accountTarget.selectionToken,
+                 capturedAt: accountTarget.capturedAt,
+               });
+               return;
              }
              await browserSessionContainerService.assertCompassSubmission({
                captureContext,
@@ -1181,6 +1195,20 @@ function createLiveDataSheetService({
         })
       );
       return { businessDate: day.businessDate, targets };
+    },
+
+    async resolvePluginTarget(input = {}) {
+      if (!pluginAccountTargetService) {
+        throw sheetError("插件账号目标服务尚未启用", 503);
+      }
+      return pluginAccountTargetService.resolve(input);
+    },
+
+    async recordPluginTargetSmoke(input = {}) {
+      if (!pluginAccountTargetService) {
+        throw sheetError("插件账号目标服务尚未启用", 503);
+      }
+      return pluginAccountTargetService.markSmoke(input);
     },
 
     async listUnresolvedPluginInputs() {

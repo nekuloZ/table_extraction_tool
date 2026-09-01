@@ -39,6 +39,17 @@ function normalizeDeviceId(value) {
   return id;
 }
 
+function normalizeCapabilities(value) {
+  const source = Array.isArray(value) ? value : [];
+  return [...new Set(source
+    .map((item) => String(item || "").trim())
+    .filter((item) => /^[a-z0-9_]{2,80}$/i.test(item)))].sort();
+}
+
+function hasCapability(installation, capability) {
+  return normalizeCapabilities(installation?.capabilities).includes(capability);
+}
+
 function serializeContainer(row) {
   if (!row) return null;
   return {
@@ -51,6 +62,9 @@ function serializeContainer(row) {
 function serializeInstallation(row) {
   if (!row) return null;
   const deviceId = String(row.device_id || row.deviceId || "");
+  const capabilities = Array.isArray(row.capabilities)
+    ? row.capabilities.map((value) => String(value || "").trim()).filter(Boolean)
+    : [];
   return {
     id: String(row.id || ""),
     containerId: String(row.container_id || row.containerId || ""),
@@ -58,6 +72,10 @@ function serializeInstallation(row) {
     extensionVersion: String(
       row.extension_version || row.extensionVersion || ""
     ),
+    ...(capabilities.length ? { capabilities } : {}),
+    ...(row.capabilities_reported_at || row.capabilitiesReportedAt
+      ? { capabilitiesReportedAt: row.capabilities_reported_at || row.capabilitiesReportedAt }
+      : {}),
   };
 }
 
@@ -100,6 +118,9 @@ function serializeDevice(row, { now = () => new Date() } = {}) {
         extensionVersion: String(
           instance.extension_version || instance.extensionVersion || ""
         ),
+        capabilities: Array.isArray(instance.capabilities)
+          ? instance.capabilities.map((value) => String(value || "").trim()).filter(Boolean)
+          : [],
         lastSeenAt: instanceLastSeenAt,
         isOnline: isBrowserSessionOnline(instanceLastSeenAt, nowMs),
       };
@@ -132,16 +153,24 @@ function serializeConnection(row) {
   const connectionId = Number(row.connection_id ?? row.connectionId);
   const containerId = String(row.container_id || row.containerId || "");
   const ownerDeviceId = String(row.owner_device_id || row.ownerDeviceId || "");
+  const accountId = Number(row.account_id ?? row.accountId);
   return {
     ...(Number.isInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
     sourceType: String(row.source_type || row.sourceType || ""),
     roomName: String(row.room_name || row.roomName || ""),
     accountName: String(row.account_name || row.accountName || ""),
+    ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
     containerId,
     ...(ownerDeviceId ? { ownerDeviceId } : {}),
     bindingStatus: containerId ? "bound" : "unbound",
     pageUrl: String(row.page_url || row.pageUrl || ""),
     pageUpdatedAt: row.page_updated_at || row.pageUpdatedAt || null,
+    ...((row.rebound_at || row.reboundAt)
+      ? { reboundAt: row.rebound_at || row.reboundAt }
+      : {}),
+    ...((row.account_target_smoke_at || row.accountTargetSmokeAt)
+      ? { accountTargetSmokeAt: row.account_target_smoke_at || row.accountTargetSmokeAt }
+      : {}),
     container: containerId
       ? {
           id: containerId,
@@ -166,7 +195,9 @@ function connectionIdentityMatches(saved, connection) {
     String(saved?.source_type || saved?.sourceType || "") === connection.sourceType &&
     String(saved?.room_name || saved?.roomName || "") === connection.roomName &&
     String(saved?.account_name || saved?.accountName || "") === connection.accountName &&
-    String(saved?.container_id || saved?.containerId || "") === connection.containerId
+    String(saved?.container_id || saved?.containerId || "") === connection.containerId &&
+    (connection.accountId === undefined ||
+      Number(saved?.account_id ?? saved?.accountId) === Number(connection.accountId))
   );
 }
 
@@ -187,6 +218,9 @@ function uploadAttemptText(value, maxLength = 500) {
 function serializeUploadAttempt(row) {
   if (!row) return null;
   const scheduleEntryId = Number(row.schedule_entry_id ?? row.scheduleEntryId);
+  const connectionId = Number(row.connection_id ?? row.connectionId);
+  const accountId = Number(row.account_id ?? row.accountId);
+  const targetSheetId = Number(row.target_sheet_id ?? row.targetSheetId);
   return {
     id: Number(row.id) || null,
     installationId: String(row.installation_id || row.installationId || ""),
@@ -195,6 +229,15 @@ function serializeUploadAttempt(row) {
     profileId: String(row.profile_id || row.profileId || ""),
     roomName: String(row.room_name || row.roomName || ""),
     accountName: String(row.account_name || row.accountName || ""),
+    ...(Number.isSafeInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
+    ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
+    ...(Number.isSafeInteger(targetSheetId) && targetSheetId > 0 ? { targetSheetId } : {}),
+    targetRevision: Number.isInteger(Number(row.target_revision ?? row.targetRevision))
+      ? Number(row.target_revision ?? row.targetRevision)
+      : null,
+    matchBasis: String(row.match_basis || row.matchBasis || ""),
+    selectionMode: String(row.selection_mode || row.selectionMode || ""),
+    capturedAt: row.captured_at || row.capturedAt || null,
     scheduleEntryId: Number.isInteger(scheduleEntryId) && scheduleEntryId > 0
       ? scheduleEntryId
       : null,
@@ -381,7 +424,12 @@ function createBrowserSessionContainerService({
     }
     const installation = await requireInstallationForContainer(installationId, connection.containerId);
     const device = await requireAuthorizedDevice(installation, captureContext.deviceCredential, { required: true });
-    if (!connectionScopeMatchesSheet(connection, sheet)) {
+    const connectionAccountId = Number(connection.accountId);
+    const sheetAccountId = Number(sheet?.account_id ?? sheet?.accountId);
+    const sameConfirmedAccount =
+      Number.isSafeInteger(connectionAccountId) && connectionAccountId > 0 &&
+      connectionAccountId === sheetAccountId;
+    if (!sameConfirmedAccount && !connectionScopeMatchesSheet(connection, sheet)) {
       throw browserSessionError("浏览器连接与目标数据单范围不一致", 409);
     }
     const saved = await requireOwnedConnection(connection, device);
@@ -391,6 +439,108 @@ function createBrowserSessionContainerService({
       device: serializeDevice(device, { now }),
       lease: serializeLease(lease, "active"),
       connection: serializeConnection(saved),
+    };
+  }
+
+  async function accountTargetReadiness() {
+    if (typeof repository.listAccountTargetDevices !== "function") {
+      return { requiredDeviceCount: 2, devices: [], ready: false, reason: "unavailable" };
+    }
+    const rows = await repository.listAccountTargetDevices();
+    const devices = new Map();
+    for (const row of rows) {
+      const deviceId = String(row.device_id || row.deviceId || "").trim();
+      if (!deviceId) continue;
+      const current = devices.get(deviceId) || {
+        deviceId,
+        capabilityReported: false,
+        rebound: false,
+        smokePassed: false,
+        installationIds: [],
+        connectionIds: [],
+      };
+      const capabilities = normalizeCapabilities(row.capabilities);
+      current.capabilityReported = current.capabilityReported || capabilities.includes("account_target_v1");
+      if (row.installation_id || row.installationId) {
+        current.installationIds.push(String(row.installation_id || row.installationId));
+      }
+      const connectionId = Number(row.connection_id ?? row.connectionId);
+      if (Number.isSafeInteger(connectionId) && connectionId > 0) {
+        current.connectionIds.push(connectionId);
+      }
+      const accountId = Number(row.account_id ?? row.accountId);
+      current.rebound = current.rebound || (
+        Number.isSafeInteger(accountId) && accountId > 0 &&
+        Boolean(row.rebound_at || row.reboundAt)
+      );
+      current.smokePassed = current.smokePassed || Boolean(
+        row.account_target_smoke_at || row.accountTargetSmokeAt
+      );
+      devices.set(deviceId, current);
+    }
+    const list = [...devices.values()].map((device) => ({
+      ...device,
+      installationIds: [...new Set(device.installationIds)],
+      connectionIds: [...new Set(device.connectionIds)],
+      ready: device.capabilityReported && device.rebound && device.smokePassed,
+    }));
+    return {
+      requiredDeviceCount: 2,
+      devices: list,
+      ready: list.length === 2 && list.every((device) => device.ready),
+      reason: list.length !== 2 ? "device_count" : list.every((device) => device.ready) ? "ready" : "device_incomplete",
+    };
+  }
+
+  async function getAccountTargetRollout() {
+    const row = typeof repository.getAccountTargetRollout === "function"
+      ? await repository.getAccountTargetRollout()
+      : { enabled: false };
+    const readiness = await accountTargetReadiness();
+    return {
+      enabled: Boolean(row?.enabled),
+      enabledAt: row?.enabled_at || row?.enabledAt || null,
+      readiness,
+    };
+  }
+
+  async function getAccountTargetContext(input = {}) {
+    const installationId = normalizeInstallationId(input.installationId);
+    const connectionId = normalizeOptionalConnectionId(input.connectionId);
+    if (!connectionId) {
+      throw browserSessionError("插件需要重新绑定确认账号后才能上传", 409, "PLUGIN_ACCOUNT_REBIND_REQUIRED");
+    }
+    const installation = await repository.getInstallation(installationId);
+    if (!installation) throw browserSessionError("当前浏览器插件尚未登记会话容器", 409);
+    const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
+    const connection = await repository.getConnectionById(connectionId);
+    if (!connection) throw browserSessionError("浏览器数据连接不存在", 404, "connection_not_found");
+    if (String(connection.source_type || connection.sourceType || "") !== "compass") {
+      throw browserSessionError("插件账号目标只支持罗盘直播大屏", 409, "PLUGIN_TARGET_SOURCE_UNSUPPORTED");
+    }
+    if (String(connection.container_id || connection.containerId || "") !== String(installation.container_id || installation.containerId || "")) {
+      throw browserSessionError("当前浏览器容器不属于此数据连接", 409, "connection_identity_mismatch");
+    }
+    if (String(connection.owner_device_id || connection.ownerDeviceId || "") !== String(device.id)) {
+      throw browserSessionError("当前数据连接属于另一台电脑", 409, "connection_reserved_by_another_device");
+    }
+    const accountId = Number(connection.account_id ?? connection.accountId);
+    if (!Number.isSafeInteger(accountId) || accountId <= 0 || !connection.rebound_at && !connection.reboundAt) {
+      throw browserSessionError("当前数据连接尚未重新绑定确认账号", 409, "PLUGIN_ACCOUNT_REBIND_REQUIRED");
+    }
+    if (!hasCapability(installation, "account_target_v1")) {
+      throw browserSessionError("当前插件版本过旧，请更新并重新绑定账号", 409, "PLUGIN_CLIENT_OUTDATED");
+    }
+    await requireActiveLease({
+      sourceType: connection.source_type || connection.sourceType,
+      roomName: connection.room_name || connection.roomName,
+      accountName: connection.account_name || connection.accountName,
+    }, device);
+    return {
+      installation: serializeInstallation(installation),
+      device: serializeDevice(device, { now }),
+      connection: serializeConnection(connection),
+      rollout: await getAccountTargetRollout(),
     };
   }
 
@@ -450,7 +600,11 @@ function createBrowserSessionContainerService({
 
       const saved = await repository.registerInstallation({
         container,
-        installation: { ...installation, deviceId },
+        installation: {
+          ...installation,
+          deviceId,
+          capabilities: normalizeCapabilities(input.installation?.capabilities),
+        },
       });
       const previousDeviceId = String(
         previousInstallation?.device_id || previousInstallation?.deviceId || ""
@@ -508,6 +662,10 @@ function createBrowserSessionContainerService({
       );
       const attemptedDate = new Date(input.attemptedAt || now());
       const scheduleEntryId = Number(input.scheduleEntryId);
+      const connectionId = Number(input.connectionId);
+      const accountId = Number(input.accountId);
+      const targetSheetId = Number(input.targetSheetId);
+      const targetRevision = Number(input.targetRevision);
       const details = input.details && typeof input.details === "object"
         ? { ...input.details }
         : {};
@@ -525,6 +683,24 @@ function createBrowserSessionContainerService({
         scheduleEntryId: Number.isInteger(scheduleEntryId) && scheduleEntryId > 0
           ? scheduleEntryId
           : null,
+        connectionId: Number.isSafeInteger(connectionId) && connectionId > 0
+          ? connectionId
+          : null,
+        accountId: Number.isSafeInteger(accountId) && accountId > 0
+          ? accountId
+          : null,
+        targetSheetId: Number.isSafeInteger(targetSheetId) && targetSheetId > 0
+          ? targetSheetId
+          : null,
+        targetRevision: Number.isSafeInteger(targetRevision) && targetRevision >= 0
+          ? targetRevision
+          : null,
+        matchBasis: uploadAttemptText(input.matchBasis, 60),
+        selectionMode: uploadAttemptText(input.selectionMode, 60),
+        capturedAt: (() => {
+          const value = new Date(input.capturedAt || "");
+          return Number.isFinite(value.getTime()) ? value : null;
+        })(),
         triggerType: uploadAttemptText(input.triggerType, 60),
         status: normalizedUploadAttemptStatus(input.status),
         failureNode: uploadAttemptText(input.failureNode, 80),
@@ -540,6 +716,46 @@ function createBrowserSessionContainerService({
       if (typeof repository.listUploadAttempts !== "function") return [];
       const rows = await repository.listUploadAttempts(input.limit);
       return rows.map(serializeUploadAttempt);
+    },
+
+    async getAccountTargetRollout() {
+      return getAccountTargetRollout();
+    },
+
+    async setAccountTargetRolloutEnabled({ enabled } = {}) {
+      if (typeof repository.setAccountTargetRolloutEnabled !== "function") {
+        throw browserSessionError("插件账号目标灰度尚未启用", 503);
+      }
+      if (Boolean(enabled)) {
+        const readiness = await accountTargetReadiness();
+        if (!readiness.ready) {
+          throw browserSessionError(
+            "两台已授权电脑尚未完成插件能力上报、账号重绑与上传验证，不能启用新归属规则",
+            409,
+            "account_target_rollout_not_ready"
+          );
+        }
+      }
+      await repository.setAccountTargetRolloutEnabled(Boolean(enabled));
+      return getAccountTargetRollout();
+    },
+
+    getAccountTargetContext,
+
+    async markAccountTargetSmoke({ connectionId, deviceId } = {}) {
+      const normalizedConnectionId = normalizeOptionalConnectionId(connectionId);
+      const normalizedDeviceId = normalizeDeviceId(deviceId);
+      if (typeof repository.markAccountTargetSmoke !== "function") {
+        throw browserSessionError("插件账号目标上传验证尚未启用", 503);
+      }
+      const saved = await repository.markAccountTargetSmoke({
+        connectionId: normalizedConnectionId,
+        deviceId: normalizedDeviceId,
+      });
+      if (!saved) {
+        throw browserSessionError("当前连接不能记录账号目标上传验证", 409);
+      }
+      return serializeConnection(saved);
     },
 
     async listDevices() {

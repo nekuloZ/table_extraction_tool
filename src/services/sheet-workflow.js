@@ -27,6 +27,7 @@ const SCHEDULE_CONTEXT_FIELDS = [
   "room_name",
   "host_name",
   "account_name",
+  "account_id",
   "operator_name",
   "start_minute",
   "end_minute",
@@ -57,6 +58,7 @@ function scheduleContextFromSnapshot(snapshot = {}) {
   context.room_name = String(context.room_name || "").trim();
   context.host_name = String(context.host_name || "").trim();
   context.account_name = String(context.account_name || "").trim();
+  context.account_id = nullableInteger(context.account_id);
   context.operator_name = String(context.operator_name || "").trim();
   context.start_minute = Number(context.start_minute);
   context.end_minute = Number(context.end_minute);
@@ -182,6 +184,7 @@ function serializeSheetBase(row) {
     roomName: String(readField(row, "room_name") || ""),
     hostName: String(readField(row, "host_name") || ""),
     accountName: String(readField(row, "account_name") || ""),
+    accountId: nullableNumberField(row, "account_id"),
     operatorName: String(readField(row, "operator_name") || ""),
     startMinute: Number(readField(row, "start_minute")),
     endMinute: Number(readField(row, "end_minute")),
@@ -200,6 +203,8 @@ function serializeSheetBase(row) {
       : [],
     upstreamChanged: Boolean(readField(row, "upstream_changed")),
     contextOverridden: Boolean(readField(row, "context_overridden")),
+    actualIntervalConfirmedAt:
+      readField(row, "actual_interval_confirmed_at") || null,
     notes: readField(row, "notes") || "",
   };
   if (roomId !== null) serialized.roomId = roomId;
@@ -254,6 +259,7 @@ function scheduleSnapshot(
     // 排班身份只用于创建或刷新尚未发生的主数据单；之后由实际数据单自己持有。
     streamer_id: streamerId,
     account_name: accountName,
+    account_id: nullableInteger(row.account_id ?? row.accountId),
     start_minute: Number(row.start_minute ?? row.startMinute),
     end_minute: Number(row.end_minute ?? row.endMinute),
     schedule_revision: Number(row.revision ?? row.scheduleRevision ?? 0) || 0,
@@ -303,6 +309,8 @@ function scheduleContextChanged(
     String(current.host_name || current.hostName || "") !== snapshot.host_name ||
     String(current.account_name || current.accountName || "") !==
       snapshot.account_name ||
+    nullableInteger(readField(current, "account_id")) !==
+      nullableInteger(snapshot.account_id) ||
     Number(current.start_minute ?? current.startMinute) !== snapshot.start_minute ||
     Number(current.end_minute ?? current.endMinute) !== snapshot.end_minute ||
     (readField(row, "source_schedule_revision") !== null &&
@@ -423,6 +431,9 @@ function normalizeSheetContextInput(
     account_name: String(
       input.accountName || readField(sheet, "account_name") || ""
     ).trim(),
+    account_id: nullableInteger(
+      input.accountId ?? input.account_id ?? readField(sheet, "account_id")
+    ),
     operator_name: String(
       input.operatorName ?? readField(sheet, "operator_name") ?? ""
     ).trim(),

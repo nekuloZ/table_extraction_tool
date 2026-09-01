@@ -303,8 +303,8 @@ test("新增续播在实际主播尚未写入时，仅继承无覆盖排班的�
   });
 
   const insert = calls.find((call) => call.text.includes("INSERT INTO live_data_sheets"));
-  assert.equal(insert.params[17], 42);
-  assert.equal(insert.params[18], "曾广钰");
+  assert.equal(insert.params[18], 42);
+  assert.equal(insert.params[19], "曾广钰");
 });
 
 test("主场后补实际主播时，只同步未出现人工身份的续播并追加审计", async () => {

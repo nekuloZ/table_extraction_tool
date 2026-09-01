@@ -78,6 +78,22 @@ function createLiveDataSheetsRouter({ service, config, collaboration = null }) {
     }
   });
 
+  router.post("/plugin-targets/resolve", async (req, res, next) => {
+    try {
+      res.json({ data: await service.resolvePluginTarget(req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/plugin-targets/smoke", async (req, res, next) => {
+    try {
+      res.json({ data: await service.recordPluginTargetSmoke(req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/unresolved-inputs", async (req, res, next) => {
     try {
       res.json({ data: await service.listUnresolvedPluginInputs() });

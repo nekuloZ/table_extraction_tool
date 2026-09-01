@@ -205,22 +205,43 @@ export function ShiftAccountSection({
   validationErrors,
   onFieldChange,
 }) {
+  const matchedAccountId = accountOptions.find(
+    (account) => account.id && account.displayName === form.accountName
+  )?.id;
   return (
     <div>
       <label className="block text-xs font-medium text-ed-muted mb-1">
         账号（可稍后指定）
       </label>
       <select
-        value={form.accountName}
-        onChange={(e) => onFieldChange("accountName", e.target.value)}
+        value={
+          form.accountId || matchedAccountId
+            ? String(form.accountId || matchedAccountId)
+            : form.accountName
+              ? `legacy:${form.accountName}`
+              : ""
+        }
+        onChange={(e) => {
+          const account = accountOptions.find(
+            (candidate) =>
+              (candidate.id
+                ? String(candidate.id)
+                : `legacy:${candidate.displayName}`) === e.target.value
+          );
+          onFieldChange("accountId", account?.id || null);
+          onFieldChange("accountName", account?.displayName || "");
+        }}
         className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
       >
         <option value="">
           {accountOptions.length ? "账号待指定" : "账号待指定（当前未配置账号）"}
         </option>
         {accountOptions.map((account) => (
-          <option key={account} value={account}>
-            {account}
+          <option
+            key={account.id || `legacy:${account.displayName}`}
+            value={account.id ? String(account.id) : `legacy:${account.displayName}`}
+          >
+            {account.displayName}{account.legacy ? "（待确认）" : ""}
           </option>
         ))}
       </select>

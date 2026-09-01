@@ -69,6 +69,9 @@ const {
   createBrowserSessionContainerService,
 } = require("./src/services/browser-session-container-service");
 const {
+  createPluginAccountTargetService,
+} = require("./src/services/plugin-account-target-service");
+const {
   createScheduleService,
 } = require("./src/services/schedule-service");
 const {
@@ -159,6 +162,12 @@ async function start() {
     },
     tokenSecret: config.sheetInputOperationSecret,
   });
+  const pluginAccountTargetService = createPluginAccountTargetService({
+    liveDataSheetRepository: database.liveDataSheetRepository,
+    browserSessionContainerService,
+    inputVersioningService: sheetInputVersioningService,
+    tokenSecret: config.sheetInputOperationSecret,
+  });
   const qianchuanDataSheetService = createQianchuanDataSheetService({
     pool: database.pool,
     repository: database.qianchuanDataSheetRepository,
@@ -180,6 +189,7 @@ async function start() {
     scheduleRepository: database.scheduleRepository,
     snapshotService: service,
     browserSessionContainerService,
+    pluginAccountTargetService,
     actualSegmentRepository: database.liveActualSegmentRepository,
     qianchuanDataSheetService,
     versionRepository: database.sheetMetricVersionRepository,

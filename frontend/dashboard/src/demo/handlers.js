@@ -6,6 +6,13 @@ import {
   addRoom,
   updateRoom,
   removeRoom,
+  getLiveAccounts,
+  addLiveAccount,
+  confirmLiveAccount,
+  mergeLiveAccount,
+  getSendConfigs,
+  addSendConfig,
+  updateSendConfig,
   addStreamer,
   updateStreamer,
   removeStreamer,
@@ -71,6 +78,12 @@ function ok(data) {
 function notFound(message = "Not found") {
   const err = new Error(message);
   err.status = 404;
+  return err;
+}
+
+function badRequest(message = "Bad request") {
+  const err = new Error(message);
+  err.status = 400;
   return err;
 }
 
@@ -358,6 +371,38 @@ function handleDataSheetPendingMessages(method, pathname) {
 }
 
 function handleSchedule(method, pathname, searchParams, body) {
+  if (method === "GET" && pathname === "/api/schedules/accounts") {
+    return ok(getLiveAccounts());
+  }
+  if (method === "POST" && pathname === "/api/schedules/accounts") {
+    const displayName = String(body?.displayName || "").trim();
+    if (!displayName) return badRequest("请填写账号名称");
+    return ok(addLiveAccount(displayName));
+  }
+  const accountConfirmMatch = pathname.match(/^\/api\/schedules\/accounts\/(\d+)\/confirm$/);
+  if (method === "POST" && accountConfirmMatch) {
+    const account = confirmLiveAccount(accountConfirmMatch[1]);
+    return account ? ok(account) : notFound("账号不存在");
+  }
+  const accountMergeMatch = pathname.match(/^\/api\/schedules\/accounts\/(\d+)\/merge$/);
+  if (method === "POST" && accountMergeMatch) {
+    const account = mergeLiveAccount(accountMergeMatch[1], body?.targetAccountId);
+    return account ? ok(account) : badRequest("只能将候选账号合并到已确认账号");
+  }
+  if (method === "GET" && pathname === "/api/schedules/send-configs") {
+    return ok(getSendConfigs());
+  }
+  if (method === "POST" && pathname === "/api/schedules/send-configs") {
+    if (!String(body?.name || "").trim() || !String(body?.chatId || "").trim()) {
+      return badRequest("请填写配置名称和飞书群 chat_id");
+    }
+    return ok(addSendConfig(body));
+  }
+  const sendConfigMatch = pathname.match(/^\/api\/schedules\/send-configs\/(\d+)$/);
+  if (method === "PUT" && sendConfigMatch) {
+    const config = updateSendConfig(sendConfigMatch[1], body);
+    return config ? ok(config) : notFound("发送配置不存在");
+  }
   if (method === "GET" && pathname === "/api/schedules/rooms") {
     return ok(ROOMS);
   }

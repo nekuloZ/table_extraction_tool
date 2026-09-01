@@ -39,10 +39,10 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
       const data = await service.renameRoom(req.params.slot, req.body);
       const changedFields = [
         ["name", "name"],
-        ["larkChatId", "larkChatId"],
-        ["lark_chat_id", "larkChatId"],
-        ["accountNames", "accountNames"],
-        ["account_names", "accountNames"],
+        ["productName", "productName"],
+        ["product_name", "productName"],
+        ["accountIds", "accountIds"],
+        ["account_ids", "accountIds"],
       ]
         .filter(([input]) => Object.prototype.hasOwnProperty.call(req.body || {}, input))
         .map(([, field]) => field);
@@ -54,6 +54,72 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
         [...new Set(changedFields)],
         req.params.slot
       );
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/accounts", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listLiveAccounts() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/accounts", async (req, res, next) => {
+    try {
+      const data = await service.createLiveAccount(req.body || {});
+      await notify(req, data, "live_account", "create", ["displayName", "status"], data.id);
+      res.status(201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/accounts/:id/confirm", async (req, res, next) => {
+    try {
+      const data = await service.confirmLiveAccount(req.params.id);
+      await notify(req, data, "live_account", "confirm", ["status"], req.params.id);
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/accounts/:id/merge", async (req, res, next) => {
+    try {
+      const data = await service.mergeLiveAccount(req.params.id, req.body || {});
+      await notify(req, data, "live_account", "merge", ["mergedIntoAccountId"], req.params.id);
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/send-configs", async (req, res, next) => {
+    try {
+      res.json({ data: await service.listSendConfigs() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/send-configs", async (req, res, next) => {
+    try {
+      const data = await service.createSendConfig(req.body || {});
+      await notify(req, data, "schedule_send_config", "create", ["name", "rooms", "enabled"], data.id);
+      res.status(201).json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put("/send-configs/:id", async (req, res, next) => {
+    try {
+      const data = await service.updateSendConfig(req.params.id, req.body || {});
+      await notify(req, data, "schedule_send_config", "update", ["name", "rooms", "enabled"], req.params.id);
       res.json({ data });
     } catch (error) {
       next(error);

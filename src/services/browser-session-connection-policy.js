@@ -18,7 +18,17 @@ function accountNameOf(connection) {
   return String(connection?.accountName || connection?.account_name || "").trim();
 }
 
+function accountIdOf(connection) {
+  const value = Number(connection?.accountId ?? connection?.account_id);
+  return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
 function isSameConnection(left, right) {
+  const leftAccountId = accountIdOf(left);
+  const rightAccountId = accountIdOf(right);
+  if (leftAccountId && rightAccountId) {
+    return sourceTypeOf(left) === sourceTypeOf(right) && leftAccountId === rightAccountId;
+  }
   return (
     sourceTypeOf(left) === sourceTypeOf(right) &&
     roomNameOf(left) === roomNameOf(right) &&

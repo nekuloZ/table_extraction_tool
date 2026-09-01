@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.41";
+const BROWSER_EXTENSION_VERSION = "0.2.43";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -114,6 +114,7 @@ let liveDashboardSourceDraft = {
   sourceType: "compass",
   roomName: "",
   accountName: "",
+  accountId: null,
   sessionMode: "current",
   sessionContainerId: "",
   sessionLabel: "",
@@ -1777,9 +1778,17 @@ function ensureLiveDashboardDrawer() {
   refs.sourceRoom.addEventListener("change", () => {
     liveDashboardSourceDraft.roomName = refs.sourceRoom.value;
     liveDashboardSourceDraft.accountName = "";
+    liveDashboardSourceDraft.accountId = null;
     renderLiveDashboardSourceConfig();
   });
-  refs.sourceAccount.addEventListener("change", () => { liveDashboardSourceDraft.accountName = refs.sourceAccount.value; renderLiveDashboardSourceConfig(); });
+  refs.sourceAccount.addEventListener("change", () => {
+    liveDashboardSourceDraft.accountName = refs.sourceAccount.value;
+    liveDashboardSourceDraft.accountId = liveDashboardAccountIdForRoom(
+      liveDashboardSourceDraft.roomName,
+      liveDashboardSourceDraft.accountName
+    );
+    renderLiveDashboardSourceConfig();
+  });
   refs.sourceSessionSelect.addEventListener("change", () => { liveDashboardSourceDraft.sessionContainerId = refs.sourceSessionSelect.value; renderLiveDashboardSourceConfig(); });
   refs.sourceSessionLabel.addEventListener("input", () => { liveDashboardSourceDraft.sessionLabel = refs.sourceSessionLabel.value; });
   refs.sourceDelete.addEventListener("click", () => deleteLiveDashboardSource());
@@ -1811,21 +1820,30 @@ function ensureLiveDashboardDrawer() {
 function normalizeLiveDashboardBindingRooms(rooms = []) {
   const seen = new Set();
   return (Array.isArray(rooms) ? rooms : [])
-    .map((room) => ({
-      name: String(room?.name || room || "").trim(),
-      slotIndex: Number(room?.slotIndex ?? room?.slot_index ?? 0),
-      accountNames: [
-        ...new Set(
-          (Array.isArray(room?.accountNames)
-            ? room.accountNames
-            : Array.isArray(room?.account_names)
-              ? room.account_names
-              : [])
-            .map((accountName) => String(accountName || "").trim())
-            .filter(Boolean)
-        ),
-      ],
-    }))
+    .map((room) => {
+      const accounts = (Array.isArray(room?.accounts) ? room.accounts : [])
+        .map((account) => ({
+          id: Number(account?.id),
+          displayName: String(account?.displayName ?? account?.display_name ?? "").trim(),
+          status: String(account?.status || "").trim(),
+        }))
+        .filter((account) => Number.isSafeInteger(account.id) && account.id > 0 && account.displayName && account.status === "confirmed");
+      const accountNames = accounts.length
+        ? accounts.map((account) => account.displayName)
+        : (Array.isArray(room?.accountNames)
+          ? room.accountNames
+          : Array.isArray(room?.account_names)
+            ? room.account_names
+            : [])
+          .map((accountName) => String(accountName || "").trim())
+          .filter(Boolean);
+      return {
+        name: String(room?.name || room || "").trim(),
+        slotIndex: Number(room?.slotIndex ?? room?.slot_index ?? 0),
+        accounts,
+        accountNames: [...new Set(accountNames)],
+      };
+    })
     .filter((room) => {
       if (!room.name || seen.has(room.name)) return false;
       seen.add(room.name);
@@ -1845,6 +1863,18 @@ function liveDashboardAccountOptionsForRoom(roomName = "", historicalAccountName
   const historical = String(historicalAccountName || "").trim();
   if (historical && !accountNames.includes(historical)) accountNames.push(historical);
   return accountNames;
+}
+
+function liveDashboardAccountIdForRoom(roomName = "", accountName = "") {
+  const room = liveDashboardBindingState.rooms.find(
+    (candidate) => candidate.name === String(roomName || "").trim()
+  );
+  const account = (Array.isArray(room?.accounts) ? room.accounts : []).find(
+    (candidate) => candidate.displayName === String(accountName || "").trim()
+  );
+  return Number.isSafeInteger(Number(account?.id)) && Number(account.id) > 0
+    ? Number(account.id)
+    : null;
 }
 
 function currentLiveDashboardRoomId() {
@@ -1883,7 +1913,11 @@ function isCurrentLiveDashboardExecutor(executor = {}) {
   const expectedSourceType = liveDashboardPageSourceType();
   if (!expectedSourceType || executor.profileId !== liveDashboardProfileIdForSource({ sourceType: expectedSourceType })) return false;
   const source = liveDashboardBindingState.sources.find(
-    (item) => item.sourceType === expectedSourceType && item.roomName === executor.roomName && item.accountName === executor.accountName
+    (item) => item.sourceType === expectedSourceType && (
+      Number(executor.accountId) > 0 && Number(item.accountId) > 0
+        ? Number(executor.accountId) === Number(item.accountId)
+        : item.roomName === executor.roomName && item.accountName === executor.accountName
+    )
   );
   return liveDashboardPageMatchesSource(source || { sourceType: expectedSourceType }, executor);
 }
@@ -1896,8 +1930,9 @@ function currentLiveDashboardDataSource() {
     liveDashboardBindingState.sources.find(
       (source) =>
         source.sourceType === sourceType &&
-        source.roomName === executor.roomName &&
-        source.accountName === executor.accountName
+        (Number(executor.accountId) > 0 && Number(source.accountId) > 0
+          ? Number(executor.accountId) === Number(source.accountId)
+          : source.roomName === executor.roomName && source.accountName === executor.accountName)
     ) || null
   );
 }
@@ -2116,7 +2151,9 @@ function liveDashboardExecutorForSource(source = {}) {
       (executor) =>
         executor.profileId === profileId &&
         executor.roomName === source.roomName &&
-        executor.accountName === source.accountName
+        (Number(executor.accountId) > 0 && Number(source.accountId) > 0
+          ? Number(executor.accountId) === Number(source.accountId)
+          : executor.accountName === source.accountName)
     ) || null
   );
 }
@@ -3284,6 +3321,12 @@ function renderLiveDashboardSourceConfig() {
     ? liveDashboardSourceDraft.accountName
     : accountNames[0] || "";
   liveDashboardSourceDraft.accountName = selectedAccountName;
+  liveDashboardSourceDraft.accountId = liveDashboardAccountIdForRoom(
+    liveDashboardSourceDraft.roomName,
+    selectedAccountName
+  ) || (selectedSource?.accountName === selectedAccountName
+    ? Number(selectedSource.accountId) || null
+    : null);
   setLiveDashboardBindingOptions(
     refs.sourceAccount,
     accountNames.map((accountName) => ({ value: accountName, label: accountName })),
@@ -3376,6 +3419,7 @@ function openLiveDashboardSourceConfig({ source = null, isNew = false } = {}) {
     sourceType: selected?.sourceType || liveDashboardPageSourceType() || "compass",
     roomName: selected?.roomName || "",
     accountName: selected?.accountName || "",
+    accountId: Number(selected?.accountId) || null,
     pageUrl: selected?.pageUrl || "",
     executorInstanceId: executor?.id || "",
     bindingStatus: selected?.bindingStatus || "unbound",
@@ -3516,6 +3560,7 @@ async function saveLiveDashboardSourceConfig() {
   if (!refs) return;
   const roomName = String(refs.sourceRoom.value || "").trim();
   const accountName = String(refs.sourceAccount.value || "").trim();
+  const accountId = liveDashboardAccountIdForRoom(roomName, accountName);
   const sourceType = liveDashboardSourceDraft.sourceType;
   if (!roomName || !accountName) {
     refs.sourceConfigStatus.textContent = "请选择直播间和账号后再保存。";
@@ -3531,9 +3576,23 @@ async function saveLiveDashboardSourceConfig() {
   try {
     const sourceResponse = await sendRuntimeMessage({
       type: "LIVE_DASHBOARD_SOURCE_SAVE",
-      payload: { id: liveDashboardSourceDraft.id, sourceType, tags: [], roomName, accountName, pageUrl: location.href },
+      payload: {
+        id: liveDashboardSourceDraft.id,
+        sourceType,
+        tags: [],
+        roomName,
+        accountName,
+        ...(accountId ? { accountId } : {}),
+        pageUrl: location.href,
+      },
     });
-    const savedSource = sourceResponse.data?.source || { id: liveDashboardSourceDraft.id, sourceType, roomName, accountName };
+    const savedSource = sourceResponse.data?.source || {
+      id: liveDashboardSourceDraft.id,
+      sourceType,
+      roomName,
+      accountName,
+      ...(accountId ? { accountId } : {}),
+    };
     if (sourceType !== "shop") {
       const executor = liveDashboardExecutorForSource(savedSource);
       await sendRuntimeMessage({
@@ -3545,6 +3604,7 @@ async function saveLiveDashboardSourceConfig() {
           pageTitle: document.title,
           roomName,
           accountName,
+          accountId: Number(savedSource.accountId) || accountId || null,
           tabs: [sourceType === "qianchuan" ? "qianchuan_dashboard_structured" : "live_dashboard_structured"],
           followMode: "auto",
           scheduleMode: "half_hourly",
@@ -3598,6 +3658,7 @@ async function reconnectLiveDashboardBinding() {
           pageTitle: document.title,
           roomName: source.roomName,
           accountName: source.accountName,
+          accountId: Number(source.accountId) || null,
           tabs: [source.sourceType === "qianchuan" ? "qianchuan_dashboard_structured" : "live_dashboard_structured"],
           followMode: "auto",
           scheduleMode: "half_hourly",

@@ -8,6 +8,8 @@ import {
   History,
   Send,
   Settings,
+  UsersRound,
+  SlidersHorizontal,
   Table2,
 } from "lucide-react";
 
@@ -24,6 +26,8 @@ export function ScheduleToolbar({
   onOpenExport,
   onOpenShare,
   onOpenShareRecords,
+  onOpenAccounts,
+  onOpenSendConfigs,
   exportingSchedule,
   sharingSchedule,
 }) {
@@ -104,6 +108,12 @@ export function ScheduleToolbar({
         </Button>
         <Button variant="secondary" onClick={onOpenRoomSettings} icon={Settings}>
           直播间设置
+        </Button>
+        <Button variant="secondary" onClick={onOpenAccounts} icon={UsersRound}>
+          账号管理
+        </Button>
+        <Button variant="secondary" onClick={onOpenSendConfigs} icon={SlidersHorizontal}>
+          发送配置
         </Button>
         <Button
           variant="secondary"

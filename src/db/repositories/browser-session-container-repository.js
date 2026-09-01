@@ -35,6 +35,7 @@ function createBrowserSessionContainerRepository(pool) {
     sourceType,
     roomName,
     accountName,
+    accountId = null,
     containerId,
     deviceId = "",
     reservationToken = "",
@@ -51,6 +52,54 @@ function createBrowserSessionContainerRepository(pool) {
       [sourceType, roomName, accountName]
     );
     const existing = existingResult.rows[0] || null;
+    const normalizedAccountId = Number.isSafeInteger(Number(accountId)) && Number(accountId) > 0
+      ? Number(accountId)
+      : null;
+    if (normalizedAccountId) {
+      const accountIdentityResult = await client.query(
+        `
+          SELECT *
+          FROM browser_session_connections
+          WHERE source_type = $1
+            AND account_id = $2
+          FOR UPDATE
+        `,
+        [sourceType, normalizedAccountId]
+      );
+      const assigned = accountIdentityResult.rows[0] || null;
+      if (assigned && Number(assigned.connection_id) !== Number(existing?.connection_id)) {
+        const assignedOwnedByAnotherDevice =
+          assigned.owner_device_id && deviceId && assigned.owner_device_id !== deviceId;
+        if (
+          (assigned.container_id && assigned.container_id !== containerId) ||
+          assignedOwnedByAnotherDevice
+        ) {
+          return { status: "conflict", connection: assigned };
+        }
+        if (assigned.container_id) {
+          // 同一全局账号可被多个直播间引用；浏览器连接仍只有一条账号级身份。
+          return { status: "claimed", connection: assigned };
+        }
+        const claimedAccount = await client.query(
+          `
+            UPDATE browser_session_connections
+            SET container_id = $1,
+                owner_device_id = COALESCE(owner_device_id, NULLIF($2, '')),
+                rebound_at = NOW(),
+                reservation_token = NULL,
+                reservation_state = 'none',
+                updated_at = NOW()
+            WHERE connection_id = $3
+            RETURNING *
+          `,
+          [containerId, deviceId, assigned.connection_id]
+        );
+        return { status: "claimed", connection: claimedAccount.rows[0] || assigned };
+      }
+      if (existing?.account_id && Number(existing.account_id) !== normalizedAccountId) {
+        return { status: "conflict", connection: existing };
+      }
+    }
     const ownedByAnotherDevice =
       existing?.owner_device_id && deviceId && existing.owner_device_id !== deviceId;
     const normalizedReservationToken = String(reservationToken || "").trim();
@@ -62,7 +111,21 @@ function createBrowserSessionContainerRepository(pool) {
     }
 
     if (existing?.container_id) {
-      return { status: "claimed", connection: existing };
+      if (!normalizedAccountId || Number(existing.account_id) === normalizedAccountId) {
+        return { status: "claimed", connection: existing };
+      }
+      const rebound = await client.query(
+        `
+          UPDATE browser_session_connections
+          SET account_id = $1,
+              rebound_at = NOW(),
+              updated_at = NOW()
+          WHERE connection_id = $2
+          RETURNING *
+        `,
+        [normalizedAccountId, existing.connection_id]
+      );
+      return { status: "claimed", connection: rebound.rows[0] || existing };
     }
 
     const reservationState = String(existing?.reservation_state || "").trim();
@@ -85,6 +148,8 @@ function createBrowserSessionContainerRepository(pool) {
           UPDATE browser_session_connections
           SET container_id = $4,
             owner_device_id = COALESCE(owner_device_id, NULLIF($5, '')),
+            account_id = COALESCE($6::bigint, account_id),
+            rebound_at = CASE WHEN $6::bigint IS NULL THEN rebound_at ELSE NOW() END,
             reservation_token = NULL,
             reservation_state = 'none',
             page_url = CASE WHEN container_id IS NULL THEN '' ELSE page_url END,
@@ -95,7 +160,7 @@ function createBrowserSessionContainerRepository(pool) {
             AND account_name = $3
           RETURNING *
         `,
-        [sourceType, roomName, accountName, containerId, deviceId]
+        [sourceType, roomName, accountName, containerId, deviceId, normalizedAccountId]
       );
       return { status: "claimed", connection: refreshed.rows[0] || existing };
     }
@@ -103,12 +168,12 @@ function createBrowserSessionContainerRepository(pool) {
     const inserted = await client.query(
       `
         INSERT INTO browser_session_connections (
-          source_type, room_name, account_name, container_id, owner_device_id
+          source_type, room_name, account_name, account_id, rebound_at, container_id, owner_device_id
         )
-        VALUES ($1, $2, $3, $4, NULLIF($5, ''))
+        VALUES ($1, $2, $3, $4, CASE WHEN $4::bigint IS NULL THEN NULL ELSE NOW() END, $5, NULLIF($6, ''))
         RETURNING *
       `,
-      [sourceType, roomName, accountName, containerId, deviceId]
+      [sourceType, roomName, accountName, normalizedAccountId, containerId, deviceId]
     );
     return { status: "claimed", connection: inserted.rows[0] || null };
   }
@@ -163,6 +228,7 @@ function createBrowserSessionContainerRepository(pool) {
                   'container_label', container.label,
                   'container_mode', container.mode,
                   'extension_version', installation.extension_version,
+                  'capabilities', installation.capabilities,
                   'last_seen_at', installation.last_seen_at
                 )
                 ORDER BY installation.last_seen_at DESC
@@ -304,14 +370,17 @@ function createBrowserSessionContainerRepository(pool) {
       const savedInstallation = await pool.query(
         `
           INSERT INTO browser_plugin_installations (
-            id, container_id, device_id, extension_version, last_seen_at
+            id, container_id, device_id, extension_version, capabilities,
+            capabilities_reported_at, last_seen_at
           )
-          VALUES ($1, $2, NULLIF($3, ''), $4, NOW())
+          VALUES ($1, $2, NULLIF($3, ''), $4, $5::jsonb, NOW(), NOW())
           ON CONFLICT (id)
           DO UPDATE SET
             container_id = EXCLUDED.container_id,
             device_id = COALESCE(EXCLUDED.device_id, browser_plugin_installations.device_id),
             extension_version = EXCLUDED.extension_version,
+            capabilities = EXCLUDED.capabilities,
+            capabilities_reported_at = NOW(),
             last_seen_at = NOW(),
             updated_at = NOW()
           RETURNING *
@@ -321,6 +390,7 @@ function createBrowserSessionContainerRepository(pool) {
           installation.containerId,
           installation.deviceId || "",
           installation.extensionVersion,
+          JSON.stringify(installation.capabilities || []),
         ]
       );
       return {
@@ -426,6 +496,74 @@ function createBrowserSessionContainerRepository(pool) {
           LIMIT 1
         `,
         [connectionId]
+      );
+      return result.rows[0] || null;
+    },
+
+    async getAccountTargetRollout() {
+      const result = await pool.query(
+        `
+          SELECT enabled, enabled_at, updated_at
+          FROM browser_session_account_target_rollout
+          WHERE singleton = TRUE
+          LIMIT 1
+        `
+      );
+      return result.rows[0] || { enabled: false, enabled_at: null, updated_at: null };
+    },
+
+    async setAccountTargetRolloutEnabled(enabled) {
+      const result = await pool.query(
+        `
+          INSERT INTO browser_session_account_target_rollout (singleton, enabled, enabled_at)
+          VALUES (TRUE, $1, CASE WHEN $1 THEN NOW() ELSE NULL END)
+          ON CONFLICT (singleton)
+          DO UPDATE SET
+            enabled = EXCLUDED.enabled,
+            enabled_at = CASE WHEN EXCLUDED.enabled THEN NOW() ELSE NULL END,
+            updated_at = NOW()
+          RETURNING *
+        `,
+        [Boolean(enabled)]
+      );
+      return result.rows[0] || null;
+    },
+
+    async listAccountTargetDevices() {
+      const result = await pool.query(
+        `
+          SELECT
+            device.id AS device_id,
+            installation.id AS installation_id,
+            installation.capabilities,
+            installation.capabilities_reported_at,
+            connection.connection_id,
+            connection.account_id,
+            connection.rebound_at,
+            connection.account_target_smoke_at
+          FROM browser_session_devices AS device
+          JOIN browser_plugin_installations AS installation
+            ON installation.device_id = device.id
+          LEFT JOIN browser_session_connections AS connection
+            ON connection.owner_device_id = device.id
+          WHERE device.status = 'authorized'
+          ORDER BY device.id, installation.last_seen_at DESC, connection.updated_at DESC NULLS LAST
+        `
+      );
+      return result.rows;
+    },
+
+    async markAccountTargetSmoke({ connectionId, deviceId }) {
+      const result = await pool.query(
+        `
+          UPDATE browser_session_connections
+          SET account_target_smoke_at = NOW(), updated_at = NOW()
+          WHERE connection_id = $1
+            AND owner_device_id = $2
+            AND account_id IS NOT NULL
+          RETURNING *
+        `,
+        [connectionId, deviceId]
       );
       return result.rows[0] || null;
     },
@@ -615,6 +753,7 @@ function createBrowserSessionContainerRepository(pool) {
       sourceType,
       roomName,
       accountName,
+      accountId = null,
       containerId,
       deviceId = "",
       reservationToken = "",
@@ -624,6 +763,7 @@ function createBrowserSessionContainerRepository(pool) {
           sourceType,
           roomName,
           accountName,
+          accountId,
           containerId,
           deviceId,
           reservationToken,
@@ -635,6 +775,7 @@ function createBrowserSessionContainerRepository(pool) {
       sourceType,
       roomName,
       accountName,
+      accountId = null,
       containerId,
       deviceId = "",
       reservationToken = "",
@@ -658,6 +799,7 @@ function createBrowserSessionContainerRepository(pool) {
           sourceType,
           roomName,
           accountName,
+          accountId,
           containerId,
           deviceId,
           reservationToken,
@@ -890,13 +1032,15 @@ function createBrowserSessionContainerRepository(pool) {
             installation_id, device_id, executor_instance_id, profile_id,
             room_name, account_name, schedule_entry_id, trigger_type,
             status, failure_node, error_message, extension_version,
-            attempted_at, details
+            attempted_at, details, connection_id, account_id,
+            target_sheet_id, target_revision, match_basis, selection_mode, captured_at
           )
           VALUES (
             $1, $2, $3, $4,
             $5, $6, $7, $8,
             $9, $10, $11, $12,
-            $13, $14::jsonb
+            $13, $14::jsonb, $15, $16,
+            $17, $18, $19, $20, $21
           )
           RETURNING *
         `,
@@ -915,6 +1059,13 @@ function createBrowserSessionContainerRepository(pool) {
           input.extensionVersion,
           input.attemptedAt,
           JSON.stringify(input.details || {}),
+          input.connectionId || null,
+          input.accountId || null,
+          input.targetSheetId || null,
+          input.targetRevision ?? null,
+          input.matchBasis || null,
+          input.selectionMode || null,
+          input.capturedAt || null,
         ]
       );
       return result.rows[0] || null;

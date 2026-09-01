@@ -11,6 +11,7 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
   assert.deepEqual(migrationGroupNames(MIGRATION_GROUPS), [
     "snapshots",
     "schedule",
+    "schedule_configuration",
     "live_data",
     "daily_handoffs",
     "qianchuan_data",
@@ -21,6 +22,7 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     "collaboration",
     "quick_replies",
     "sheet_lifecycle",
+    "live_account_intervals",
     "sheet_input_versioning",
     "actual_data_sheet_foundation",
     "sheet_day_projection",
@@ -42,6 +44,9 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
   assert.match(joinedSql, /schedule overlap preflight failed/i);
   assert.match(joinedSql, /CREATE EXTENSION IF NOT EXISTS btree_gist/i);
   assert.match(joinedSql, /schedule_entries_room_time_excl/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS live_accounts/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS schedule_room_accounts/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS schedule_send_configs/i);
   assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS schedule_projection_tasks/i);
   assert.match(joinedSql, /schedule_projection_tasks_claim_idx/i);
   assert.match(joinedSql, /last_error_code TEXT/i);
@@ -64,6 +69,11 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     joinedSql,
     /UPDATE qianchuan_data_sheets\s+SET live_data_sheet_id = NULL/i
   );
+  assert.match(joinedSql, /actual_interval_confirmed_at TIMESTAMPTZ/i);
+  assert.match(joinedSql, /live_data_sheets_confirmed_account_interval_idx/i);
+  assert.match(joinedSql, /browser_session_connections_source_account_uidx/i);
+  assert.match(joinedSql, /browser_session_account_target_rollout/i);
+  assert.match(joinedSql, /account_target_smoke_at TIMESTAMPTZ/i);
 });
 
 test("迁移分组展平时拒绝重复名称和空迁移", () => {

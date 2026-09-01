@@ -410,7 +410,7 @@ function createSheetInputAdoptionService({
       });
     }
     try {
-      await validatePluginSubmission({ captureContext, sheet });
+      await validatePluginSubmission({ captureContext, sheet, input });
     } catch (error) {
       const review = await persistReviewCandidate({
         submission: { ...input, sheetType, sourceType: "plugin_auto" },

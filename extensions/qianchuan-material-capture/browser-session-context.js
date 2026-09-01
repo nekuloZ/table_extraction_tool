@@ -20,6 +20,11 @@
     return Number.isInteger(connectionId) && connectionId > 0 ? connectionId : null;
   }
 
+  function normalizeOptionalAccountId(value) {
+    const accountId = Number(value);
+    return Number.isSafeInteger(accountId) && accountId > 0 ? accountId : null;
+  }
+
   function createBrowserSessionCredential() {
     const bytes = new Uint8Array(24);
     if (!globalThis.crypto?.getRandomValues) {
@@ -114,6 +119,7 @@
     const roomName = normalizeText(source.roomName);
     const accountName = normalizeText(source.accountName);
     const connectionId = normalizeOptionalConnectionId(source.connectionId);
+    const accountId = normalizeOptionalAccountId(source.accountId);
     if (!SUPPORTED_SOURCE_TYPES.has(sourceType)) {
       throw new Error("不支持的数据来源");
     }
@@ -127,6 +133,7 @@
       roomName,
       accountName,
       ...(connectionId ? { connectionId } : {}),
+      ...(accountId ? { accountId } : {}),
       // 设备凭据只用于工作台鉴权，绝不渲染到插件 UI 或持久化到业务数据。
       ...(includeDeviceCredential && current.deviceCredential
         ? { deviceCredential: current.deviceCredential }
@@ -144,6 +151,7 @@
     createBrowserSessionContext,
     createBrowserSessionCredential,
     normalizeOptionalConnectionId,
+    normalizeOptionalAccountId,
     normalizeBrowserSessionContext,
   };
 });
