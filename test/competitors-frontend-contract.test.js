@@ -141,6 +141,9 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   }
   assert.match(table, /PencilLine|备注/);
   assert.match(table, /ChevronDown|ChevronUp/);
+  assert.match(table, /flex min-w-0 items-start gap-1\.5/);
+  assert.match(table, /min-w-0 flex-1 break-words font-semibold leading-5 text-ed-ink">\{row\.displayName\}/);
+  assert.doesNotMatch(table, /min-w-0 truncate font-semibold text-ed-ink">\{row\.displayName\}/);
   assert.doesNotMatch(table, /label: "证据"/);
   for (const [key, label] of [
     ["totalExposedViewers", "曝光"],

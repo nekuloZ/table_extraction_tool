@@ -163,8 +163,8 @@ function CompetitorIdentityCell({ row, classificationState, onToggleEvidence, is
     <span className="flex min-w-0 items-start gap-2">
       <ProfileAvatar src={row.profileAvatar} name={row.displayName} />
       <span className="min-w-0 flex-1 leading-tight">
-        <span className="flex min-w-0 items-center gap-1.5">
-          <strong className="min-w-0 truncate font-semibold text-ed-ink">{row.displayName}</strong>
+        <span className="flex min-w-0 items-start gap-1.5">
+          <strong className="min-w-0 flex-1 break-words font-semibold leading-5 text-ed-ink">{row.displayName}</strong>
           {hasEvidence ? (
             <button
               type="button"
