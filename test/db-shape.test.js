@@ -170,6 +170,7 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
     "sheet_lifecycle",
     "live_account_intervals",
     "sheet_input_versioning",
+    "plugin_capture_lifecycle",
     "actual_data_sheet_foundation",
     "sheet_day_projection",
     "comparison_accounts",
