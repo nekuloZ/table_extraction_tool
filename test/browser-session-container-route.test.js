@@ -80,6 +80,37 @@ test("浏览器会话 API 透传连接归属冲突", async () => {
     .expect(({ body }) => assert.match(body.error, /已归属/));
 });
 
+test("浏览器会话 API 提供账号目标灰度状态与受保护开关", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    browserSessionContainerRouter: createBrowserSessionContainersRouter({
+      service: {
+        async getAccountTargetRollout() {
+          calls.push(["get"]);
+          return { enabled: false, readiness: { ready: false } };
+        },
+        async setAccountTargetRolloutEnabled(input) {
+          calls.push(["set", input]);
+          return { enabled: input.enabled, readiness: { ready: true } };
+        },
+      },
+    }),
+  });
+
+  await request(app)
+    .get("/api/browser-sessions/account-target-rollout")
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.enabled, false));
+  await request(app)
+    .post("/api/browser-sessions/account-target-rollout")
+    .send({ enabled: true })
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.enabled, true));
+
+  assert.deepEqual(calls, [["get"], ["set", { enabled: true }]]);
+});
+
 
 test("浏览器会话 API 支持心跳并透传安装实例 ID", async () => {
   const calls = [];

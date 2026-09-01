@@ -23,6 +23,7 @@
       if (!["compass", "qianchuan", "shop"].includes(sourceType)) return null;
       return normalizeLiveDashboardDataSource({
         connectionId: connection.connectionId,
+        accountId: connection.accountId,
         sourceType,
         roomName: connection.roomName,
         accountName: connection.accountName,
@@ -123,12 +124,21 @@
           method: "POST",
           body: captureContext,
         });
+        const confirmedCaptureContext = {
+          ...captureContext,
+          // 账号级连接可被多个直播间引用。会话租约保持连接的规范旧范围，
+          // 实际写入目标则由服务端用 accountId + capturedAt 重新判定。
+          roomName: String(connection?.roomName || captureContext.roomName || ""),
+          accountName: String(connection?.accountName || captureContext.accountName || ""),
+          ...(Number(connection?.connectionId) > 0 ? { connectionId: Number(connection.connectionId) } : {}),
+          ...(Number(connection?.accountId) > 0 ? { accountId: Number(connection.accountId) } : {}),
+        };
         await saveBrowserSessionDeviceStatus({
           status: "claimed",
           device: (await getBrowserSessionDeviceStatus()).device,
           error: null,
         });
-        return { source: boundSource, captureContext, connection, lease };
+        return { source: boundSource, captureContext: confirmedCaptureContext, connection, lease };
       } catch (error) {
         const deviceStatus = await getBrowserSessionDeviceStatus();
         await saveBrowserSessionDeviceStatus({

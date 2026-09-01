@@ -65,3 +65,14 @@ test("插件设置提供独立浏览器容器的状态和创建入口", () => {
   assert.match(script, /BROWSER_SESSION_CONTAINER_CLEAR_CACHE/);
   assert.match(script, /profileCacheCleanup/);
 });
+
+test("新版罗盘上传以账号和采集时刻解析直播数据单，并显式声明能力", () => {
+  const controller = read("browser-session-controller.js");
+  const autoSubmission = read("live-dashboard-auto-submission-controller.js");
+  const context = read("browser-session-context.js");
+  assert.match(controller, /account_target_v1/);
+  assert.match(autoSubmission, /\/api\/live-data-sheets\/plugin-targets\/resolve/);
+  assert.match(autoSubmission, /\/api\/live-data-sheets\/plugin-targets\/smoke/);
+  assert.match(autoSubmission, /account_target_manual_required/);
+  assert.match(context, /accountId/);
+});

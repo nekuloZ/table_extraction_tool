@@ -23,6 +23,7 @@ const emptyShift = {
   hostNames: [],
   streamerId: null,
   hostNameSnapshot: "",
+  accountId: null,
   accountName: "",
   notes: "",
 };
@@ -41,16 +42,19 @@ function readTimeInputMinute(value) {
   return Number.isFinite(minute) ? minute : null;
 }
 
-function accountOptionsForRoom(rooms, roomName, currentAccountName = "") {
-  const configured =
-    rooms.find((room) => room.name === roomName)?.accountNames || [];
-  return [
-    ...new Set(
-      [...configured, currentAccountName]
-        .map((name) => String(name || "").trim())
-        .filter(Boolean)
-    ),
-  ];
+function accountOptionsForRoom(rooms, roomName, currentAccountId = null, currentAccountName = "") {
+  const configured = (rooms.find((room) => room.name === roomName)?.accounts || [])
+    .filter((account) => account.status === "confirmed")
+    .map((account) => ({ id: Number(account.id), displayName: String(account.displayName || "").trim() }))
+    .filter((account) => Number.isSafeInteger(account.id) && account.id > 0 && account.displayName);
+  const currentName = String(currentAccountName || "").trim();
+  if (
+    currentName &&
+    !configured.some((account) => Number(account.id) === Number(currentAccountId) || account.displayName === currentName)
+  ) {
+    configured.push({ id: null, displayName: currentName, legacy: true });
+  }
+  return configured;
 }
 
 function validateShiftForm(form, { requireCorrectionReason = false } = {}) {
@@ -113,6 +117,7 @@ function draftFingerprint(form) {
     startMinute: Number.isInteger(form.startMinute) ? form.startMinute : null,
     endMinute: Number.isInteger(form.endMinute) ? form.endMinute : null,
     hostNames: Array.isArray(form.hostNames) ? form.hostNames : [],
+    accountId: Number(form.accountId) || null,
     accountName: form.accountName || "",
     notes: form.notes || "",
     correctionReason: form.correctionReason || "",
@@ -316,9 +321,10 @@ export function ShiftEditor({
         hostNames: selectedStreamer ? [selectedStreamer.name] : [],
         streamerId: selectedStreamer ? selectedStreamer.id : null,
         hostNameSnapshot: selectedStreamer ? selectedStreamer.name : "",
-        accountName: accountOptionsForRoom(rooms, value).includes(prev.accountName)
-          ? prev.accountName
-          : "",
+        ...(accountOptionsForRoom(rooms, value, prev.accountId, prev.accountName)
+          .some((account) => Number(account.id) === Number(prev.accountId))
+          ? {}
+          : { accountId: null, accountName: "" }),
       };
     });
   };
@@ -405,6 +411,7 @@ export function ShiftEditor({
   const activeRoomAccountOptions = accountOptionsForRoom(
     rooms,
     form.roomName,
+    form.id ? form.accountId : null,
     form.id ? form.accountName : ""
   );
   const durationMinutes = Number(form.endMinute) - Number(form.startMinute);

@@ -300,6 +300,13 @@ async function recordBrowserSessionUploadAttempt(input = {}) {
       roomName: input.roomName || "",
       accountName: input.accountName || "",
       scheduleEntryId: input.scheduleEntryId || null,
+      connectionId: input.connectionId || null,
+      accountId: input.accountId || null,
+      targetSheetId: input.targetSheetId || input.sheetId || null,
+      targetRevision: input.targetRevision ?? null,
+      matchBasis: input.matchBasis || "",
+      selectionMode: input.selectionMode || "",
+      capturedAt: input.snapshotCapturedAt || input.capturedAt || null,
       triggerType: input.triggerType || "",
       status: input.status || "failed",
       failureNode: input.failureNode || "",
@@ -363,12 +370,16 @@ function liveDashboardSubmissionScope(executor = {}) {
 async function liveDashboardSourceForExecutor(executor = {}) {
   const scope = liveDashboardSubmissionScope(executor);
   const sourceType = liveDashboardSourceTypeForProfile(executor.profileId);
-  const source = (await getLiveDashboardDataSources()).find(
-    (item) =>
-      item.sourceType === sourceType &&
-      item.roomName === scope.roomName &&
-      item.accountName === scope.accountName
-  );
+  const accountId = Number(executor.accountId);
+  const sources = await getLiveDashboardDataSources();
+  const source = (Number.isSafeInteger(accountId) && accountId > 0
+    ? sources.find((item) => item.sourceType === sourceType && Number(item.accountId) === accountId)
+    : null) || sources.find(
+      (item) =>
+        item.sourceType === sourceType &&
+        item.roomName === scope.roomName &&
+        item.accountName === scope.accountName
+    );
   if (!source) {
     throw new Error(
       sourceType === "qianchuan"
@@ -473,14 +484,17 @@ async function submitVersionedInput({
   basePatch,
   rawPayload,
   sourceMetadata,
+  operation: suppliedOperation = null,
 }) {
-  const businessDate = String(sheet.businessDate || sheet.business_date || "").trim();
-  const authorized = await requestJson(
-    `${route}/input-submission-targets?date=${encodeURIComponent(businessDate)}`
-  );
-  const operation = (authorized?.targets || []).find(
-    (candidate) => Number(candidate.sheetId) === Number(sheet.id)
-  );
+  const operation = suppliedOperation || await (async () => {
+    const businessDate = String(sheet.businessDate || sheet.business_date || "").trim();
+    const authorized = await requestJson(
+      `${route}/input-submission-targets?date=${encodeURIComponent(businessDate)}`
+    );
+    return (authorized?.targets || []).find(
+      (candidate) => Number(candidate.sheetId) === Number(sheet.id)
+    );
+  })();
   if (!operation?.token || !operation?.submissionKey || !operation?.inputSchemaVersion) {
     throw new Error("服务端未签发当前数据单的插件输入凭据，请刷新后重试");
   }
@@ -495,6 +509,35 @@ async function submitVersionedInput({
       evidence: await payloadEvidence(rawPayload),
       sourceMetadata,
     },
+  });
+}
+
+async function resolveLiveDashboardAccountTarget({ captureContext, capturedAt }) {
+  return requestJson("/api/live-data-sheets/plugin-targets/resolve", {
+    method: "POST",
+    body: { captureContext, capturedAt },
+  });
+}
+
+function selectLiveDashboardAccountTarget({ resolution, requestedSheetId, isManual }) {
+  if (!resolution?.rollout?.enabled) return null;
+  if (resolution.status === "auto_targeted" && resolution.target) return resolution.target;
+  if (isManual) {
+    const selected = (resolution.candidates || []).find(
+      (candidate) => Number(candidate.sheetId) === Number(requestedSheetId)
+    );
+    if (selected) return selected;
+  }
+  throw autoUploadError(
+    "account_target_manual_required",
+    "当前账号在采集时刻没有唯一匹配的数据单，请在工作台选择实际数据单后重试"
+  );
+}
+
+async function recordLiveDashboardAccountTargetSmoke({ captureContext, selectionToken }) {
+  return requestJson("/api/live-data-sheets/plugin-targets/smoke", {
+    method: "POST",
+    body: { captureContext, selectionToken },
   });
 }
 
@@ -566,6 +609,31 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
     const { captureContext } = await claimLiveDashboardConnection(source);
     let savedSheet;
     let sheetId;
+    let accountTarget = null;
+    let accountTargetSmokePending = false;
+    if (!isQianchuan) {
+      failureNode = "resolve_account_target";
+      const resolution = await resolveLiveDashboardAccountTarget({
+        captureContext,
+        capturedAt: snapshot.capturedAt || submittedAt,
+      });
+      accountTarget = selectLiveDashboardAccountTarget({
+        resolution,
+        requestedSheetId: targetSheet?.id,
+        isManual,
+      });
+      if (accountTarget) {
+        targetSheet = {
+          ...(targetSheet || {}),
+          id: accountTarget.sheetId,
+          revision: accountTarget.revision,
+          businessDate: accountTarget.businessDate,
+          startMinute: accountTarget.startMinute,
+          endMinute: accountTarget.endMinute,
+          segmentNo: accountTarget.segmentNo,
+        };
+      }
+    }
     if (isQianchuan) {
       failureNode = "find_data_sheet";
       const sheet = targetSheet || await findQianchuanDataSheetForSchedule(schedule);
@@ -608,7 +676,13 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       });
     } else {
       failureNode = "find_data_sheet";
-      const sheet = targetSheet || await findLiveDataSheetForSchedule(schedule);
+      const sheet = accountTarget
+        ? {
+          id: accountTarget.sheetId,
+          revision: accountTarget.revision,
+          businessDate: accountTarget.businessDate,
+        }
+        : targetSheet || await findLiveDataSheetForSchedule(schedule);
       sheetId = Number(sheet.id);
       failureNode = "upload_data_sheet";
       const rawPayload = LiveDashboardSubmission.buildStructuredImportPayload({
@@ -625,12 +699,32 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
             sheet,
             basePatch: metrics,
         rawPayload,
-        sourceMetadata: {
-          pluginVersion: browserExtensionVersion(),
-          capturedAt: snapshot.capturedAt || submittedAt,
-          executionContext: { triggerType, captureContext },
-        },
-      });
+          sourceMetadata: {
+            pluginVersion: browserExtensionVersion(),
+            capturedAt: snapshot.capturedAt || submittedAt,
+            executionContext: {
+              triggerType,
+              captureContext,
+              ...(accountTarget
+                ? {
+                  accountTarget: {
+                    selectionToken: accountTarget.selectionToken,
+                    capturedAt: snapshot.capturedAt || submittedAt,
+                  },
+                }
+                : {}),
+            },
+          },
+          ...(accountTarget
+            ? {
+              operation: {
+                token: accountTarget.operationToken,
+                submissionKey: accountTarget.submissionKey,
+                inputSchemaVersion: accountTarget.inputSchemaVersion,
+              },
+            }
+            : {}),
+        });
     }
     const importResult = savedSheet || {};
     const importedSheet = importResult.sheet || importResult;
@@ -646,6 +740,16 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       });
     }
     const savedStatus = String(importedSheet?.status || "needs_review");
+    if (accountTarget && !importResult.pending && !importResult.protected) {
+      try {
+        await recordLiveDashboardAccountTargetSmoke({
+          captureContext,
+          selectionToken: accountTarget.selectionToken,
+        });
+      } catch (_error) {
+        accountTargetSmokePending = true;
+      }
+    }
     return await saveSubmission({
       status: importResult.protected ? "protected" : "submitted",
       sheetId,
@@ -655,6 +759,16 @@ async function submitLiveDashboardSchedule({ executor, schedule, state, triggerT
       actualEndAt,
       snapshotCapturedAt: String(snapshot.capturedAt || ""),
       submittedAt,
+      ...(accountTarget
+        ? {
+          accountId: Number(captureContext.accountId) || null,
+          connectionId: Number(captureContext.connectionId) || null,
+          targetRevision: accountTarget.revision,
+          matchBasis: accountTarget.matchBasis,
+          selectionMode: "account_target_v1",
+          accountTargetSmokePending,
+        }
+        : {}),
       updatedAt: new Date().toISOString(),
       sheetStatus: savedStatus,
     });
@@ -906,6 +1020,12 @@ async function runScheduledLiveDashboardSubmissions() {
       const finalized = await finalizeLiveDashboardSubmissionAttempt(attempt, {
         status: result.status || result.phase || "submitted",
         sheetId: result.sheetId || targetSheet.id,
+        targetSheetId: result.sheetId || targetSheet.id,
+        connectionId: result.connectionId || null,
+        accountId: result.accountId || null,
+        targetRevision: result.targetRevision ?? null,
+        matchBasis: result.matchBasis || "",
+        selectionMode: result.selectionMode || "",
         scheduledEndAt: result.scheduledEndAt || "",
         snapshotCapturedAt: result.snapshotCapturedAt || state.snapshot?.capturedAt || "",
         errorMessage: "",

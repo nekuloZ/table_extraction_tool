@@ -8,6 +8,9 @@ const {
 const {
   createScheduleStreamerRepository,
 } = require("./schedule-streamer-repository");
+const {
+  createScheduleConfigurationRepository,
+} = require("./schedule-configuration-repository");
 
 async function replaceScheduleGroup(client, group) {
   await client.query(
@@ -85,10 +88,31 @@ function createScheduleRepository(pool) {
     ...createScheduleMutationRepository(pool),
     ...createScheduleProjectionTaskRepository(pool),
     ...createScheduleStreamerRepository(pool),
+    ...createScheduleConfigurationRepository(pool),
     async listRooms() {
       const result = await pool.query(
         `
-          SELECT slot_index, name, lark_chat_id, account_names, revision
+          SELECT
+            slot_index,
+            name,
+            lark_chat_id,
+            account_names,
+            product_name,
+            revision,
+            COALESCE((
+              SELECT jsonb_agg(
+                jsonb_build_object(
+                  'id', account.id,
+                  'displayName', account.display_name,
+                  'status', account.status
+                )
+                ORDER BY room_account.sort_order, account.id
+              )
+              FROM schedule_room_accounts AS room_account
+              JOIN live_accounts AS account ON account.id = room_account.account_id
+              WHERE room_account.room_id = schedule_rooms.slot_index
+                AND account.merged_into_account_id IS NULL
+            ), '[]'::jsonb) AS live_accounts
           FROM schedule_rooms
           ORDER BY slot_index
         `
@@ -99,7 +123,27 @@ function createScheduleRepository(pool) {
     async findRoomByName(name) {
       const result = await pool.query(
         `
-          SELECT slot_index, name, lark_chat_id, account_names, revision
+          SELECT
+            slot_index,
+            name,
+            lark_chat_id,
+            account_names,
+            product_name,
+            revision,
+            COALESCE((
+              SELECT jsonb_agg(
+                jsonb_build_object(
+                  'id', account.id,
+                  'displayName', account.display_name,
+                  'status', account.status
+                )
+                ORDER BY room_account.sort_order, account.id
+              )
+              FROM schedule_room_accounts AS room_account
+              JOIN live_accounts AS account ON account.id = room_account.account_id
+              WHERE room_account.room_id = schedule_rooms.slot_index
+                AND account.merged_into_account_id IS NULL
+            ), '[]'::jsonb) AS live_accounts
           FROM schedule_rooms
           WHERE LOWER(BTRIM(name)) = LOWER(BTRIM($1))
           LIMIT 1
@@ -113,7 +157,7 @@ function createScheduleRepository(pool) {
       return withTransaction(pool, async (client) => {
         const current = await client.query(
           `
-            SELECT slot_index, name, lark_chat_id, account_names, revision
+            SELECT slot_index, name, lark_chat_id, account_names, product_name, revision
             FROM schedule_rooms
             WHERE slot_index = $1
             FOR UPDATE
@@ -126,18 +170,56 @@ function createScheduleRepository(pool) {
         }
         const nextName =
           patch.name === undefined ? currentRoom.name : patch.name;
-        const nextLarkChatId =
-          patch.larkChatId === undefined
-            ? currentRoom.lark_chat_id || ""
-            : patch.larkChatId;
-        const nextAccountNames =
-          patch.accountNames === undefined
-            ? currentRoom.account_names || []
-            : patch.accountNames;
-        const nextAccountKeys = new Set(nextAccountNames.map(accountKey));
-        const removedAccountKeys = (currentRoom.account_names || [])
-          .map(accountKey)
-          .filter((accountName) => accountName && !nextAccountKeys.has(accountName));
+        const nextProductName =
+          patch.productName === undefined
+            ? currentRoom.product_name || ""
+            : patch.productName;
+        let nextAccounts = null;
+        let currentAccounts = [];
+        if (patch.accountIds !== undefined) {
+          const currentAccountsResult = await client.query(
+            `
+              SELECT account.id, account.display_name
+              FROM schedule_room_accounts AS room_account
+              JOIN live_accounts AS account ON account.id = room_account.account_id
+              WHERE room_account.room_id = $1
+              ORDER BY room_account.sort_order, account.id
+              FOR UPDATE
+            `,
+            [slotIndex]
+          );
+          currentAccounts = currentAccountsResult.rows;
+          if (patch.accountIds.length) {
+            const configuredAccounts = await client.query(
+              `
+                SELECT id, display_name, normalized_name, status
+                FROM live_accounts
+                WHERE id = ANY($1::bigint[])
+                  AND merged_into_account_id IS NULL
+                FOR SHARE
+              `,
+              [patch.accountIds]
+            );
+            if (configuredAccounts.rows.length !== patch.accountIds.length) {
+              const error = new Error("选择的直播账号不存在或已合并，请刷新后重试");
+              error.status = 409;
+              error.expose = true;
+              error.code = "LIVE_ACCOUNT_STALE";
+              throw error;
+            }
+            const byId = new Map(
+              configuredAccounts.rows.map((account) => [Number(account.id), account])
+            );
+            nextAccounts = patch.accountIds.map((id) => byId.get(Number(id)));
+          } else {
+            nextAccounts = [];
+          }
+        }
+        const nextAccountIds = new Set((nextAccounts || currentAccounts).map((account) => Number(account.id)));
+        const removedAccountKeys = currentAccounts
+          .filter((account) => !nextAccountIds.has(Number(account.id)))
+          .map((account) => accountKey(account.display_name))
+          .filter(Boolean);
         if (removedAccountKeys.length) {
           const futureEntries = await client.query(
             `
@@ -160,20 +242,41 @@ function createScheduleRepository(pool) {
           );
           if (futureEntries.rows.length) throw accountInUseError(futureEntries.rows);
         }
+        if (nextAccounts) {
+          await client.query(
+            "DELETE FROM schedule_room_accounts WHERE room_id = $1",
+            [slotIndex]
+          );
+          for (let index = 0; index < nextAccounts.length; index += 1) {
+            await client.query(
+              `
+                INSERT INTO schedule_room_accounts (room_id, account_id, sort_order)
+                VALUES ($1, $2, $3)
+              `,
+              [slotIndex, nextAccounts[index].id, index]
+            );
+          }
+        }
         const updated = await client.query(
           `
             UPDATE schedule_rooms
             SET
               name = $1,
-              lark_chat_id = $2,
-              account_names = $3,
+              product_name = $2,
               updated_at = NOW(), revision = revision + 1
-            WHERE slot_index = $4
-            RETURNING slot_index, name, lark_chat_id, account_names, revision
+            WHERE slot_index = $3
+            RETURNING slot_index, name, lark_chat_id, account_names, product_name, revision
           `,
-          [nextName, nextLarkChatId, JSON.stringify(nextAccountNames), slotIndex]
+          [nextName, nextProductName, slotIndex]
         );
-        return updated.rows[0];
+        return {
+          ...updated.rows[0],
+          live_accounts: (nextAccounts || currentAccounts).map((account) => ({
+            id: Number(account.id),
+            displayName: account.display_name,
+            status: account.status || "candidate",
+          })),
+        };
       });
     },
 
@@ -275,7 +378,27 @@ function createScheduleRepository(pool) {
     async findRoomById(slotIndex) {
       const result = await pool.query(
         `
-          SELECT slot_index, name, lark_chat_id, account_names, revision
+          SELECT
+            slot_index,
+            name,
+            lark_chat_id,
+            account_names,
+            product_name,
+            revision,
+            COALESCE((
+              SELECT jsonb_agg(
+                jsonb_build_object(
+                  'id', account.id,
+                  'displayName', account.display_name,
+                  'status', account.status
+                )
+                ORDER BY room_account.sort_order, account.id
+              )
+              FROM schedule_room_accounts AS room_account
+              JOIN live_accounts AS account ON account.id = room_account.account_id
+              WHERE room_account.room_id = schedule_rooms.slot_index
+                AND account.merged_into_account_id IS NULL
+            ), '[]'::jsonb) AS live_accounts
           FROM schedule_rooms
           WHERE slot_index = $1
           LIMIT 1

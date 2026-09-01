@@ -3,6 +3,9 @@ const {
   buildScheduleLockScopes,
   projectionTaskKeys,
 } = require("../../domain/schedule-mutation");
+const {
+  createAccountIntervalRepository,
+} = require("./account-interval-repository");
 
 function dayLockKey(businessDate) {
   const date = new Date(`${businessDate}T12:00:00Z`);
@@ -30,6 +33,7 @@ function entryParams(entry) {
     entry.endMinute,
     JSON.stringify(entry.hostNames || []),
     entry.accountName || null,
+    entry.accountId ?? null,
     entry.operatorName || null,
     entry.operatorHandoffMinute ?? null,
     entry.handoffOperatorName || null,
@@ -81,8 +85,12 @@ function createScheduleMutationRepository(pool) {
           const initialEntries = await loadEntriesForScope(client, entryIds);
           await lockEntryIds(client, entryIds);
           await lockScheduleScopes(client, [...entries, ...initialEntries]);
+          const accountIntervalRepository = createAccountIntervalRepository(client);
 
           const commands = {
+          async assertAccountIntervals(input) {
+            return accountIntervalRepository.assertAvailable(input);
+          },
           async getEntry(id) {
             const result = await client.query(
               `
@@ -165,16 +173,18 @@ function createScheduleMutationRepository(pool) {
           },
 
           async createEntry(entry) {
+            await commands.assertAccountIntervals({ scheduleEntries: [entry] });
             const result = await client.query(
               `
                 INSERT INTO schedule_entries (
                   schedule_date, room_id, room_name, room_name_snapshot,
                   streamer_id, host_name_snapshot,
                   start_minute, end_minute, host_names, account_name,
+                  account_id,
                   operator_name, operator_handoff_minute, handoff_operator_name,
                   notes, source
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
                 RETURNING *
               `,
               entryParams(entry)
@@ -183,6 +193,10 @@ function createScheduleMutationRepository(pool) {
           },
 
           async updateEntry(id, entry, expectedRevision) {
+            await commands.assertAccountIntervals({
+              scheduleEntries: [{ ...entry, id }],
+              excludeScheduleEntryIds: [id],
+            });
             const result = await client.query(
               `
                 UPDATE schedule_entries
@@ -197,14 +211,15 @@ function createScheduleMutationRepository(pool) {
                   end_minute = $7,
                   host_names = $8,
                   account_name = $9,
-                  operator_name = $10,
-                  operator_handoff_minute = $11,
-                  handoff_operator_name = $12,
-                  notes = $13,
-                  source = $14,
+                  account_id = $10,
+                  operator_name = $11,
+                  operator_handoff_minute = $12,
+                  handoff_operator_name = $13,
+                  notes = $14,
+                  source = $15,
                   updated_at = NOW(),
                   revision = revision + 1
-                WHERE id = $15 AND revision = $16
+                WHERE id = $16 AND revision = $17
                   AND cancelled_at IS NULL
                 RETURNING *
               `,
@@ -218,6 +233,7 @@ function createScheduleMutationRepository(pool) {
                 entry.endMinute,
                 JSON.stringify(entry.hostNames || []),
                 entry.accountName || null,
+                entry.accountId ?? null,
                 entry.operatorName || null,
                 entry.operatorHandoffMinute ?? null,
                 entry.handoffOperatorName || null,
@@ -360,6 +376,10 @@ function createScheduleMutationRepository(pool) {
               );
             }
 
+            await commands.assertAccountIntervals({
+              scheduleEntries: [{ ...entry, id }],
+              excludeScheduleEntryIds: [id],
+            });
             const updatedResult = await client.query(
               `
                 UPDATE schedule_entries
@@ -374,12 +394,13 @@ function createScheduleMutationRepository(pool) {
                   end_minute = $7,
                   host_names = $8,
                   account_name = $9,
-                  notes = $10,
+                  account_id = $10,
+                  notes = $11,
                   locked_at = COALESCE(locked_at, NOW()),
                   correction_count = correction_count + 1,
                   updated_at = NOW(),
                   revision = revision + 1
-                WHERE id = $11 AND revision = $12
+                WHERE id = $12 AND revision = $13
                   AND cancelled_at IS NULL
                 RETURNING *
               `,
@@ -393,6 +414,7 @@ function createScheduleMutationRepository(pool) {
                 entry.endMinute,
                 JSON.stringify(entry.hostNames || []),
                 entry.accountName || null,
+                entry.accountId ?? null,
                 entry.notes || null,
                 id,
                 revision,

@@ -59,10 +59,18 @@ function normalizeConnectionScope(input = {}) {
   if (!SOURCE_TYPES.has(sourceType)) {
     throw sessionContainerError("数据来源不正确");
   }
+  const rawAccountId = input.accountId ?? input.account_id;
+  const accountId = rawAccountId === undefined || rawAccountId === null || rawAccountId === ""
+    ? null
+    : Number(rawAccountId);
+  if (accountId !== null && (!Number.isSafeInteger(accountId) || accountId <= 0)) {
+    throw sessionContainerError("直播账号标识不正确");
+  }
   return {
     sourceType,
     roomName: requireText(input.roomName, "直播间"),
     accountName: requireText(input.accountName, "账号"),
+    ...(accountId ? { accountId } : {}),
   };
 }
 

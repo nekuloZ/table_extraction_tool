@@ -40,6 +40,26 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  router.get("/account-target-rollout", async (_req, res, next) => {
+    try {
+      res.json({ data: await service.getAccountTargetRollout() });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/account-target-rollout", async (req, res, next) => {
+    try {
+      res.json({
+        data: await service.setAccountTargetRolloutEnabled({
+          enabled: req.body?.enabled,
+        }),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/upload-attempts", async (req, res, next) => {
     try {
       const data = await service.recordUploadAttempt(req.body || {});

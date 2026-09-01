@@ -604,14 +604,16 @@ test("排班页以 record-first 发送，确认版本后只在记录抽屉处理
   assert.match(scheduleShareDialog, /当前版本/);
   assert.match(scheduleShareDialog, /固化不可变排班快照/);
   assert.match(scheduleLarkSettingsDialog, /直播间设置/);
-  assert.match(scheduleLarkSettingsDialog, /直播账号/);
-  assert.match(scheduleLarkSettingsDialog, /仍被未来排班引用/);
-  assert.match(scheduleLarkSettingsDialog, /群 chat_id/);
+  assert.match(scheduleLarkSettingsDialog, /可用直播账号/);
+  assert.match(scheduleLarkSettingsDialog, /直播间的品/);
+  assert.match(scheduleLarkSettingsDialog, /发送群请在“发送配置”维护/);
   assert.match(scheduleLarkSettingsDialog, /保存设置/);
   assert.match(scheduleToolbar, /直播间设置/);
-  assert.match(scheduleRoomSettingsHook, /accountNames/);
+  assert.match(scheduleToolbar, /账号管理/);
+  assert.match(scheduleToolbar, /发送配置/);
+  assert.match(scheduleRoomSettingsHook, /accountIds/);
   assert.match(scheduleRoomSettingsHook, /api.*schedules.*rooms/);
-  assert.match(view, /larkChatId/);
+  assert.match(view, /ScheduleSendConfigsDrawer/);
   assert.match(view, /handleShareDaySchedule/);
   assert.match(view, /sharingSchedule/);
   assert.match(view, /focusedShareRecord/);
@@ -875,25 +877,25 @@ test("排班时段重叠在检查器中即时阻止保存并高亮时间线", ()
   assert.match(view, /setConflictEntryIds/);
 });
 
-test("直播间账号与发送群缺口独立表达", () => {
-  assert.match(scheduleLarkSettingsDialog, /当前房间配置状态/);
-  assert.match(scheduleLarkSettingsDialog, /仍可本地编排，发送前必须补齐/);
-  assert.match(scheduleLarkSettingsDialog, /仅影响发送，不影响本地编排/);
+test("直播间可用账号与发送配置使用独立入口", () => {
+  assert.match(scheduleLarkSettingsDialog, /账号身份在账号管理中维护/);
+  assert.match(scheduleLarkSettingsDialog, /发送群请在“发送配置”维护/);
   assert.match(view, /activeRoomHasAccounts/);
   assert.match(view, /待补齐（仍可编排）/);
-  assert.match(view, /待补齐（仅影响发送）/);
+  assert.match(view, /useScheduleConfiguration/);
+  assert.match(view, /ScheduleAccountsDrawer/);
+  assert.match(view, /ScheduleSendConfigsDrawer/);
+  assert.match(scheduleToolbar, /账号管理/);
+  assert.match(scheduleToolbar, /发送配置/);
 });
 
-test("移除仍被引用的账号会预览影响并聚焦到关联排班", () => {
-  assert.match(scheduleRoomSettingsHook, /ACCOUNT_IN_USE/);
-  assert.match(scheduleRoomSettingsHook, /accountInUseEntries/);
-  assert.match(scheduleLarkSettingsDialog, /受影响未来排班/);
-  assert.match(scheduleLarkSettingsDialog, /去处理关联排班/);
+test("直播间只提交账号稳定标识，并保留后端引用保护错误", () => {
+  assert.match(scheduleRoomSettingsHook, /accountIds: accountIdsDraft/);
+  assert.match(scheduleRoomSettingsHook, /scheduleRecovery/);
+  assert.match(scheduleLarkSettingsDialog, /onToggleAccount/);
+  assert.match(scheduleLarkSettingsDialog, /账号管理/);
   assert.match(view, /accountReferenceFocus/);
   assert.match(view, /focusedAccountEntries/);
-  assert.match(view, /已定位至/);
-  assert.match(view, /显示全部排班/);
-  assert.match(view, /setSelectedIds\(new Set\(matchedIds\)\)/);
 });
 
 test("来自主播归属保护的排班定位参数只消费一次", () => {

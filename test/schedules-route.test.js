@@ -44,22 +44,25 @@ test("排班 API 支持粘贴预览和手工新增", async () => {
   assert.equal(calls[1][0], "create");
 });
 
-test("排班 API 支持读取五个直播间和行内改名", async () => {
+test("排班 API 支持读取直播间，并维护名称、品和可用账号", async () => {
   const service = {
     async listRooms() {
       return [{
         slotIndex: 1,
         name: "直播间 1",
         larkChatId: "",
+        productName: "吹风机",
         accountNames: ["大号", "小号", "小小号"],
+        accountIds: [1, 2, 3],
       }];
     },
     async renameRoom(slot, patch) {
       return {
         slotIndex: Number(slot),
         name: patch.name || "直播间 2",
-        larkChatId: patch.larkChatId || "",
-        accountNames: patch.accountNames || [],
+        productName: patch.productName || "",
+        accountNames: patch.accountIds ? ["大号", "小号"] : [],
+        accountIds: patch.accountIds || [],
       };
     },
   };
@@ -85,19 +88,83 @@ test("排班 API 支持读取五个直播间和行内改名", async () => {
     });
   await request(app)
     .put("/api/schedules/rooms/2")
-    .send({ larkChatId: "oc_room_2" })
+    .send({ productName: "水泵" })
     .expect(200)
     .expect(({ body }) => {
       assert.equal(body.data.slotIndex, 2);
-      assert.equal(body.data.larkChatId, "oc_room_2");
+      assert.equal(body.data.productName, "水泵");
     });
   await request(app)
     .put("/api/schedules/rooms/2")
-    .send({ accountNames: ["大号", "小号", "小小号"] })
+    .send({ accountIds: [1, 2] })
     .expect(200)
     .expect(({ body }) => {
-      assert.deepEqual(body.data.accountNames, ["大号", "小号", "小小号"]);
+      assert.deepEqual(body.data.accountIds, [1, 2]);
     });
+});
+
+test("排班 API 暴露账号管理和多直播间发送配置", async () => {
+  const calls = [];
+  const service = {
+    async listLiveAccounts() {
+      return [{ id: 1, displayName: "小小号", status: "candidate", roomIds: [1] }];
+    },
+    async createLiveAccount(input) {
+      calls.push(["create-account", input]);
+      return { id: 2, displayName: input.displayName, status: "confirmed" };
+    },
+    async confirmLiveAccount(id) {
+      calls.push(["confirm-account", id]);
+      return { id: Number(id), displayName: "小小号", status: "confirmed" };
+    },
+    async mergeLiveAccount(id, input) {
+      calls.push(["merge-account", id, input]);
+      return { id: Number(id), displayName: "小小号", status: "candidate" };
+    },
+    async listSendConfigs() {
+      return [{ id: 3, name: "日常排班群", chatIdMasked: "oc_****1234", roomIds: [1, 2] }];
+    },
+    async createSendConfig(input) {
+      calls.push(["create-config", input]);
+      return { id: 4, ...input, chatIdMasked: "oc_****5678" };
+    },
+    async updateSendConfig(id, input) {
+      calls.push(["update-config", id, input]);
+      return { id: Number(id), ...input, chatIdMasked: "oc_****5678" };
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app).get("/api/schedules/accounts").expect(200);
+  await request(app)
+    .post("/api/schedules/accounts")
+    .send({ displayName: "大号" })
+    .expect(201);
+  await request(app).post("/api/schedules/accounts/1/confirm").send({}).expect(200);
+  await request(app)
+    .post("/api/schedules/accounts/1/merge")
+    .send({ targetAccountId: 2 })
+    .expect(200);
+  await request(app).get("/api/schedules/send-configs").expect(200);
+  await request(app)
+    .post("/api/schedules/send-configs")
+    .send({ name: "日常排班群", chatId: "oc_example", roomIds: [1, 2] })
+    .expect(201);
+  await request(app)
+    .put("/api/schedules/send-configs/4")
+    .send({ roomIds: [2] })
+    .expect(200);
+
+  assert.deepEqual(calls, [
+    ["create-account", { displayName: "大号" }],
+    ["confirm-account", "1"],
+    ["merge-account", "1", { targetAccountId: 2 }],
+    ["create-config", { name: "日常排班群", chatId: "oc_example", roomIds: [1, 2] }],
+    ["update-config", "4", { roomIds: [2] }],
+  ]);
 });
 
 test("排班 API 支持主播 CRUD 和整日复制", async () => {
