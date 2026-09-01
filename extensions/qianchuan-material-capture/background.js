@@ -911,21 +911,30 @@ async function listScheduleRoomOptions() {
   if (!Array.isArray(rooms)) return [];
   const seen = new Set();
   return rooms
-    .map((room) => ({
-      name: String(room?.name || room || "").trim(),
-      slotIndex: Number(room?.slotIndex ?? room?.slot_index ?? 0),
-      accountNames: [
-        ...new Set(
-          (Array.isArray(room?.accountNames)
-            ? room.accountNames
-            : Array.isArray(room?.account_names)
-              ? room.account_names
-              : [])
-            .map((accountName) => String(accountName || "").trim())
-            .filter(Boolean)
-        ),
-      ],
-    }))
+    .map((room) => {
+      const accounts = (Array.isArray(room?.accounts) ? room.accounts : [])
+        .map((account) => ({
+          id: Number(account?.id),
+          displayName: String(account?.displayName ?? account?.display_name ?? "").trim(),
+          status: String(account?.status || "").trim(),
+        }))
+        .filter((account) => Number.isSafeInteger(account.id) && account.id > 0 && account.displayName && account.status === "confirmed");
+      const accountNames = accounts.length
+        ? accounts.map((account) => account.displayName)
+        : (Array.isArray(room?.accountNames)
+          ? room.accountNames
+          : Array.isArray(room?.account_names)
+            ? room.account_names
+            : [])
+          .map((accountName) => String(accountName || "").trim())
+          .filter(Boolean);
+      return {
+        name: String(room?.name || room || "").trim(),
+        slotIndex: Number(room?.slotIndex ?? room?.slot_index ?? 0),
+        accounts,
+        accountNames: [...new Set(accountNames)],
+      };
+    })
     .filter((room) => {
       if (!room.name || seen.has(room.name)) return false;
       seen.add(room.name);
@@ -1131,6 +1140,8 @@ function normalizeLiveDashboardSourceTags(value) {
 }
 
 function liveDashboardSourceId(input = {}) {
+  const connectionId = BrowserSessionContext.normalizeOptionalConnectionId(input.connectionId);
+  if (connectionId) return `connection:${connectionId}`;
   return [
     String(input.sourceType || "").trim(),
     String(input.roomName || "").trim(),
@@ -1148,6 +1159,7 @@ function normalizeLiveDashboardDataSource(input = {}) {
   const roomName = String(input.roomName || "").trim();
   const accountName = String(input.accountName || "").trim();
   const connectionId = BrowserSessionContext.normalizeOptionalConnectionId(input.connectionId);
+  const accountId = BrowserSessionContext.normalizeOptionalAccountId(input.accountId);
   const container = input.container && typeof input.container === "object"
     ? input.container
     : {};
@@ -1155,6 +1167,7 @@ function normalizeLiveDashboardDataSource(input = {}) {
     id: String(input.id || liveDashboardSourceId({ sourceType, roomName, accountName })),
     sourceType,
     ...(connectionId ? { connectionId } : {}),
+    ...(accountId ? { accountId } : {}),
     tags: normalizeLiveDashboardSourceTags(input.tags),
     bindingStatus: input.bindingStatus === "unbound" || !(input.sessionContainerId || input.containerId || container.id) ? "unbound" : "bound",
     roomName,

@@ -7,10 +7,13 @@ import { useScheduleActions } from "@/schedule/hooks/useScheduleActions";
 import { useScheduleExport } from "@/schedule/hooks/useScheduleExport";
 import { useScheduleShare } from "@/schedule/hooks/useScheduleShare";
 import { useScheduleRoomSettings } from "@/schedule/hooks/useScheduleRoomSettings";
+import { useScheduleConfiguration } from "@/schedule/hooks/useScheduleConfiguration";
 import { useScheduleReadiness } from "@/schedule/hooks/useScheduleReadiness";
 import { ScheduleExportDialog } from "@/schedule/components/ScheduleExportDialog";
 import { ScheduleHelpDialog } from "@/schedule/components/ScheduleHelpDialog";
 import { ScheduleLarkSettingsDialog } from "@/schedule/components/ScheduleLarkSettingsDialog";
+import { ScheduleAccountsDrawer } from "@/schedule/components/ScheduleAccountsDrawer";
+import { ScheduleSendConfigsDrawer } from "@/schedule/components/ScheduleSendConfigsDrawer";
 import { ScheduleShareDialog } from "@/schedule/components/ScheduleShareDialog";
 import { ScheduleShareRecordsDrawer } from "@/schedule/components/ScheduleShareRecordsDrawer";
 import { ScheduleToolbar } from "@/schedule/components/ScheduleToolbar";
@@ -96,7 +99,6 @@ export function ScheduleView() {
 
   const activeRoomRecord =
     rooms.find((room) => room.name === activeRoom) || null;
-  const activeRoomChatId = activeRoomRecord?.larkChatId || "";
   const activeRoomHasAccounts = (activeRoomRecord?.accountNames || []).length > 0;
 
   const [helpOpen, setHelpOpen] = useState(false);
@@ -303,42 +305,51 @@ export function ScheduleView() {
   });
 
   const {
+    accounts: liveAccounts,
+    sendConfigs,
+    loading: configurationLoading,
+    saving: savingConfiguration,
+    error: configurationError,
+    refresh: refreshConfiguration,
+    accountsOpen,
+    sendConfigsOpen,
+    openAccounts,
+    openSendConfigs,
+    closeAccounts,
+    closeSendConfigs,
+    createAccount,
+    confirmAccount,
+    renameAccount,
+    mergeAccount,
+    createSendConfig,
+    updateSendConfig,
+  } = useScheduleConfiguration({ refreshDictionaries });
+
+  const {
     isOpen: roomSettingsOpen,
     saving: savingRoomSettings,
-    chatIdDraft: roomChatIdDraft,
-    setChatIdDraft: setRoomChatIdDraft,
-    accountNamesDraft,
-    newAccountName,
-    setNewAccountName,
+    roomNameDraft,
+    setRoomNameDraft,
+    productNameDraft,
+    setProductNameDraft,
+    accountIdsDraft,
     error: roomSettingsError,
-    accountInUseEntries,
     feedback: roomSettingsFeedback,
     dismissFeedback: dismissRoomSettingsFeedback,
-    open: openRoomSettings,
+    open: openRoomSettingsDialog,
     close: closeRoomSettings,
-    addAccount,
-    removeAccount,
-    moveAccount,
+    toggleAccount,
     save: handleSaveRoomSettings,
-    resolveAccountInUse,
   } = useScheduleRoomSettings({
     activeRoom,
     activeRoomRecord,
     refreshDictionaries,
-    onResolveAccountInUse: (affectedEntries) => {
-      const firstEntry = affectedEntries[0];
-      if (!firstEntry?.scheduleDate || !firstEntry?.accountName) return;
-      setAccountReferenceFocus({
-        roomName: activeRoom,
-        accountName: firstEntry.accountName,
-        entryIds: affectedEntries.map((entry) => String(entry.id)),
-        totalCount: affectedEntries.length,
-        firstDate: firstEntry.scheduleDate,
-      });
-      setSelectedDate(firstEntry.scheduleDate);
-      setViewMode("week");
-    },
   });
+
+  const openRoomSettings = () => {
+    openRoomSettingsDialog();
+    void refreshConfiguration();
+  };
 
   const isAccountReferenceFocusActive =
     accountReferenceFocus?.roomName === activeRoom;
@@ -570,7 +581,7 @@ export function ScheduleView() {
                   直播账号{activeRoomHasAccounts ? "已配置" : "待补齐（仍可编排）"}
                 </span>
                 <span className="rounded-full border border-ed-border bg-ed-surface px-2 py-1 text-ed-ink-soft">
-                  发送群{activeRoomChatId ? "已配置" : "待补齐（仅影响发送）"}
+                  直播间品{activeRoomRecord?.productName ? `：${activeRoomRecord.productName}` : "待补齐"}
                 </span>
               </div>
             )}
@@ -591,6 +602,8 @@ export function ScheduleView() {
             exportingSchedule={exportingSchedule}
             sharingSchedule={sharingSchedule}
             onOpenShareRecords={() => setShareRecordsOpen(true)}
+            onOpenAccounts={openAccounts}
+            onOpenSendConfigs={openSendConfigs}
           />
         </header>
 
@@ -909,21 +922,43 @@ export function ScheduleView() {
 
       <ScheduleLarkSettingsDialog
         isOpen={roomSettingsOpen}
-        activeRoom={activeRoom}
-        chatIdDraft={roomChatIdDraft}
-        onChatIdDraftChange={setRoomChatIdDraft}
-        accountNames={accountNamesDraft}
-        newAccountName={newAccountName}
-        onNewAccountNameChange={setNewAccountName}
-        onAddAccount={addAccount}
-        onRemoveAccount={removeAccount}
-        onMoveAccount={moveAccount}
+        roomNameDraft={roomNameDraft}
+        onRoomNameDraftChange={setRoomNameDraft}
+        productNameDraft={productNameDraft}
+        onProductNameDraftChange={setProductNameDraft}
+        accountIds={accountIdsDraft}
+        accounts={liveAccounts}
+        onToggleAccount={toggleAccount}
         error={roomSettingsError}
-        accountInUseEntries={accountInUseEntries}
         saving={savingRoomSettings}
         onClose={closeRoomSettings}
         onSubmit={handleSaveRoomSettings}
-        onResolveAccountInUse={resolveAccountInUse}
+        onOpenAccounts={openAccounts}
+      />
+
+      <ScheduleAccountsDrawer
+        open={accountsOpen}
+        accounts={liveAccounts}
+        loading={configurationLoading}
+        saving={savingConfiguration}
+        error={configurationError}
+        onClose={closeAccounts}
+        onCreate={createAccount}
+        onConfirm={confirmAccount}
+        onRename={renameAccount}
+        onMerge={mergeAccount}
+      />
+
+      <ScheduleSendConfigsDrawer
+        open={sendConfigsOpen}
+        configs={sendConfigs}
+        rooms={rooms}
+        loading={configurationLoading}
+        saving={savingConfiguration}
+        error={configurationError}
+        onClose={closeSendConfigs}
+        onCreate={createSendConfig}
+        onUpdate={updateSendConfig}
       />
 
       <ScheduleHelpDialog

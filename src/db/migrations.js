@@ -992,6 +992,147 @@ const SCHEDULE_MIGRATIONS = [
   `,
 ];
 
+// Phase 1: 将账号、房间可用账号和飞书发送配置从历史房间文本字段中拆出。
+// 旧 account_names/lark_chat_id 保留给既有排班与已发送快照读取，不能作为新配置写入源。
+const SCHEDULE_CONFIGURATION_MIGRATIONS = [
+  `
+    ALTER TABLE schedule_rooms
+      ADD COLUMN IF NOT EXISTS product_name TEXT NOT NULL DEFAULT ''
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS live_accounts (
+      id BIGSERIAL PRIMARY KEY,
+      display_name TEXT NOT NULL CHECK (length(BTRIM(display_name)) BETWEEN 1 AND 30),
+      normalized_name TEXT NOT NULL CHECK (length(BTRIM(normalized_name)) BETWEEN 1 AND 30),
+      status TEXT NOT NULL DEFAULT 'candidate'
+        CHECK (status IN ('candidate', 'confirmed')),
+      source_room_id SMALLINT
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      merged_into_account_id BIGINT
+        REFERENCES live_accounts(id) ON DELETE RESTRICT,
+      revision BIGINT NOT NULL DEFAULT 1 CHECK (revision >= 1),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (merged_into_account_id IS NULL OR merged_into_account_id <> id)
+    )
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS live_accounts_legacy_source_name_uidx
+    ON live_accounts (source_room_id, normalized_name)
+    WHERE source_room_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS live_accounts_active_name_idx
+    ON live_accounts (status, normalized_name, id)
+    WHERE merged_into_account_id IS NULL
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_room_accounts (
+      room_id SMALLINT NOT NULL
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      account_id BIGINT NOT NULL
+        REFERENCES live_accounts(id) ON DELETE RESTRICT,
+      sort_order SMALLINT NOT NULL DEFAULT 0 CHECK (sort_order >= 0),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (room_id, account_id),
+      UNIQUE (room_id, sort_order)
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_room_account_legacy_seed_state (
+      room_id SMALLINT PRIMARY KEY
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      seeded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    WITH rooms_to_seed AS (
+      SELECT room.slot_index, room.account_names
+      FROM schedule_rooms AS room
+      LEFT JOIN schedule_room_account_legacy_seed_state AS seeded
+        ON seeded.room_id = room.slot_index
+      WHERE seeded.room_id IS NULL
+    ), legacy_accounts AS (
+      SELECT
+        room.slot_index AS room_id,
+        BTRIM(account_name.value) AS display_name,
+        LOWER(BTRIM(account_name.value)) AS normalized_name
+      FROM rooms_to_seed AS room
+      CROSS JOIN LATERAL jsonb_array_elements_text(room.account_names) AS account_name(value)
+      WHERE BTRIM(account_name.value) <> ''
+    )
+    INSERT INTO live_accounts (
+      display_name, normalized_name, status, source_room_id
+    )
+    SELECT display_name, normalized_name, 'candidate', room_id
+    FROM legacy_accounts
+    ON CONFLICT (source_room_id, normalized_name) WHERE source_room_id IS NOT NULL
+    DO NOTHING
+  `,
+  `
+    WITH rooms_to_seed AS (
+      SELECT room.slot_index, room.account_names
+      FROM schedule_rooms AS room
+      LEFT JOIN schedule_room_account_legacy_seed_state AS seeded
+        ON seeded.room_id = room.slot_index
+      WHERE seeded.room_id IS NULL
+    ), legacy_accounts AS (
+      SELECT
+        room.slot_index AS room_id,
+        LOWER(BTRIM(account_name.value)) AS normalized_name,
+        ROW_NUMBER() OVER (
+          PARTITION BY room.slot_index
+          ORDER BY account_name.ordinality
+        ) - 1 AS sort_order
+      FROM rooms_to_seed AS room
+      CROSS JOIN LATERAL jsonb_array_elements_text(room.account_names)
+        WITH ORDINALITY AS account_name(value, ordinality)
+      WHERE BTRIM(account_name.value) <> ''
+    )
+    INSERT INTO schedule_room_accounts (room_id, account_id, sort_order)
+    SELECT legacy.room_id, account.id, legacy.sort_order
+    FROM legacy_accounts AS legacy
+    JOIN live_accounts AS account
+      ON account.source_room_id = legacy.room_id
+      AND account.normalized_name = legacy.normalized_name
+    ON CONFLICT (room_id, account_id) DO NOTHING
+  `,
+  `
+    INSERT INTO schedule_room_account_legacy_seed_state (room_id)
+    SELECT room.slot_index
+    FROM schedule_rooms AS room
+    ON CONFLICT (room_id) DO NOTHING
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_send_configs (
+      id BIGSERIAL PRIMARY KEY,
+      name TEXT NOT NULL CHECK (length(BTRIM(name)) BETWEEN 1 AND 80),
+      chat_id TEXT NOT NULL CHECK (length(BTRIM(chat_id)) BETWEEN 1 AND 160),
+      enabled BOOLEAN NOT NULL DEFAULT TRUE,
+      revision BIGINT NOT NULL DEFAULT 1 CHECK (revision >= 1),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS schedule_send_configs_name_lower_uidx
+    ON schedule_send_configs (LOWER(BTRIM(name)))
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS schedule_send_config_rooms (
+      config_id BIGINT NOT NULL
+        REFERENCES schedule_send_configs(id) ON DELETE RESTRICT,
+      room_id SMALLINT NOT NULL
+        REFERENCES schedule_rooms(slot_index) ON DELETE RESTRICT,
+      PRIMARY KEY (config_id, room_id)
+    )
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_send_config_rooms_room_idx
+    ON schedule_send_config_rooms (room_id, config_id)
+  `,
+];
+
 const LIVE_DATA_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS live_data_sheets (
@@ -2186,6 +2327,85 @@ WHERE container_id IS NULL
       AND lease.source_type = connection.source_type
       AND lease.room_name = connection.room_name
       AND lease.account_name = connection.account_name
+  `,
+  `
+    ALTER TABLE browser_plugin_installations
+      ADD COLUMN IF NOT EXISTS capabilities JSONB NOT NULL DEFAULT '[]'::jsonb
+  `,
+  `
+    ALTER TABLE browser_plugin_installations
+      ADD COLUMN IF NOT EXISTS capabilities_reported_at TIMESTAMPTZ
+  `,
+  `
+    ALTER TABLE browser_session_connections
+      ADD COLUMN IF NOT EXISTS account_id BIGINT
+        REFERENCES live_accounts(id) ON DELETE RESTRICT
+  `,
+  `
+    ALTER TABLE browser_session_connections
+      ADD COLUMN IF NOT EXISTS rebound_at TIMESTAMPTZ
+  `,
+  `
+    ALTER TABLE browser_session_connections
+      ADD COLUMN IF NOT EXISTS account_target_smoke_at TIMESTAMPTZ
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS browser_session_connections_source_account_uidx
+    ON browser_session_connections (source_type, account_id)
+    WHERE account_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_session_connections_account_target_idx
+    ON browser_session_connections (account_id, owner_device_id, updated_at DESC)
+    WHERE account_id IS NOT NULL
+  `,
+  `
+    ALTER TABLE browser_session_upload_attempts
+      ADD COLUMN IF NOT EXISTS connection_id BIGINT
+  `,
+  `
+    ALTER TABLE browser_session_upload_attempts
+      ADD COLUMN IF NOT EXISTS account_id BIGINT
+        REFERENCES live_accounts(id) ON DELETE SET NULL
+  `,
+  `
+    ALTER TABLE browser_session_upload_attempts
+      ADD COLUMN IF NOT EXISTS target_sheet_id BIGINT
+        REFERENCES live_data_sheets(id) ON DELETE SET NULL
+  `,
+  `
+    ALTER TABLE browser_session_upload_attempts
+      ADD COLUMN IF NOT EXISTS target_revision INTEGER
+  `,
+  `
+    ALTER TABLE browser_session_upload_attempts
+      ADD COLUMN IF NOT EXISTS match_basis TEXT
+  `,
+  `
+    ALTER TABLE browser_session_upload_attempts
+      ADD COLUMN IF NOT EXISTS selection_mode TEXT
+  `,
+  `
+    ALTER TABLE browser_session_upload_attempts
+      ADD COLUMN IF NOT EXISTS captured_at TIMESTAMPTZ
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS browser_session_upload_attempts_connection_idx
+    ON browser_session_upload_attempts (connection_id, attempted_at DESC)
+    WHERE connection_id IS NOT NULL
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS browser_session_account_target_rollout (
+      singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+      enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      enabled_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  `
+    INSERT INTO browser_session_account_target_rollout (singleton)
+    VALUES (TRUE)
+    ON CONFLICT (singleton) DO NOTHING
   `,
 ];const COMPETITOR_MIGRATIONS = [
   `
@@ -3626,6 +3846,32 @@ const SHEET_LIFECYCLE_MIGRATIONS = [
   `,
 ];
 
+// Phase 2: new operational records bind the confirmed live account by ID.
+// Historic name-only records stay unresolved until a user explicitly confirms them.
+const LIVE_ACCOUNT_INTERVAL_MIGRATIONS = [
+  `
+    ALTER TABLE schedule_entries
+      ADD COLUMN IF NOT EXISTS account_id BIGINT
+        REFERENCES live_accounts(id) ON DELETE RESTRICT
+  `,
+  `
+    ALTER TABLE live_data_sheets
+      ADD COLUMN IF NOT EXISTS account_id BIGINT
+        REFERENCES live_accounts(id) ON DELETE RESTRICT,
+      ADD COLUMN IF NOT EXISTS actual_interval_confirmed_at TIMESTAMPTZ
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS schedule_entries_active_account_interval_idx
+    ON schedule_entries (account_id, schedule_date, start_minute, end_minute, id)
+    WHERE cancelled_at IS NULL AND account_id IS NOT NULL
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS live_data_sheets_confirmed_account_interval_idx
+    ON live_data_sheets (account_id, business_date, start_minute, end_minute, id)
+    WHERE account_id IS NOT NULL AND actual_interval_confirmed_at IS NOT NULL
+  `,
+];
+
 const SHEET_INPUT_VERSIONING_MIGRATIONS = [
   `
     CREATE TABLE IF NOT EXISTS sheet_input_versions (
@@ -4470,6 +4716,7 @@ const COMPARISON_ACCOUNT_MIGRATIONS = [
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
+  { name: "schedule_configuration", migrations: SCHEDULE_CONFIGURATION_MIGRATIONS },
   { name: "live_data", migrations: LIVE_DATA_MIGRATIONS },
   { name: "daily_handoffs", migrations: DAILY_HANDOFF_MIGRATIONS },
   { name: "qianchuan_data", migrations: QIANCHUAN_DATA_MIGRATIONS },
@@ -4480,6 +4727,7 @@ const MIGRATION_GROUPS = [
   { name: "collaboration", migrations: COLLABORATION_MIGRATIONS },
   { name: "quick_replies", migrations: QUICK_REPLY_MIGRATIONS },
   { name: "sheet_lifecycle", migrations: SHEET_LIFECYCLE_MIGRATIONS },
+  { name: "live_account_intervals", migrations: LIVE_ACCOUNT_INTERVAL_MIGRATIONS },
   { name: "sheet_input_versioning", migrations: SHEET_INPUT_VERSIONING_MIGRATIONS },
   { name: "actual_data_sheet_foundation", migrations: ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS },
   { name: "sheet_day_projection", migrations: SHEET_DAY_PROJECTION_MIGRATIONS },

@@ -1,8 +1,30 @@
 export const ROOMS = [
-  { slotIndex: 0, name: "护肤直播间", account: "skincare001", accountNames: ["大号", "小号"], larkChatId: "oc_demo_skincare" },
-  { slotIndex: 1, name: "家居直播间", account: "home001", accountNames: ["大号", "小号"], larkChatId: "oc_demo_home" },
-  { slotIndex: 2, name: "美食直播间", account: "food001", accountNames: ["大号"], larkChatId: "oc_demo_food" },
-  { slotIndex: 3, name: "综合直播间", account: "general001", accountNames: ["大号", "小号"], larkChatId: "oc_demo_general" },
+  { slotIndex: 0, name: "护肤直播间", productName: "护肤", account: "skincare001", accountIds: [1, 2, 3], accountNames: ["大号", "小号", "小小号"], larkChatId: "oc_demo_skincare" },
+  { slotIndex: 1, name: "家居直播间", productName: "家居", account: "home001", accountIds: [1, 2], accountNames: ["大号", "小号"], larkChatId: "oc_demo_home" },
+  { slotIndex: 2, name: "美食直播间", productName: "美食", account: "food001", accountIds: [1], accountNames: ["大号"], larkChatId: "oc_demo_food" },
+  { slotIndex: 3, name: "综合直播间", productName: "综合", account: "general001", accountIds: [1, 2], accountNames: ["大号", "小号"], larkChatId: "oc_demo_general" },
+];
+
+export const LIVE_ACCOUNTS = [
+  { id: 1, displayName: "大号", status: "confirmed", roomIds: [0, 1, 2, 3], roomNames: ["护肤直播间", "家居直播间", "美食直播间", "综合直播间"] },
+  { id: 2, displayName: "小号", status: "confirmed", roomIds: [0, 1, 3], roomNames: ["护肤直播间", "家居直播间", "综合直播间"] },
+  { id: 3, displayName: "小小号", status: "candidate", roomIds: [0], roomNames: ["护肤直播间"] },
+];
+
+let nextLiveAccountId = 4;
+let nextSendConfigId = 2;
+const SEND_CONFIGS = [
+  {
+    id: 1,
+    name: "日常排班群",
+    chatIdMasked: "oc_****care",
+    roomIds: [0, 1],
+    rooms: [
+      { slotIndex: 0, name: "护肤直播间", productName: "护肤", accountCount: 2 },
+      { slotIndex: 1, name: "家居直播间", productName: "家居", accountCount: 2 },
+    ],
+    enabled: true,
+  },
 ];
 
 export const STREAMERS = [
@@ -101,6 +123,107 @@ export function getActiveStreamers() {
   return STREAMERS.filter((s) => s.isActive);
 }
 
+function syncLiveAccountRoomReferences() {
+  LIVE_ACCOUNTS.forEach((account) => {
+    const rooms = ROOMS.filter((room) => room.accountIds?.includes(account.id));
+    account.roomIds = rooms.map((room) => room.slotIndex);
+    account.roomNames = rooms.map((room) => room.name);
+  });
+}
+
+function serializeSendConfig(config) {
+  const rooms = ROOMS.filter((room) => config.roomIds.includes(room.slotIndex));
+  return {
+    ...config,
+    roomIds: [...config.roomIds],
+    rooms: rooms.map((room) => ({
+      slotIndex: room.slotIndex,
+      name: room.name,
+      productName: room.productName || "",
+      accountCount: room.accountIds?.length || 0,
+    })),
+  };
+}
+
+export function getLiveAccounts() {
+  syncLiveAccountRoomReferences();
+  return LIVE_ACCOUNTS.map((account) => ({ ...account, roomIds: [...account.roomIds], roomNames: [...account.roomNames] }));
+}
+
+export function addLiveAccount(displayName) {
+  const account = {
+    id: nextLiveAccountId++,
+    displayName: String(displayName || "").trim(),
+    status: "confirmed",
+    roomIds: [],
+    roomNames: [],
+  };
+  LIVE_ACCOUNTS.push(account);
+  return { ...account };
+}
+
+export function confirmLiveAccount(id) {
+  const account = LIVE_ACCOUNTS.find((item) => item.id === Number(id));
+  if (!account) return null;
+  account.status = "confirmed";
+  return { ...account };
+}
+
+export function renameLiveAccount(id, displayName) {
+  const account = LIVE_ACCOUNTS.find((item) => item.id === Number(id));
+  const nextName = String(displayName || "").trim();
+  if (!account || !nextName) return null;
+  account.displayName = nextName;
+  ROOMS.forEach((room) => {
+    room.accountNames = (room.accountIds || [])
+      .map((accountId) => LIVE_ACCOUNTS.find((item) => item.id === accountId)?.displayName)
+      .filter(Boolean);
+  });
+  syncLiveAccountRoomReferences();
+  return { ...account, roomIds: [...account.roomIds], roomNames: [...account.roomNames] };
+}
+
+export function mergeLiveAccount(sourceId, targetId) {
+  const source = LIVE_ACCOUNTS.find((item) => item.id === Number(sourceId));
+  const target = LIVE_ACCOUNTS.find((item) => item.id === Number(targetId));
+  if (!source || !target || source.status !== "candidate" || target.status !== "confirmed") return null;
+  ROOMS.forEach((room) => {
+    if (!room.accountIds?.includes(source.id)) return;
+    room.accountIds = [...new Set(room.accountIds.map((id) => id === source.id ? target.id : id))];
+    room.accountNames = room.accountIds.map((id) => LIVE_ACCOUNTS.find((account) => account.id === id)?.displayName).filter(Boolean);
+  });
+  const index = LIVE_ACCOUNTS.indexOf(source);
+  LIVE_ACCOUNTS.splice(index, 1);
+  syncLiveAccountRoomReferences();
+  return { ...target };
+}
+
+export function getSendConfigs() {
+  return SEND_CONFIGS.map(serializeSendConfig);
+}
+
+export function addSendConfig(data) {
+  const config = {
+    id: nextSendConfigId++,
+    name: String(data?.name || "").trim(),
+    chatIdMasked: "oc_****demo",
+    roomIds: Array.isArray(data?.roomIds) ? data.roomIds.map(Number) : [],
+    enabled: data?.enabled !== false,
+  };
+  SEND_CONFIGS.push(config);
+  return serializeSendConfig(config);
+}
+
+export function updateSendConfig(id, data) {
+  const config = SEND_CONFIGS.find((item) => item.id === Number(id));
+  if (!config) return null;
+  if (data?.name !== undefined) config.name = String(data.name).trim();
+  if (Array.isArray(data?.roomIds)) config.roomIds = data.roomIds.map(Number);
+  if (data?.enabled !== undefined) config.enabled = Boolean(data.enabled);
+  if (data?.chatId) config.chatIdMasked = "oc_****demo";
+  return serializeSendConfig(config);
+}
+
 export function addRoom(data) {
   const slotIndex = ROOMS.length
     ? Math.max(...ROOMS.map((r) => r.slotIndex)) + 1
@@ -109,7 +232,9 @@ export function addRoom(data) {
     slotIndex,
     name: data.name || `直播间 ${slotIndex + 1}`,
     account: data.account || `room${slotIndex + 1}`,
-    accountNames: data.accountNames || ["大号"],
+    productName: data.productName || "",
+    accountIds: data.accountIds || [],
+    accountNames: data.accountNames || [],
     larkChatId: data.larkChatId || "",
   };
   ROOMS.push(room);
@@ -120,11 +245,14 @@ export function updateRoom(slotIndex, data) {
   const index = ROOMS.findIndex((r) => r.slotIndex === Number(slotIndex));
   if (index === -1) return null;
   const next = { ...ROOMS[index], ...data, slotIndex: ROOMS[index].slotIndex };
-  // demo 模式下防止空数组导致账号下拉失效
-  if (Array.isArray(next.accountNames) && next.accountNames.length === 0) {
-    next.accountNames = ROOMS[index].accountNames?.length ? ROOMS[index].accountNames : ["大号"];
+  if (Array.isArray(data.accountIds)) {
+    next.accountIds = data.accountIds.map(Number);
+    next.accountNames = next.accountIds
+      .map((accountId) => LIVE_ACCOUNTS.find((account) => account.id === accountId)?.displayName)
+      .filter(Boolean);
   }
   ROOMS[index] = next;
+  syncLiveAccountRoomReferences();
   return ROOMS[index];
 }
 

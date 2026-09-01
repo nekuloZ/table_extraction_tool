@@ -1,8 +1,34 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { minuteToInput, inputToMinute } from "@/lib/date";
-import { accountOptionsForRoom, configuredAccountNames } from "@/lib/roomAccounts";
 import { filterStreamersForRoom } from "@/lib/streamers";
+
+function configuredAccountNames(room) {
+  return (room?.accounts || [])
+    .filter((account) => account.status === "confirmed")
+    .map((account) => ({
+      id: Number(account.id),
+      displayName: String(account.displayName || "").trim(),
+    }))
+    .filter((account) => Number.isSafeInteger(account.id) && account.id > 0 && account.displayName);
+}
+
+function accountOptionsForRoom(rooms, roomName, currentAccountName, currentAccountId) {
+  const configured = configuredAccountNames(
+    rooms.find((room) => room.name === roomName)
+  );
+  if (
+    currentAccountName &&
+    !configured.some(
+      (account) =>
+        account.id === Number(currentAccountId) ||
+        account.displayName === currentAccountName
+    )
+  ) {
+    configured.unshift({ id: null, displayName: currentAccountName, legacy: true });
+  }
+  return configured;
+}
 
 export function ContextDialog({
   isOpen,
@@ -17,6 +43,7 @@ export function ContextDialog({
   const [hostName, setHostName] = useState("");
   const [actualStreamerId, setActualStreamerId] = useState("");
   const [accountName, setAccountName] = useState("大号");
+  const [accountId, setAccountId] = useState(null);
   const [productName, setProductName] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -33,7 +60,15 @@ export function ContextDialog({
     setActualStreamerId(
       sheet.actualStreamerId == null ? "" : String(sheet.actualStreamerId)
     );
-    setAccountName(sheet.accountName || "大号");
+    const nextAccountName = sheet.accountName || "大号";
+    const matchedAccount = accountOptionsForRoom(
+      rooms,
+      nextRoomName,
+      nextAccountName,
+      sheet.accountId
+    ).find((account) => !account.legacy && account.displayName === nextAccountName);
+    setAccountName(nextAccountName);
+    setAccountId(Number(sheet.accountId) || Number(matchedAccount?.id) || null);
     setProductName(sheet.productName || "");
     setStart(minuteToInput(sheet.startMinute));
     setEnd(minuteToInput(sheet.endMinute));
@@ -61,13 +96,29 @@ export function ContextDialog({
     return roomStreamers;
   })();
 
-  const accountOptions = accountOptionsForRoom(rooms, roomName, accountName);
+  const accountOptions = accountOptionsForRoom(
+    rooms,
+    roomName,
+    accountName,
+    accountId
+  );
 
   const handleRoomChange = (value) => {
     setRoomName(value);
-    setAccountName((current) => {
-      const nextAccounts = configuredAccountNames(rooms, value);
-      return nextAccounts.includes(current) ? current : nextAccounts[0] || current;
+    const nextAccounts = configuredAccountNames(
+      rooms.find((room) => room.name === value)
+    );
+    const retained = nextAccounts.find((account) => Number(account.id) === Number(accountId));
+    const next = retained || nextAccounts[0] || null;
+    setAccountId(next ? Number(next.id) : null);
+    setAccountName(next ? String(next.displayName || "") : "");
+    const roomStreamers = filterStreamersForRoom(streamers, value);
+    setActualStreamerId((current) => {
+      if (roomStreamers.some((streamer) => String(streamer.id) === String(current))) {
+        return current;
+      }
+      setHostName(roomStreamers[0]?.name || "");
+      return "";
     });
   };
 
@@ -88,6 +139,7 @@ export function ContextDialog({
         roomName,
         hostName,
         accountName,
+        accountId,
         productName,
         startMinute,
         endMinute,
@@ -186,14 +238,32 @@ export function ContextDialog({
                       直播账号
                     </span>
                     <select
-                      value={accountName}
-                      onChange={(e) => setAccountName(e.target.value)}
+                      value={
+                        accountId
+                          ? String(accountId)
+                          : accountName
+                            ? `legacy:${accountName}`
+                            : ""
+                      }
+                      onChange={(e) => {
+                        const account = accountOptions.find(
+                          (candidate) =>
+                            (candidate.id
+                              ? String(candidate.id)
+                              : `legacy:${candidate.displayName}`) === e.target.value
+                        );
+                        setAccountId(account?.id || null);
+                        setAccountName(account?.displayName || "");
+                      }}
                       required
                       className="w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm outline-none focus:border-ed-primary"
                     >
-                      {accountOptions.map((name) => (
-                        <option key={name} value={name}>
-                          {name}
+                      {accountOptions.map((account) => (
+                        <option
+                          key={account.id || `legacy:${account.displayName}`}
+                          value={account.id ? String(account.id) : `legacy:${account.displayName}`}
+                        >
+                          {account.displayName}{account.legacy ? "（待确认）" : ""}
                         </option>
                       ))}
                     </select>

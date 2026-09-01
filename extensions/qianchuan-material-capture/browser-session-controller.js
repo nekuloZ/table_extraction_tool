@@ -123,6 +123,7 @@
             id: context.installationId,
             containerId: context.containerId,
             extensionVersion: browserExtensionVersion(),
+            capabilities: ["account_target_v1"],
           },
           device: {
             id: workstation.id,

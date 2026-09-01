@@ -732,6 +732,109 @@ test("直播大屏自动提交 controller 持久化每个账号的延迟策略",
   );
 });
 
+test("直播大屏目标解析接口暂不可用时，手动提交回退到原数据单上传链路", async () => {
+  const local = {};
+  const requests = [];
+  const now = new Date().toISOString();
+  const executor = {
+    id: "dashboard-legacy-fallback",
+    profileId: "compass_live_dashboard",
+    roomName: "直播间 A",
+    accountName: "账号 A",
+  };
+  const sheet = {
+    id: 71,
+    scheduleEntryId: 801,
+    businessDate: "2026-09-01",
+    roomName: "直播间 A",
+    accountName: "账号 A",
+    startMinute: 0,
+    endMinute: 60,
+  };
+  const controller = LiveDashboardAutoSubmissionController.create({
+    chrome: {
+      storage: {
+        local: {
+          async get(keys) {
+            const requested = Array.isArray(keys) ? keys : [keys];
+            return Object.fromEntries(requested.map((key) => [key, local[key]]));
+          },
+          async set(values) {
+            Object.assign(local, values);
+          },
+        },
+      },
+    },
+    LiveDashboardSubmission,
+    autoFollowProfileIds: new Set(["compass_live_dashboard"]),
+    autoUploadPoliciesKey: "policies",
+    autoUploadSchemaVersion: 1,
+    autoUploadRecordsKey: "records",
+    autoUploadRecordsSchemaVersion: 2,
+    submissionsKey: "submissions",
+    submissionAttemptsKey: "attempts",
+    finalizeLastRunKey: "finalizeRun",
+    getCaptureLabExecutors: async () => [executor],
+    listRecentDataSheetsForScope: async () => ({ sheets: [sheet] }),
+    getLiveDashboardBridgeStates: async () => ({}),
+    findLiveDashboardState: () => ({
+      lastSeenAt: now,
+      snapshot: {
+        capturedAt: now,
+        context: { liveRoomId: "room-1" },
+        metrics: { liveRevenue: { value: 100 } },
+      },
+    }),
+    getLiveDashboardDataSources: async () => [{
+      sourceType: "compass",
+      roomName: executor.roomName,
+      accountName: executor.accountName,
+    }],
+    liveDashboardSourceTypeForProfile: () => "compass",
+    claimLiveDashboardConnection: async () => ({
+      captureContext: { accountId: 41, connectionId: 9 },
+    }),
+    classifyBrowserSessionError: () => "unknown",
+    browserSessionErrorMessage: (error) => error.message,
+    browserExtensionVersion: () => "0.2.43",
+    requestJson: async (path, options = {}) => {
+      requests.push({ path, options });
+      if (path === "/api/live-data-sheets/plugin-targets/resolve") {
+        throw new TypeError("Failed to fetch");
+      }
+      if (path.startsWith("/api/live-data-sheets/input-submission-targets")) {
+        return {
+          targets: [{
+            sheetId: sheet.id,
+            token: "legacy-token",
+            submissionKey: "legacy-submission",
+            inputSchemaVersion: 1,
+          }],
+        };
+      }
+      if (path === "/api/live-data-sheets/input-submissions") {
+        return { sheet: { id: sheet.id, status: "completed" } };
+      }
+      throw new Error(`unexpected request: ${path}`);
+    },
+  });
+
+  const result = await controller.submitCurrentLiveDashboard({
+    executorInstanceId: executor.id,
+    dataSheetId: sheet.id,
+  });
+
+  assert.equal(result.status, "submitted");
+  assert.equal(result.sheetId, sheet.id);
+  assert.deepEqual(requests.map((request) => request.path), [
+    "/api/live-data-sheets/plugin-targets/resolve",
+    "/api/live-data-sheets/input-submission-targets?date=2026-09-01",
+    "/api/live-data-sheets/input-submissions",
+  ]);
+  assert.equal(requests[2].options.body.operationToken, "legacy-token");
+  assert.equal(requests[2].options.body.basePatch.liveRevenue.value, 100);
+});
+
 test("页面采集 controller 不把数据大屏误走截图采集", async () => {
   const controller = CapturePageController.create({
     autoFollowProfileIds: new Set(["compass_live_dashboard"]),

@@ -123,6 +123,24 @@ function createLiveDataSheetRepository(pool) {
       return result.rows;
     },
 
+    // 插件账号目标只读取实际数据单；前后一个业务日足以覆盖跨日直播，
+    // 绝不在这里回查 schedule_entries。
+    async listPluginTargetCandidates({ accountId, businessDate }) {
+      const result = await pool.query(
+        `
+          SELECT *
+          FROM live_data_sheets
+          WHERE account_id = $1
+            AND business_date >= ($2::date - INTERVAL '1 day')::date
+            AND business_date <= $2::date
+            AND status NOT IN ('not_started', 'completed')
+          ORDER BY business_date, start_minute, end_minute, segment_no, id
+        `,
+        [accountId, businessDate]
+      );
+      return result.rows;
+    },
+
     async getSheet(id) {
       const result = await pool.query(
         `
@@ -208,11 +226,12 @@ function createLiveDataSheetRepository(pool) {
           INSERT INTO live_data_sheets (
             schedule_entry_id, segment_no, room_id, room_name_snapshot,
             business_date, room_name, host_name, account_name, operator_name,
+            account_id,
             start_minute, end_minute, schedule_notes, schedule_context,
             source_schedule_revision, source_schedule_fingerprint,
             actual_streamer_id, actual_streamer_name_snapshot
           )
-          VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16)
+          VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15, $16, $17)
           ON CONFLICT (schedule_entry_id, segment_no)
             WHERE schedule_entry_id IS NOT NULL
           DO NOTHING
@@ -227,6 +246,7 @@ function createLiveDataSheetRepository(pool) {
           snapshot.host_name,
           snapshot.account_name,
           snapshot.operator_name || null,
+          snapshot.account_id ?? null,
           snapshot.start_minute,
           snapshot.end_minute,
           snapshot.schedule_notes || null,
@@ -264,37 +284,41 @@ function createLiveDataSheetRepository(pool) {
             room_name = COALESCE(actual_context ->> 'room_name', $3),
             host_name = COALESCE(actual_context ->> 'host_name', $4),
             account_name = COALESCE(actual_context ->> 'account_name', $5),
-            operator_name = COALESCE(actual_context ->> 'operator_name', $6),
+            account_id = COALESCE(
+              NULLIF(actual_context ->> 'account_id', '')::bigint,
+              $6::bigint
+            ),
+            operator_name = COALESCE(actual_context ->> 'operator_name', $7),
             start_minute = COALESCE(
               NULLIF(actual_context ->> 'start_minute', '')::smallint,
-              $7::smallint
+              $8::smallint
             ),
             end_minute = COALESCE(
               NULLIF(actual_context ->> 'end_minute', '')::smallint,
-              $8::smallint
+              $9::smallint
             ),
-            schedule_notes = $9,
+            schedule_notes = $10,
             room_name_snapshot = $3,
-            schedule_context = $10::jsonb,
-            source_schedule_revision = $11,
-            source_schedule_fingerprint = $12,
+            schedule_context = $11::jsonb,
+            source_schedule_revision = $12,
+            source_schedule_fingerprint = $13,
             context_overridden = (actual_context <> '{}'::jsonb),
             actual_streamer_id = CASE
               WHEN occurrence_state = 'waiting'
                 AND has_actual_input = FALSE
                 AND actual_context = '{}'::jsonb
-              THEN $13::bigint
+              THEN $14::bigint
               ELSE actual_streamer_id
             END,
             actual_streamer_name_snapshot = CASE
               WHEN occurrence_state = 'waiting'
                 AND has_actual_input = FALSE
                 AND actual_context = '{}'::jsonb
-              THEN $14::text
+              THEN $15::text
               ELSE actual_streamer_name_snapshot
             END,
             updated_at = NOW(), revision = revision + 1
-          WHERE id = $15
+          WHERE id = $16
           RETURNING *
         `,
         [
@@ -303,6 +327,7 @@ function createLiveDataSheetRepository(pool) {
           snapshot.room_name,
           snapshot.host_name,
           snapshot.account_name,
+          snapshot.account_id ?? null,
           snapshot.operator_name || null,
           snapshot.start_minute,
           snapshot.end_minute,

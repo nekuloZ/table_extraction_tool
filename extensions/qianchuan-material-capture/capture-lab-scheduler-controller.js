@@ -91,6 +91,7 @@ function meaningfulCaptureLabExecutorName(name, fallback) {
 function captureLabExecutorAutoName(input = {}, profile = captureProfile(input.profileId)) {
   const roomName = String(input.roomName || "").trim();
   const accountName = String(input.accountName || "").trim();
+  const accountId = Number(input.accountId);
   return [roomName, accountName, profile.label].filter(Boolean).join(" · ");
 }
 
@@ -121,6 +122,7 @@ function normalizeCaptureLabExecutor(input = {}) {
   const scheduleMinute = scheduleMode === "half_hourly" ? 30 : 0;
   const roomName = String(input.roomName || "").trim();
   const accountName = String(input.accountName || "").trim();
+  const accountId = Number(input.accountId);
   const fallbackName = String(input.pageTitle || profile.label || "采集执行器").trim();
   return {
     id: input.id || createCaptureLabExecutorId(),
@@ -142,6 +144,7 @@ function normalizeCaptureLabExecutor(input = {}) {
     runtimeTarget: normalizeRuntimeTarget(input),
     roomName,
     accountName,
+    ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
     createdAt: input.createdAt || new Date().toISOString(),
     updatedAt: input.updatedAt || new Date().toISOString(),
     nextRunAt: input.nextRunAt || null,
@@ -156,9 +159,14 @@ function sameCaptureLabExecutorTarget(left = {}, right = {}) {
   const profile = captureProfile(left.profileId);
   if (profile.id !== captureProfile(right.profileId).id) return false;
   if (isAutoFollowProfile(profile.id)) {
+    const leftAccountId = Number(left.accountId);
+    const rightAccountId = Number(right.accountId);
     return (
       String(left.roomName || "").trim() === String(right.roomName || "").trim() &&
-      String(left.accountName || "").trim() === String(right.accountName || "").trim()
+      (Number.isSafeInteger(leftAccountId) && leftAccountId > 0 &&
+      Number.isSafeInteger(rightAccountId) && rightAccountId > 0
+        ? leftAccountId === rightAccountId
+        : String(left.accountName || "").trim() === String(right.accountName || "").trim())
     );
   }
   if (!left?.pageUrl || !right?.pageUrl) return false;

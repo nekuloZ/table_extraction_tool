@@ -48,6 +48,42 @@ test("数据单 API 按日期列出，并由服务端签发插件输入目标", 
   assert.equal(legacyUploadResponse.status, 404);
 });
 
+test("新版插件目标接口先按账号解析数据单，并单独确认上传验证", async () => {
+  const calls = [];
+  const app = createApp({
+    config: { trustProxy: false },
+    liveDataSheetRouter: createRouter({
+      async resolvePluginTarget(input) {
+        calls.push(["resolve", input]);
+        return { status: "auto_targeted", target: { sheetId: 8 } };
+      },
+      async recordPluginTargetSmoke(input) {
+        calls.push(["smoke", input]);
+        return { connection: { connectionId: 9 } };
+      },
+    }),
+  });
+  const body = {
+    captureContext: { installationId: "install-a", connectionId: 9, accountId: 41 },
+    capturedAt: "2026-09-01T10:15:00.000Z",
+  };
+
+  await request(app)
+    .post("/api/live-data-sheets/plugin-targets/resolve")
+    .send(body)
+    .expect(200)
+    .expect(({ body: response }) => assert.equal(response.data.target.sheetId, 8));
+  await request(app)
+    .post("/api/live-data-sheets/plugin-targets/smoke")
+    .send({ ...body, selectionToken: "signed" })
+    .expect(200);
+
+  assert.deepEqual(calls, [
+    ["resolve", body],
+    ["smoke", { ...body, selectionToken: "signed" }],
+  ]);
+});
+
 test("数据单 API 支持确认、标记未开播和重置清零", async () => {
   const calls = [];
   const router = createRouter({

@@ -80,11 +80,19 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /final_metrics JSONB/i);
   assert.match(sql, /manual_overrides JSONB/i);
   assert.match(sql, /context_overridden BOOLEAN/i);
+  assert.match(sql, /actual_interval_confirmed_at TIMESTAMPTZ/i);
+  assert.match(sql, /live_data_sheets_confirmed_account_interval_idx/i);
   assert.match(sql, /segment_no INTEGER NOT NULL DEFAULT 1/i);
   assert.match(sql, /live_data_sheets_schedule_segment_uidx/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS daily_handoffs/i);
   assert.match(sql, /auto_handoff_minute SMALLINT/i);
   assert.match(sql, /override_reason TEXT/i);
+  assert.match(sql, /browser_plugin_installations[\s\S]*capabilities JSONB/i);
+  assert.match(sql, /browser_session_connections[\s\S]*account_id BIGINT/i);
+  assert.match(sql, /browser_session_connections_source_account_uidx/i);
+  assert.match(sql, /account_target_smoke_at TIMESTAMPTZ/i);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS browser_session_account_target_rollout/i);
+  assert.match(sql, /browser_session_upload_attempts_connection_idx/i);
   assert.match(sql, /jsonb_array_length\(host_names\) = 1/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_data_sheets/i);
   assert.match(sql, /live_data_sheet_id BIGINT/i);
@@ -144,6 +152,7 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
   assert.deepEqual(migrationGroupNames(MIGRATION_GROUPS), [
     "snapshots",
     "schedule",
+    "schedule_configuration",
     "live_data",
     "daily_handoffs",
     "qianchuan_data",
@@ -154,6 +163,7 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
     "collaboration",
     "quick_replies",
     "sheet_lifecycle",
+    "live_account_intervals",
     "sheet_input_versioning",
     "actual_data_sheet_foundation",
     "sheet_day_projection",

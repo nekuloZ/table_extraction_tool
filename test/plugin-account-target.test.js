@@ -1,0 +1,81 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+
+const {
+  targetDecision,
+} = require("../src/domain/plugin-account-target");
+const {
+  issuePluginAccountTargetToken,
+  verifyPluginAccountTargetToken,
+} = require("../src/services/plugin-account-target-token");
+
+function sheet(input = {}) {
+  return {
+    id: 11,
+    revision: 3,
+    room_id: 7,
+    room_name: "吹风机直播间",
+    account_id: 41,
+    account_name: "小小号",
+    business_date: "2026-09-01",
+    start_minute: 18 * 60,
+    end_minute: 20 * 60,
+    segment_no: 1,
+    ...input,
+  };
+}
+
+test("插件目标只按确认账号和采集时刻命中唯一直播数据单", () => {
+  const result = targetDecision({
+    accountId: 41,
+    capturedAt: "2026-09-01T10:15:00.000Z", // 上海 18:15
+    sheets: [sheet(), sheet({ id: 12, account_id: 42 })],
+  });
+
+  assert.equal(result.status, "auto_targeted");
+  assert.equal(result.target.sheetId, 11);
+  assert.equal(result.target.matchBasis, "schedule_projection");
+});
+
+test("同一账号的重叠时段必须返回人工选择，跨日分钟值也正常计算", () => {
+  const result = targetDecision({
+    accountId: 41,
+    capturedAt: "2026-09-01T16:10:00.000Z", // 上海次日 00:10
+    sheets: [
+      sheet({ id: 11, start_minute: 20 * 60, end_minute: 24 * 60 + 30 }),
+      sheet({ id: 13, start_minute: 24 * 60, end_minute: 25 * 60 }),
+    ],
+  });
+
+  assert.equal(result.status, "manual_required");
+  assert.deepEqual(result.candidates.map((candidate) => candidate.sheetId), [11, 13]);
+});
+
+test("实际时段已确认时令牌保留 actual_confirmed 并绑定账号、连接和版本", () => {
+  const fixedNow = Date.parse("2026-09-01T10:20:00.000Z");
+  const token = issuePluginAccountTargetToken({
+    accountId: 41,
+    connectionId: 9,
+    capturedAt: "2026-09-01T10:15:00.000Z",
+    sheetId: 11,
+    revision: 3,
+    matchBasis: "actual_confirmed",
+  }, {
+    secret: "test-secret",
+    now: () => fixedNow,
+  });
+
+  assert.deepEqual(verifyPluginAccountTargetToken(token, {
+    secret: "test-secret",
+    now: () => fixedNow + 1000,
+  }), {
+    v: 1,
+    accountId: 41,
+    connectionId: 9,
+    capturedAt: "2026-09-01T10:15:00.000Z",
+    sheetId: 11,
+    revision: 3,
+    matchBasis: "actual_confirmed",
+    expiresAt: "2026-09-01T10:25:00.000Z",
+  });
+});

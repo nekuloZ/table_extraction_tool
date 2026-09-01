@@ -1134,7 +1134,7 @@ test("多直播间导入优先使用仓库批量事务入口", async () => {
   );
 });
 
-test("直播间固定返回五列并支持改名", async () => {
+test("直播间固定返回五列，并将品和可用账号作为独立配置", async () => {
   const renamed = [];
   const service = createScheduleService({
     repository: {
@@ -1144,6 +1144,13 @@ test("直播间固定返回五列并支持改名", async () => {
           name: `直播间 ${index + 1}`,
           lark_chat_id: index === 0 ? "oc_room_1" : "",
           account_names: index === 0 ? ["大号", "小号", "小小号"] : [],
+          product_name: index === 0 ? "吹风机" : "",
+          live_accounts: index === 0
+            ? [
+              { id: 11, displayName: "大号", status: "confirmed" },
+              { id: 12, displayName: "小号", status: "candidate" },
+            ]
+            : [],
         }));
       },
       async findRoomByName(name) {
@@ -1154,8 +1161,14 @@ test("直播间固定返回五列并支持改名", async () => {
         return {
           slot_index: slotIndex,
           name: patch.name || `直播间 ${slotIndex}`,
-          lark_chat_id: patch.larkChatId || "",
-          account_names: patch.accountNames || [],
+          lark_chat_id: "",
+          account_names: [],
+          product_name: patch.productName || "",
+          live_accounts: (patch.accountIds || []).map((id) => ({
+            id,
+            displayName: id === 11 ? "大号" : "小号",
+            status: "confirmed",
+          })),
         };
       },
     },
@@ -1167,8 +1180,14 @@ test("直播间固定返回五列并支持改名", async () => {
     slotIndex: 1,
     revision: 0,
     name: "直播间 1",
+    productName: "吹风机",
     larkChatId: "oc_room_1",
-    accountNames: ["大号", "小号", "小小号"],
+    accountNames: ["大号"],
+    accountIds: [11, 12],
+    accounts: [
+      { id: 11, displayName: "大号", status: "confirmed" },
+      { id: 12, displayName: "小号", status: "candidate" },
+    ],
   });
 
   const room = await service.renameRoom(3, "华强北3号直播间");
@@ -1176,40 +1195,188 @@ test("直播间固定返回五列并支持改名", async () => {
     slotIndex: 3,
     revision: 0,
     name: "华强北3号直播间",
+    productName: "",
     larkChatId: "",
     accountNames: [],
+    accountIds: [],
+    accounts: [],
   });
   assert.deepEqual(renamed[0], [3, { name: "华强北3号直播间" }]);
 
-  const roomWithChat = await service.renameRoom(3, { larkChatId: "oc_room_3" });
-  assert.deepEqual(roomWithChat, {
+  const roomWithProduct = await service.renameRoom(3, { productName: "水泵" });
+  assert.deepEqual(roomWithProduct, {
     slotIndex: 3,
     revision: 0,
     name: "直播间 3",
-    larkChatId: "oc_room_3",
+    productName: "水泵",
+    larkChatId: "",
     accountNames: [],
+    accountIds: [],
+    accounts: [],
   });
-  assert.deepEqual(renamed[1], [3, { larkChatId: "oc_room_3" }]);
+  assert.deepEqual(renamed[1], [3, { productName: "水泵" }]);
 
   const roomWithAccounts = await service.renameRoom(3, {
-    accountNames: [" 大号 ", "小号", "大号", "小小号"],
+    accountIds: [11, 12, 11],
   });
   assert.deepEqual(roomWithAccounts, {
     slotIndex: 3,
     revision: 0,
     name: "直播间 3",
+    productName: "",
     larkChatId: "",
-    accountNames: ["大号", "小号", "小小号"],
+    accountNames: ["大号", "小号"],
+    accountIds: [11, 12],
+    accounts: [
+      { id: 11, displayName: "大号", status: "confirmed" },
+      { id: 12, displayName: "小号", status: "confirmed" },
+    ],
   });
   assert.deepEqual(renamed[2], [
     3,
-    { accountNames: ["大号", "小号", "小小号"] },
+    { accountIds: [11, 12] },
   ]);
+
+  await assert.rejects(
+    service.renameRoom(3, { larkChatId: "oc_room_3" }),
+    /发送配置/
+  );
 
   await assert.rejects(
     service.renameRoom(3, "已存在直播间"),
     /名称已被使用/
   );
+});
+
+test("同名旧账号以候选身份分别保留，只有人工合并才改变房间关联", async () => {
+  const calls = [];
+  const service = createScheduleService({
+    repository: {
+      async listLiveAccounts() {
+        return [
+          {
+            id: 11,
+            display_name: "小小号",
+            status: "candidate",
+            source_room_id: 1,
+            room_refs: [{ slotIndex: 1, name: "吹风机直播间" }],
+          },
+          {
+            id: 12,
+            display_name: "小小号",
+            status: "candidate",
+            source_room_id: 2,
+            room_refs: [{ slotIndex: 2, name: "水泵直播间" }],
+          },
+          {
+            id: 13,
+            display_name: "小小号",
+            status: "confirmed",
+            source_room_id: null,
+            room_refs: [],
+          },
+        ];
+      },
+      async mergeLiveAccountInto(input) {
+        calls.push(input);
+        return { id: input.sourceAccountId, display_name: "小小号", status: "candidate" };
+      },
+    },
+  });
+
+  const accounts = await service.listLiveAccounts();
+  assert.equal(accounts.length, 3);
+  assert.deepEqual(accounts.map((account) => account.id), [11, 12, 13]);
+  assert.deepEqual(accounts.map((account) => account.roomIds), [[1], [2], []]);
+
+  await service.mergeLiveAccount(11, { targetAccountId: 13 });
+  assert.deepEqual(calls, [{ sourceAccountId: 11, targetAccountId: 13 }]);
+});
+
+test("已确认账号改名保持稳定账号身份，不改写历史排班或数据单", async () => {
+  const calls = [];
+  const service = createScheduleService({
+    repository: {
+      async renameLiveAccount(input) {
+        calls.push(input);
+        return {
+          id: input.accountId,
+          display_name: input.displayName,
+          status: "confirmed",
+          room_refs: [{ slotIndex: 2, name: "水泵直播间" }],
+        };
+      },
+    },
+  });
+
+  const account = await service.renameLiveAccount(13, { displayName: "水泵大号" });
+
+  assert.deepEqual(calls, [{
+    accountId: 13,
+    displayName: "水泵大号",
+    normalizedName: "水泵大号",
+  }]);
+  assert.deepEqual(account, {
+    id: 13,
+    displayName: "水泵大号",
+    status: "confirmed",
+    sourceRoomId: null,
+    revision: 0,
+    roomIds: [2],
+    roomNames: ["水泵直播间"],
+  });
+  await assert.rejects(
+    service.renameLiveAccount(13, { displayName: "" }),
+    /账号名称不能为空/
+  );
+});
+
+test("发送配置允许一个群关联多个直播间，读取时不回显原始 chat_id", async () => {
+  const created = [];
+  const service = createScheduleService({
+    repository: {
+      async listRooms() {
+        return [
+          { slot_index: 1, name: "吹风机直播间" },
+          { slot_index: 2, name: "水泵直播间" },
+        ];
+      },
+      async createScheduleSendConfig(config) {
+        created.push(config);
+        return { id: 9, name: config.name, chat_id: config.chatId, enabled: config.enabled };
+      },
+      async listScheduleSendConfigs() {
+        return [{
+          id: 9,
+          name: "日常排班群",
+          chat_id: "oc_example_1234",
+          enabled: true,
+          room_refs: [
+            { slotIndex: 1, name: "吹风机直播间", productName: "吹风机", accountCount: 2 },
+            { slotIndex: 2, name: "水泵直播间", productName: "水泵", accountCount: 1 },
+          ],
+        }];
+      },
+    },
+  });
+
+  const config = await service.createSendConfig({
+    name: "日常排班群",
+    chatId: "oc_example_1234",
+    roomIds: [1, 2],
+  });
+  assert.deepEqual(created, [{
+    name: "日常排班群",
+    chatId: "oc_example_1234",
+    roomIds: [1, 2],
+    enabled: true,
+  }]);
+  assert.equal(config.chatIdMasked, "oc_****1234");
+  assert.equal(Object.hasOwn(config, "chatId"), false);
+
+  const [listed] = await service.listSendConfigs();
+  assert.equal(listed.rooms.length, 2);
+  assert.equal(listed.chatIdMasked, "oc_****1234");
 });
 
 test("新增和导入排班只能使用已配置的直播间与录用主播", async () => {

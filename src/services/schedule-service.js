@@ -90,6 +90,14 @@ function normalizeEntry(input, { source = "manual" } = {}) {
     ? [...new Set(input.hostNames.map((name) => String(name).trim()).filter(Boolean))]
     : splitHosts(input.hostNames);
   const accountName = String(input.accountName || "").trim();
+  const rawAccountId = input.accountId ?? input.account_id;
+  const accountId =
+    rawAccountId === undefined || rawAccountId === null || rawAccountId === ""
+      ? null
+      : Number(rawAccountId);
+  if (accountId !== null && (!Number.isSafeInteger(accountId) || accountId <= 0)) {
+    throw scheduleError("直播账号标识无效");
+  }
   const requestedStreamerId = Number(input.streamerId ?? input.streamer_id);
   const streamerId = Number.isSafeInteger(requestedStreamerId) && requestedStreamerId > 0
     ? requestedStreamerId
@@ -113,6 +121,7 @@ function normalizeEntry(input, { source = "manual" } = {}) {
     streamerId,
     hostNameSnapshot,
     hostNames,
+    accountId,
     accountName: accountName || null,
     notes: String(input.notes || "").trim(),
     source,
@@ -262,6 +271,7 @@ function serializeEntry(row, { referenceTime = new Date() } = {}) {
       row.host_name_snapshot ?? row.hostNameSnapshot ?? row.host_names?.[0] ?? row.hostNames?.[0] ?? ""
     ),
     accountName: row.account_name || row.accountName || "",
+    accountId: Number(row.account_id ?? row.accountId) || null,
     notes: row.notes || "",
     source: row.source || "manual",
     lockedAt: row.locked_at ?? row.lockedAt ?? null,
@@ -298,13 +308,28 @@ function serializeCorrection(row) {
 }
 
 function serializeRoom(row) {
+  const liveAccounts = Array.isArray(row.live_accounts ?? row.liveAccounts)
+    ? (row.live_accounts ?? row.liveAccounts).map((account) => ({
+      id: Number(account.id),
+      displayName: String(account.displayName ?? account.display_name ?? ""),
+      status: String(account.status || "candidate"),
+    }))
+    : [];
+  const accountNames = liveAccounts.length
+    ? liveAccounts
+      .filter((account) => account.status === "confirmed")
+      .map((account) => account.displayName)
+    : normalizeAccountNames(row.account_names ?? row.accountNames);
   return {
     slotIndex: Number(row.slot_index ?? row.slotIndex),
     revision: Number(row.revision ?? 0),
 
     name: String(row.name || ""),
+    productName: String(row.product_name ?? row.productName ?? ""),
     larkChatId: String(row.lark_chat_id || row.larkChatId || ""),
-    accountNames: normalizeAccountNames(row.account_names ?? row.accountNames),
+    accountNames,
+    accountIds: liveAccounts.map((account) => account.id),
+    accounts: liveAccounts,
   };
 }
 
@@ -332,19 +357,44 @@ function normalizeLarkChatId(value) {
   return chatId;
 }
 
+function normalizeLiveAccountIds(value) {
+  if (!Array.isArray(value)) {
+    throw scheduleError("直播间账号必须是数组");
+  }
+  const ids = [];
+  const seen = new Set();
+  for (const valueItem of value) {
+    const id = Number(valueItem);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      throw scheduleError("直播账号标识无效");
+    }
+    if (seen.has(id)) continue;
+    seen.add(id);
+    ids.push(id);
+  }
+  return ids;
+}
+
+function normalizeProductName(value) {
+  const productName = String(value || "").trim();
+  if (productName.length > 80) {
+    throw scheduleError("直播间品不能超过 80 个字符");
+  }
+  return productName;
+}
+
 function normalizeRoomPatch(input) {
   const patch =
     input && typeof input === "object" && !Array.isArray(input)
       ? input
       : { name: input };
   const hasName = hasOwn(patch, "name");
-  const hasLarkChatId = hasOwn(patch, "larkChatId") || hasOwn(patch, "lark_chat_id");
-  const hasAccountNames =
-    hasOwn(patch, "accountNames") || hasOwn(patch, "account_names");
+  const hasProductName = hasOwn(patch, "productName") || hasOwn(patch, "product_name");
+  const hasAccountIds = hasOwn(patch, "accountIds") || hasOwn(patch, "account_ids");
   const next = {
     hasName,
-    hasLarkChatId,
-    hasAccountNames,
+    hasProductName,
+    hasAccountIds,
   };
   if (hasName) {
     next.name = String(patch.name || "").trim();
@@ -353,22 +403,121 @@ function normalizeRoomPatch(input) {
       throw scheduleError("直播间名称不能超过 40 个字符");
     }
   }
-  if (hasLarkChatId) {
-    next.larkChatId = normalizeLarkChatId(
-      hasOwn(patch, "larkChatId") ? patch.larkChatId : patch.lark_chat_id
+  if (hasProductName) {
+    next.productName = normalizeProductName(
+      hasOwn(patch, "productName") ? patch.productName : patch.product_name
     );
   }
-  if (hasAccountNames) {
-    const accountNames = hasOwn(patch, "accountNames")
-      ? patch.accountNames
-      : patch.account_names;
-    if (!Array.isArray(accountNames)) {
-      throw scheduleError("直播间账号必须是数组");
-    }
-    next.accountNames = normalizeAccountNames(accountNames);
+  if (hasAccountIds) {
+    next.accountIds = normalizeLiveAccountIds(
+      hasOwn(patch, "accountIds") ? patch.accountIds : patch.account_ids
+    );
   }
-  if (!hasName && !hasLarkChatId && !hasAccountNames) {
-    throw scheduleError("请填写直播间名称、账号或飞书群 chat_id");
+  if (hasOwn(patch, "larkChatId") || hasOwn(patch, "lark_chat_id")) {
+    throw scheduleError("飞书群已迁至“发送配置”，请在发送配置中维护");
+  }
+  if (hasOwn(patch, "accountNames") || hasOwn(patch, "account_names")) {
+    throw scheduleError("请在账号管理中维护账号，并在直播间设置中选择可用账号");
+  }
+  if (!hasName && !hasProductName && !hasAccountIds) {
+    throw scheduleError("请填写直播间名称、品或可用账号");
+  }
+  return next;
+}
+
+function normalizeLiveAccountName(value) {
+  const displayName = String(value || "").trim();
+  if (!displayName) throw scheduleError("账号名称不能为空");
+  if (displayName.length > 30) {
+    throw scheduleError("账号名称不能超过 30 个字符");
+  }
+  return {
+    displayName,
+    normalizedName: displayName.toLocaleLowerCase("zh-CN"),
+  };
+}
+
+function serializeLiveAccount(row) {
+  const roomRefs = Array.isArray(row.room_refs ?? row.roomRefs)
+    ? row.room_refs ?? row.roomRefs
+    : [];
+  return {
+    id: Number(row.id),
+    displayName: String(row.display_name ?? row.displayName ?? ""),
+    status: String(row.status || "candidate"),
+    sourceRoomId: row.source_room_id ?? row.sourceRoomId ?? null,
+    revision: Number(row.revision ?? 0),
+    roomIds: roomRefs.map((room) => Number(room.slotIndex ?? room.slot_index)),
+    roomNames: roomRefs.map((room) => String(room.name || "")),
+  };
+}
+
+function maskLarkChatId(value) {
+  const chatId = String(value || "").trim();
+  if (!chatId) return "";
+  return `${chatId.slice(0, 3)}****${chatId.slice(-4)}`;
+}
+
+function serializeScheduleSendConfig(row) {
+  const roomRefs = Array.isArray(row.room_refs ?? row.roomRefs)
+    ? row.room_refs ?? row.roomRefs
+    : [];
+  return {
+    id: Number(row.id),
+    name: String(row.name || ""),
+    chatIdMasked: maskLarkChatId(row.chat_id ?? row.chatId),
+    enabled: Boolean(row.enabled),
+    revision: Number(row.revision ?? 0),
+    roomIds: roomRefs.map((room) => Number(room.slotIndex ?? room.slot_index)),
+    rooms: roomRefs.map((room) => ({
+      slotIndex: Number(room.slotIndex ?? room.slot_index),
+      name: String(room.name || ""),
+      productName: String(room.productName ?? room.product_name ?? ""),
+      accountCount: Number(room.accountCount ?? room.account_count ?? 0),
+    })),
+  };
+}
+
+function normalizeSendConfigPatch(input, { creating = false } = {}) {
+  const patch = input && typeof input === "object" && !Array.isArray(input)
+    ? input
+    : {};
+  const next = {};
+  if (hasOwn(patch, "name")) {
+    next.name = String(patch.name || "").trim();
+    if (!next.name) throw scheduleError("发送配置名称不能为空");
+    if (next.name.length > 80) throw scheduleError("发送配置名称不能超过 80 个字符");
+  } else if (creating) {
+    throw scheduleError("请填写发送配置名称");
+  }
+  if (hasOwn(patch, "chatId") || hasOwn(patch, "chat_id")) {
+    next.chatId = normalizeLarkChatId(
+      hasOwn(patch, "chatId") ? patch.chatId : patch.chat_id
+    );
+    if (!next.chatId) throw scheduleError("请填写飞书群 chat_id");
+  } else if (creating) {
+    throw scheduleError("请填写飞书群 chat_id");
+  }
+  if (hasOwn(patch, "enabled")) {
+    if (typeof patch.enabled !== "boolean") {
+      throw scheduleError("发送配置启用状态无效");
+    }
+    next.enabled = patch.enabled;
+  } else if (creating) {
+    next.enabled = true;
+  }
+  if (hasOwn(patch, "roomIds") || hasOwn(patch, "room_ids")) {
+    const roomIds = hasOwn(patch, "roomIds") ? patch.roomIds : patch.room_ids;
+    if (!Array.isArray(roomIds)) throw scheduleError("关联直播间必须是数组");
+    next.roomIds = [...new Set(roomIds.map(Number))];
+    if (!next.roomIds.length || next.roomIds.some((id) => !Number.isInteger(id) || id < 1 || id > 5)) {
+      throw scheduleError("请至少选择一个有效直播间");
+    }
+  } else if (creating) {
+    throw scheduleError("请至少选择一个直播间");
+  }
+  if (!creating && !Object.keys(next).length) {
+    throw scheduleError("请至少修改一项发送配置");
   }
   return next;
 }
@@ -695,6 +844,25 @@ function createScheduleService({
     entry.roomId = Number(room.slot_index ?? room.slotIndex);
     entry.roomName = String(room.name || "").trim();
     entry.roomNameSnapshot = entry.roomName;
+    if (
+      (entry.accountId || entry.accountName) &&
+      typeof repository.resolveConfirmedRoomAccount === "function"
+    ) {
+      const account = await repository.resolveConfirmedRoomAccount({
+        roomId: entry.roomId,
+        accountId: entry.accountId,
+        accountName: entry.accountName,
+      });
+      if (!account) {
+        throw scheduleError(
+          "账号未确认或不属于当前直播间，请先在账号管理中确认",
+          409,
+          "LIVE_ACCOUNT_UNRESOLVED"
+        );
+      }
+      entry.accountId = Number(account.id);
+      entry.accountName = String(account.display_name || account.displayName || "").trim();
+    }
   }
 
   function projectionCode(status) {
@@ -885,6 +1053,7 @@ function createScheduleService({
         row.host_name_snapshot ?? row.hostNameSnapshot ?? row.host_names?.[0] ?? row.hostNames?.[0] ?? ""
       ),
       accountName: row.account_name ?? row.accountName ?? "",
+      accountId: Number(row.account_id ?? row.accountId) || null,
       operatorName: row.operator_name ?? row.operatorName ?? null,
       operatorHandoffMinute:
         row.operator_handoff_minute ?? row.operatorHandoffMinute ?? null,
@@ -1122,6 +1291,125 @@ function createScheduleService({
       return (await repository.listRooms()).map(serializeRoom);
     },
 
+    async listLiveAccounts() {
+      if (typeof repository.listLiveAccounts !== "function") {
+        throw scheduleError("当前存储层不支持直播账号管理", 503);
+      }
+      return (await repository.listLiveAccounts()).map(serializeLiveAccount);
+    },
+
+    async createLiveAccount(input) {
+      if (typeof repository.createLiveAccount !== "function") {
+        throw scheduleError("当前存储层不支持直播账号管理", 503);
+      }
+      const { displayName, normalizedName } = normalizeLiveAccountName(input?.displayName);
+      return serializeLiveAccount(
+        await repository.createLiveAccount({
+          displayName,
+          normalizedName,
+          status: "confirmed",
+        })
+      );
+    },
+
+    async confirmLiveAccount(id) {
+      if (typeof repository.updateLiveAccountStatus !== "function") {
+        throw scheduleError("当前存储层不支持直播账号管理", 503);
+      }
+      const accountId = Number(id);
+      if (!Number.isSafeInteger(accountId) || accountId <= 0) {
+        throw scheduleError("直播账号标识无效");
+      }
+      const account = await repository.updateLiveAccountStatus(accountId, "confirmed");
+      if (!account) throw scheduleError("直播账号不存在或已合并", 404);
+      return serializeLiveAccount(account);
+    },
+
+    async renameLiveAccount(id, input) {
+      if (typeof repository.renameLiveAccount !== "function") {
+        throw scheduleError("当前存储层不支持直播账号管理", 503);
+      }
+      const accountId = Number(id);
+      if (!Number.isSafeInteger(accountId) || accountId <= 0) {
+        throw scheduleError("直播账号标识无效");
+      }
+      const { displayName, normalizedName } = normalizeLiveAccountName(input?.displayName);
+      const account = await repository.renameLiveAccount({
+        accountId,
+        displayName,
+        normalizedName,
+      });
+      if (!account) throw scheduleError("直播账号不存在或已合并", 404);
+      return serializeLiveAccount(account);
+    },
+
+    async mergeLiveAccount(id, input) {
+      if (typeof repository.mergeLiveAccountInto !== "function") {
+        throw scheduleError("当前存储层不支持直播账号管理", 503);
+      }
+      const sourceAccountId = Number(id);
+      const targetAccountId = Number(input?.targetAccountId ?? input?.target_account_id);
+      if (
+        !Number.isSafeInteger(sourceAccountId) || sourceAccountId <= 0 ||
+        !Number.isSafeInteger(targetAccountId) || targetAccountId <= 0 ||
+        sourceAccountId === targetAccountId
+      ) {
+        throw scheduleError("请选择另一个已确认账号作为合并目标");
+      }
+      const merged = await repository.mergeLiveAccountInto({
+        sourceAccountId,
+        targetAccountId,
+      });
+      if (!merged) throw scheduleError("直播账号不存在、已合并或状态已变化", 409);
+      return serializeLiveAccount(merged);
+    },
+
+    async listSendConfigs() {
+      if (typeof repository.listScheduleSendConfigs !== "function") {
+        throw scheduleError("当前存储层不支持发送配置", 503);
+      }
+      return (await repository.listScheduleSendConfigs()).map(serializeScheduleSendConfig);
+    },
+
+    async createSendConfig(input) {
+      if (typeof repository.createScheduleSendConfig !== "function") {
+        throw scheduleError("当前存储层不支持发送配置", 503);
+      }
+      const patch = normalizeSendConfigPatch(input, { creating: true });
+      const rooms = await repository.listRooms();
+      const knownRoomIds = new Set(rooms.map((room) => Number(room.slot_index ?? room.slotIndex)));
+      if (patch.roomIds.some((roomId) => !knownRoomIds.has(roomId))) {
+        throw scheduleError("选择的直播间不存在，请刷新后重试", 409);
+      }
+      const created = await repository.createScheduleSendConfig(patch);
+      const all = await repository.listScheduleSendConfigs();
+      const complete = all.find((item) => Number(item.id) === Number(created.id)) || created;
+      return serializeScheduleSendConfig(complete);
+    },
+
+    async updateSendConfig(id, input) {
+      if (typeof repository.updateScheduleSendConfig !== "function") {
+        throw scheduleError("当前存储层不支持发送配置", 503);
+      }
+      const configId = Number(id);
+      if (!Number.isSafeInteger(configId) || configId <= 0) {
+        throw scheduleError("发送配置标识无效");
+      }
+      const patch = normalizeSendConfigPatch(input);
+      if (patch.roomIds) {
+        const rooms = await repository.listRooms();
+        const knownRoomIds = new Set(rooms.map((room) => Number(room.slot_index ?? room.slotIndex)));
+        if (patch.roomIds.some((roomId) => !knownRoomIds.has(roomId))) {
+          throw scheduleError("选择的直播间不存在，请刷新后重试", 409);
+        }
+      }
+      const config = await repository.updateScheduleSendConfig(configId, patch);
+      if (!config) throw scheduleError("发送配置不存在", 404);
+      const all = await repository.listScheduleSendConfigs();
+      const complete = all.find((item) => Number(item.id) === configId) || config;
+      return serializeScheduleSendConfig(complete);
+    },
+
     listProjectionStatus,
     retryProjection,
 
@@ -1139,8 +1427,8 @@ function createScheduleService({
       }
       const update = {};
       if (patch.hasName) update.name = patch.name;
-      if (patch.hasLarkChatId) update.larkChatId = patch.larkChatId;
-      if (patch.hasAccountNames) update.accountNames = patch.accountNames;
+      if (patch.hasProductName) update.productName = patch.productName;
+      if (patch.hasAccountIds) update.accountIds = patch.accountIds;
       const room = repository.updateRoom
         ? await repository.updateRoom(slotIndex, update, {
           futureFrom: now(),

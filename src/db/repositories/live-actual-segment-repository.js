@@ -1,4 +1,7 @@
 const { sheetError } = require("../../services/sheet-errors");
+const {
+  createAccountIntervalRepository,
+} = require("./account-interval-repository");
 
 function repositoryError(message, { status = 409, code = "SHEET_INVALID_REQUEST" } = {}) {
   return sheetError(message, { status, code });
@@ -229,6 +232,106 @@ async function resolveActualRoomContext(client, context, fallbackRoomId) {
   return actualContext;
 }
 
+async function resolveActualAccount(client, {
+  roomId,
+  accountId = null,
+  accountName = null,
+}) {
+  const normalizedRoomId = Number(roomId);
+  const normalizedAccountId = Number(accountId);
+  const normalizedName = String(accountName || "").trim().toLocaleLowerCase("zh-CN");
+  if (!Number.isInteger(normalizedRoomId) || normalizedRoomId <= 0) {
+    throw repositoryError("实际直播间无法映射到稳定直播间标识", {
+      code: "LIVE_ACCOUNT_UNRESOLVED",
+    });
+  }
+  const result = await client.query(
+    `
+      SELECT account.id, account.display_name
+      FROM schedule_room_accounts AS room_account
+      JOIN live_accounts AS account ON account.id = room_account.account_id
+      WHERE room_account.room_id = $1
+        AND account.status = 'confirmed'
+        AND account.merged_into_account_id IS NULL
+        AND (
+          ($2::bigint IS NOT NULL AND account.id = $2)
+          OR ($2::bigint IS NULL AND account.normalized_name = $3)
+        )
+      ORDER BY account.id
+      LIMIT 2
+    `,
+    [
+      normalizedRoomId,
+      Number.isSafeInteger(normalizedAccountId) && normalizedAccountId > 0
+        ? normalizedAccountId
+        : null,
+      normalizedName,
+    ]
+  );
+  if (result.rows.length === 1) {
+    return { ...result.rows[0], confirmed: true };
+  }
+  // 历史数据单允许保留旧账号名称并继续修正；只有已确认账号才参与跨直播间占用校验。
+  return {
+    id: null,
+    display_name: String(accountName || "").trim(),
+    confirmed: false,
+  };
+}
+
+async function upsertQianchuanContext(client, liveSheet) {
+  const result = await client.query(
+    `
+      INSERT INTO qianchuan_data_sheets (
+        schedule_entry_id, live_data_sheet_id, room_id, room_name_snapshot,
+        business_date, room_name, host_name, account_name, operator_name,
+        start_minute, end_minute, schedule_context, actual_context,
+        source_schedule_revision, source_schedule_fingerprint,
+        context_overridden
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13::jsonb, $14, $15, $16)
+      ON CONFLICT (live_data_sheet_id)
+      DO UPDATE SET
+        room_id = EXCLUDED.room_id,
+        room_name_snapshot = EXCLUDED.room_name_snapshot,
+        business_date = EXCLUDED.business_date,
+        room_name = EXCLUDED.room_name,
+        host_name = EXCLUDED.host_name,
+        account_name = EXCLUDED.account_name,
+        operator_name = EXCLUDED.operator_name,
+        start_minute = EXCLUDED.start_minute,
+        end_minute = EXCLUDED.end_minute,
+        schedule_context = EXCLUDED.schedule_context,
+        actual_context = EXCLUDED.actual_context,
+        source_schedule_revision = EXCLUDED.source_schedule_revision,
+        source_schedule_fingerprint = EXCLUDED.source_schedule_fingerprint,
+        context_overridden = EXCLUDED.context_overridden,
+        updated_at = NOW(),
+        revision = qianchuan_data_sheets.revision + 1
+      RETURNING *
+    `,
+    [
+      liveSheet.schedule_entry_id,
+      liveSheet.id,
+      liveSheet.room_id,
+      liveSheet.room_name_snapshot || liveSheet.room_name,
+      liveSheet.business_date,
+      liveSheet.room_name,
+      liveSheet.host_name,
+      liveSheet.account_name,
+      liveSheet.operator_name || null,
+      liveSheet.start_minute,
+      liveSheet.end_minute,
+      JSON.stringify(liveSheet.schedule_context || {}),
+      JSON.stringify(liveSheet.actual_context || {}),
+      Number(liveSheet.source_schedule_revision || 0),
+      liveSheet.source_schedule_fingerprint || "",
+      Object.keys(jsonObject(liveSheet.actual_context)).length > 0,
+    ]
+  );
+  return result.rows[0];
+}
+
 async function assertNoActualSegmentOverlap(
   client,
   { context, range, excludeLiveDataSheetId = null }
@@ -295,10 +398,33 @@ function createLiveActualSegmentRepository() {
         context,
         current.room_id
       );
+      const account = await resolveActualAccount(client, {
+        roomId: actualContext.room_id ?? current.room_id,
+        accountId: context.account_id ?? current.account_id,
+        accountName: context.account_name ?? current.account_name,
+      });
+      if (account.confirmed) {
+        const accountIntervalRepository = createAccountIntervalRepository(client);
+        await accountIntervalRepository.assertAvailable({
+          actualSheets: [
+            {
+              id: liveDataSheetId,
+              schedule_entry_id: current.schedule_entry_id,
+              business_date: current.business_date,
+              account_id: account.id,
+              start_minute: context.start_minute,
+              end_minute: context.end_minute,
+              actual_interval_confirmed_at: new Date().toISOString(),
+            },
+          ],
+          excludeScheduleEntryIds: current.schedule_entry_id ? [current.schedule_entry_id] : [],
+          excludeLiveDataSheetIds: [liveDataSheetId],
+        });
+      }
       await assertNoActualSegmentOverlap(client, {
         context: {
           room_id: actualContext.room_id ?? current.room_id,
-          account_name: context.account_name ?? current.account_name,
+          account_name: account.display_name || context.account_name || current.account_name,
           business_date: current.business_date,
         },
         range: context,
@@ -309,25 +435,27 @@ function createLiveActualSegmentRepository() {
             UPDATE live_data_sheets
             SET
               room_id = COALESCE(
-                NULLIF($11::jsonb ->> 'room_id', '')::smallint,
+                NULLIF($12::jsonb ->> 'room_id', '')::smallint,
                 room_id
               ),
               room_name = $1,
               host_name = $2,
               account_name = $3,
-              operator_name = $4,
-              product_name = $5,
-              start_minute = $6,
-              end_minute = $7,
-              notes = $8,
-              actual_context = $11::jsonb,
-              context_overridden = ($11::jsonb <> '{}'::jsonb),
+              account_id = $4,
+              operator_name = $5,
+              product_name = $6,
+              start_minute = $7,
+              end_minute = $8,
+              notes = $9,
+              actual_context = $12::jsonb,
+              context_overridden = ($12::jsonb <> '{}'::jsonb),
+              actual_interval_confirmed_at = NOW(),
               actual_streamer_id = CASE
-                WHEN $12::boolean THEN $13::bigint
+                WHEN $13::boolean THEN $14::bigint
                 ELSE actual_streamer_id
               END,
               actual_streamer_name_snapshot = CASE
-                WHEN $12::boolean THEN $14::text
+                WHEN $13::boolean THEN $15::text
                 ELSE actual_streamer_name_snapshot
               END,
               has_actual_input = TRUE,
@@ -335,13 +463,14 @@ function createLiveActualSegmentRepository() {
               locked_at = COALESCE(locked_at, NOW()),
               updated_at = NOW(),
               revision = revision + 1
-            WHERE id = $9 AND ($10::bigint IS NULL OR revision = $10)
+            WHERE id = $10 AND ($11::bigint IS NULL OR revision = $11)
             RETURNING *
           `,
           [
             context.room_name,
             context.host_name,
-            context.account_name,
+            account.display_name || context.account_name || current.account_name,
+            account.confirmed ? account.id : null,
             context.operator_name || null,
             context.product_name || null,
             context.start_minute,
@@ -393,6 +522,9 @@ function createLiveActualSegmentRepository() {
         );
         const sourceSheet = sourceResult.rows[0] || null;
         if (!sourceSheet) return null;
+        if (sourceSheet.schedule_entry_id === null) {
+          throw repositoryError("对应排班已删除，不能新增实际直播数据单");
+        }
         if (Number(range.start_minute) < Number(sourceSheet.end_minute)) {
           throw repositoryError("续播开始时间必须不早于前一段实际结束时间", {
             code: "SHEET_PREDECESSOR_INVALID",
@@ -403,6 +535,22 @@ function createLiveActualSegmentRepository() {
           context: sourceSheet,
           range,
         });
+        if (Number.isSafeInteger(Number(sourceSheet.account_id))) {
+          const accountIntervalRepository = createAccountIntervalRepository(client);
+          await accountIntervalRepository.assertAvailable({
+            actualSheets: [
+              {
+                schedule_entry_id: sourceSheet.schedule_entry_id,
+                business_date: sourceSheet.business_date,
+                account_id: sourceSheet.account_id,
+                start_minute: range.start_minute,
+                end_minute: range.end_minute,
+                actual_interval_confirmed_at: new Date().toISOString(),
+              },
+            ],
+            excludeScheduleEntryIds: [sourceSheet.schedule_entry_id],
+          });
+        }
         const segmentResult = await client.query(
           `
             SELECT COALESCE(MAX(segment_no), 0) + 1 AS next_segment_no
@@ -417,6 +565,7 @@ function createLiveActualSegmentRepository() {
             INSERT INTO live_data_sheets (
               schedule_entry_id, segment_no, room_id, room_name_snapshot,
               business_date, room_name, host_name, account_name, operator_name,
+              account_id, actual_interval_confirmed_at,
               product_name, start_minute, end_minute, schedule_notes,
               schedule_context, actual_context, source_schedule_revision,
               source_schedule_fingerprint, context_overridden, locked_at,
@@ -424,7 +573,7 @@ function createLiveActualSegmentRepository() {
               has_actual_input, actual_input_at, actual_streamer_id,
               actual_streamer_name_snapshot
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17, TRUE, NOW(), 'waiting', TRUE, NOW(), $18, $19)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17, $18, TRUE, NOW(), 'waiting', TRUE, NOW(), $19, $20)
             RETURNING *
           `,
           [
@@ -437,6 +586,7 @@ function createLiveActualSegmentRepository() {
             sourceSheet.host_name,
             sourceSheet.account_name,
             sourceSheet.operator_name || null,
+            sourceSheet.account_id,
             sourceSheet.product_name || null,
             range.start_minute,
             range.end_minute,
@@ -448,6 +598,7 @@ function createLiveActualSegmentRepository() {
               room_name: sourceSheet.room_name,
               host_name: sourceSheet.host_name,
               account_name: sourceSheet.account_name,
+              account_id: sourceSheet.account_id,
               operator_name: sourceSheet.operator_name || "",
               start_minute: range.start_minute,
               end_minute: range.end_minute,

@@ -18,7 +18,7 @@ test("登记安装实例时会幂等写入容器和实例", async () => {
       };
     }
     if (statement.startsWith("INSERT INTO browser_plugin_installations")) {
-      assert.deepEqual(params, ["install-compass-big", "container-compass-big", "", "0.1.22"]);
+      assert.deepEqual(params, ["install-compass-big", "container-compass-big", "", "0.1.22", "[]"]);
       return {
         rows: [
           {
@@ -69,6 +69,7 @@ test("认领未占用连接时写入当前容器", async () => {
         "compass",
         "水泵直播间",
         "大号",
+        null,
         "container-compass-big",
         "device-compass-big",
       ]);
@@ -152,6 +153,7 @@ test("带当前预留围栏的认领原子消费预留并清除围栏", async ()
         "大号",
         "container-compass-big",
         "device-compass-big",
+        null,
       ]);
       return {
         rows: [{
