@@ -64,6 +64,23 @@ test("账号可用候选保留排班条目，供结束后自动任务和人工�
   })), [{ sheetId: 11, scheduleEntryId: 71 }]);
 });
 
+test("PostgreSQL DATE 解析为 Date 对象时仍保留账号目标候选", () => {
+  const candidates = candidatesForAccount({
+    accountId: 41,
+    sheets: [sheet({ business_date: new Date("2026-09-01T00:00:00.000Z") })],
+  });
+
+  assert.deepEqual(candidates.map((candidate) => ({
+    sheetId: candidate.sheetId,
+    businessDate: candidate.businessDate,
+    startsAt: candidate.startsAt,
+  })), [{
+    sheetId: 11,
+    businessDate: "2026-09-01",
+    startsAt: "2026-09-01T10:00:00.000Z",
+  }]);
+});
+
 test("实际时段已确认时令牌保留 actual_confirmed 并绑定账号、连接和版本", () => {
   const fixedNow = Date.parse("2026-09-01T10:20:00.000Z");
   const token = issuePluginAccountTargetToken({
