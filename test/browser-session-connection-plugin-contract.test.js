@@ -76,8 +76,10 @@ test("插件侧栏以全局账号展示名作为迁移后连接的主名称", ()
   const contentScript = readContentPageSources();
 
   assert.match(connectionSources, /accountDisplayName: connection\.accountDisplayName/);
+  assert.match(contentScript, /const account = liveDashboardAccountById\(source\.accountId\);/);
+  assert.match(contentScript, /const canonicalDisplayName = String\(account\?\.displayName \|\| ""\)\.trim\(\)/);
   assert.match(contentScript, /const accountDisplayName = String\(source\.accountDisplayName \|\| ""\)\.trim\(\)/);
-  assert.match(contentScript, /return accountDisplayName \|\| accountName \|\| "未选账号"/);
+  assert.match(contentScript, /return canonicalDisplayName \|\| accountDisplayName \|\| accountName \|\| "未选账号"/);
   assert.match(contentScript, /name\.textContent = liveDashboardSourceLabel\(source\)/);
 });
 
@@ -111,6 +113,7 @@ test("账号会话打开已绑定网址，侧边抽屉覆盖平台内所有业�
 test("工作台配对地址只允许已注入脚本的受信来源，并在扩展更新时保留设置", () => {
   const background = readExtensionFile("background.js");
   const browserSessionSources = readBrowserSessionSources();
+  const contentScript = readContentPageSources();
   const manifest = JSON.parse(readExtensionFile("manifest.json"));
   const pairingMatches = manifest.content_scripts.at(-1).matches;
 
@@ -118,7 +121,13 @@ test("工作台配对地址只允许已注入脚本的受信来源，并在扩�
   assert.match(background, /fallbackToDefault: true/);
   assert.match(background, /details\?\.reason === "install"/);
   assert.match(browserSessionSources, /inputScopeComplete/);
+  assert.match(browserSessionSources, /connectionId: Number\(input\.connectionId\) \|\| null/);
   assert.match(browserSessionSources, /BrowserSessionBindingCancellation\.isMissingContainerError/);
+  assert.match(contentScript, /connectionId: liveDashboardBindingWizard\.connectionId/);
+  assert.match(contentScript, /function liveDashboardBindingWizardSource\(scope = \{\}\)/);
+  assert.match(contentScript, /const sourceScope = \{/);
+  assert.match(contentScript, /accountName: String\(source\.accountName \|\| ""\)\.trim\(\)/);
+  assert.match(contentScript, /\.\.\.sourceScope,/);
   assert.ok(pairingMatches.includes("http:\/\/127.0.0.1\/*"));
   assert.ok(pairingMatches.includes("http:\/\/localhost\/*"));
   assert.match(background, /http:\/\/127\.0\.0\.1:27910/);

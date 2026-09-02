@@ -385,6 +385,12 @@
           sourceType: String(input.sourceType || site).trim(),
           roomName: String(input.roomName || "").trim(),
           accountName: String(input.accountName || "").trim(),
+          ...(Number.isSafeInteger(Number(input.accountId)) && Number(input.accountId) > 0
+            ? { accountId: Number(input.accountId) }
+            : {}),
+          ...(Number.isSafeInteger(Number(input.connectionId)) && Number(input.connectionId) > 0
+            ? { connectionId: Number(input.connectionId) }
+            : {}),
           reservationToken: String(input.reservationToken || "").trim(),
           site,
           targetUrl,
@@ -470,6 +476,8 @@
         sourceType: intent.sourceType,
         roomName: intent.roomName,
         accountName: intent.accountName,
+        accountId: Number(intent.accountId) || Number(input.accountId) || null,
+        connectionId: Number(intent.connectionId) || Number(input.connectionId) || null,
         reservationToken: String(intent.reservationToken || input.reservationToken || "").trim(),
         retryPairing: true,
       });
@@ -499,10 +507,13 @@
         sourceType: String(input.sourceType || "").trim(),
         roomName: String(input.roomName || "").trim(),
         accountName: String(input.accountName || "").trim(),
+        accountId: Number(input.accountId) || null,
+        connectionId: Number(input.connectionId) || null,
         reservationToken: String(input.reservationToken || "").trim(),
       };
       const inputScopeComplete = Boolean(
-        inputScope.sourceType && inputScope.roomName && inputScope.accountName && inputScope.reservationToken
+        inputScope.sourceType && inputScope.accountName &&
+        (inputScope.roomName || inputScope.accountId) && inputScope.reservationToken
       );
       if (!inputScopeComplete) {
         try {
@@ -510,7 +521,8 @@
           intent = status?.bindingIntent || {};
         } catch (error) {
           if (!BrowserSessionBindingCancellation.isMissingContainerError(error)) throw error;
-          if (!inputScope.sourceType || !inputScope.roomName || !inputScope.accountName) throw error;
+          if (!inputScope.sourceType || !inputScope.accountName ||
+            (!inputScope.roomName && !inputScope.accountId)) throw error;
         }
       }
       return BrowserSessionBindingCancellation.cancelPendingBinding({
@@ -519,6 +531,8 @@
           sourceType: inputScope.sourceType || intent.sourceType,
           roomName: inputScope.roomName || intent.roomName,
           accountName: inputScope.accountName || intent.accountName,
+          accountId: inputScope.accountId || Number(intent.accountId) || null,
+          connectionId: inputScope.connectionId || Number(intent.connectionId) || null,
           reservationToken: inputScope.reservationToken || intent.reservationToken,
         },
         client,

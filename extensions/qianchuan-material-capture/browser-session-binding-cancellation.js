@@ -8,16 +8,20 @@
   }
 
   function normalizeScope(input = {}) {
+    const accountId = Number(input.accountId);
+    const connectionId = Number(input.connectionId);
     return {
       sourceType: normalizeText(input.sourceType),
       roomName: normalizeText(input.roomName),
       accountName: normalizeText(input.accountName),
+      ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
+      ...(Number.isSafeInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
       reservationToken: normalizeText(input.reservationToken),
     };
   }
 
   function scopeIsComplete(scope = {}) {
-    return Boolean(scope.sourceType && scope.roomName && scope.accountName);
+    return Boolean(scope.sourceType && scope.accountName && (scope.roomName || scope.accountId));
   }
 
   function isConnectionBindingIntent(intent = {}) {

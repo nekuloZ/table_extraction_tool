@@ -54,6 +54,36 @@ test("取消绑定先撤销服务端预留，本机会话已删除时仍视为�
   assert.equal(result.local.missingContainer, true);
 });
 
+test("账号级预留取消不要求历史直播间名，并保留规范连接 ID", async () => {
+  const calls = [];
+  await cancelPendingBinding({
+    containerId: "session-fan-small",
+    scope: {
+      sourceType: "compass",
+      accountName: "小号",
+      accountId: 2,
+      connectionId: 43,
+      reservationToken: "reservation-current",
+    },
+    async cancelReservation(input) { calls.push(["server", input]); return { status: "cancelled" }; },
+    client: {
+      async cancelBindingIntent(input) { calls.push(["local", input]); return { cancelled: true }; },
+    },
+  });
+
+  assert.deepEqual(calls, [
+    ["server", {
+      sourceType: "compass",
+      roomName: "",
+      accountName: "小号",
+      accountId: 2,
+      connectionId: 43,
+      reservationToken: "reservation-current",
+    }],
+    ["local", { containerId: "session-fan-small" }],
+  ]);
+});
+
 test("删除独立会话前阻止仍有正式绑定的数据连接", async () => {
   await assert.rejects(
     () => prepareContainerDeletion({

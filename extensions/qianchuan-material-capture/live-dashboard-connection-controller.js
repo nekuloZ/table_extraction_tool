@@ -257,6 +257,12 @@
         method: "POST",
         body: captureContext,
       });
+      // 解除已绑定连接时，也必须清理该独立会话遗留的配对意图。
+      // 否则再次使用同一会话绑定时，旧 reservationToken 会去认领新预留并触发 409。
+      const client = getBrowserSessionLauncherClient();
+      if (typeof client?.cancelBindingIntent === "function") {
+        await client.cancelBindingIntent({ containerId: context.containerId });
+      }
       return {
         source: liveDashboardSourceFromConnection(connection),
         sources: await getLiveDashboardConnectionSources(),

@@ -5,6 +5,7 @@ const {
   createBrowserSessionContainerService,
   serializeConnection,
 } = require("../src/services/browser-session-container-service");
+const { hashBrowserSessionCredential } = require("../src/domain/browser-session-device");
 
 test("连接序列化优先暴露全局账号展示名，旧账号名仍只用于兼容", () => {
   const connection = serializeConnection({
@@ -104,6 +105,7 @@ function createMemoryRepository() {
         source_type: connection.sourceType,
         room_name: connection.roomName,
         account_name: connection.accountName,
+        account_id: Number(connection.accountId) || null,
         container_id: connection.containerId,
         owner_device_id:
           existing?.owner_device_id || String(connection.deviceId || "") || null,
@@ -237,7 +239,7 @@ test("终端可独立投影容器并以本机凭据读取，不创建插件安�
   );
 });
 
-test("连接 ID 与完整连接快照不一致时拒绝后续写操作", async () => {
+test("规范连接 ID 忽略历史直播间和账号名，但仍校验平台与全局账号", async () => {
   const repository = createMemoryRepository();
   const service = createBrowserSessionContainerService({ repository });
   await register(service, "identity", { deviceCredential: "identity-secret" });
@@ -248,9 +250,22 @@ test("连接 ID 与完整连接快照不一致时拒绝后续写操作", async (
     sourceType: "compass",
     roomName: "水泵直播间",
     accountName: "大号",
+    accountId: 2,
   });
 
   assert.equal(claimed.connectionId, 1);
+  const lease = await service.acquireConnectionLease({
+    installationId: "install-identity",
+    deviceCredential: "identity-secret",
+    containerId: "container-identity",
+    connectionId: claimed.connectionId,
+    sourceType: "compass",
+    roomName: "已经改名的直播间",
+    accountName: "旧账号别名",
+    accountId: 2,
+  });
+  assert.equal(lease.status, "acquire");
+
   await assert.rejects(
     () => service.acquireConnectionLease({
       installationId: "install-identity",
@@ -259,22 +274,63 @@ test("连接 ID 与完整连接快照不一致时拒绝后续写操作", async (
       connectionId: claimed.connectionId,
       sourceType: "compass",
       roomName: "水泵直播间",
-      accountName: "错误账号",
-    }),
-    (error) => error.status === 409 && error.code === "CONNECTION_IDENTITY_CONFLICT"
-  );
-  await assert.rejects(
-    () => service.acquireConnectionLease({
-      installationId: "install-identity",
-      deviceCredential: "identity-secret",
-      containerId: "container-other",
-      connectionId: claimed.connectionId,
-      sourceType: "compass",
-      roomName: "水泵直播间",
       accountName: "大号",
+      accountId: 3,
     }),
     (error) => error.status === 409 && error.code === "CONNECTION_IDENTITY_CONFLICT"
   );
+});
+
+test("未绑定的规范预留可认领到新浏览器容器", async () => {
+  const credential = "claim-secret";
+  const saved = {
+    connection_id: 43,
+    source_type: "compass",
+    room_name: "历史直播间",
+    account_name: "小号",
+    account_id: 2,
+    container_id: null,
+    owner_device_id: "device-one",
+    lifecycle_state: "active",
+  };
+  const repository = {
+    async getConnectionById(connectionId) {
+      assert.equal(connectionId, 43);
+      return saved;
+    },
+    async getInstallation(installationId) {
+      assert.equal(installationId, "install-new");
+      return { id: installationId, container_id: "container-new", device_id: "device-one" };
+    },
+    async getDevice(deviceId) {
+      assert.equal(deviceId, "device-one");
+      return { id: deviceId, status: "authorized", credential_hash: hashBrowserSessionCredential(credential) };
+    },
+    async claimConnectionWithBindingPolicy(input) {
+      assert.equal(input.connectionId, 43);
+      assert.equal(input.containerId, "container-new");
+      assert.equal(input.roomName, "历史直播间");
+      assert.equal(input.accountName, "小号");
+      assert.equal(input.validateBinding({ container: { mode: "isolated" }, existingConnections: [] }).ok, true);
+      return { status: "claimed", connection: { ...saved, container_id: input.containerId } };
+    },
+  };
+  const service = createBrowserSessionContainerService({ repository });
+
+  const claimed = await service.claimConnection({
+    installationId: "install-new",
+    deviceCredential: credential,
+    containerId: "container-new",
+    connectionId: 43,
+    sourceType: "compass",
+    roomName: "新页面显示的直播间",
+    accountName: "吹风机小号",
+    accountId: 2,
+    reservationToken: "reservation-current",
+  });
+
+  assert.equal(claimed.connectionId, 43);
+  assert.equal(claimed.containerId, "container-new");
 });
 
 test("同行采集专用会话不能再认领普通页面连接", async () => {

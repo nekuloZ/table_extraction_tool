@@ -387,15 +387,21 @@ function serializeContainer(container = {}) {
 }
 
 function bindingBusinessKey(input = {}) {
-  return [input.purpose, input.sourceType, input.roomName, input.accountName].map(normalizeText).join("|");
+  return [input.purpose, input.sourceType, input.accountId, input.roomName, input.accountName]
+    .map(normalizeText)
+    .join("|");
 }
 
 function normalizeBindingIntent(input = {}, fallback = {}) {
   const merged = { ...fallback, ...input };
+  const accountId = Number(merged.accountId);
+  const connectionId = Number(merged.connectionId);
   const intent = {
     purpose: normalizePairingPurpose(merged.purpose),
     sourceType: normalizeText(merged.sourceType), roomName: normalizeText(merged.roomName),
     accountName: normalizeText(merged.accountName), site: normalizeText(merged.site),
+    ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
+    ...(Number.isSafeInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
     reservationToken: normalizeText(merged.reservationToken),
     targetUrl: normalizeText(merged.targetUrl), pageUrl: normalizeText(merged.pageUrl),
     status: normalizeText(merged.status || "reserved"), errorCode: normalizeText(merged.errorCode),
@@ -730,7 +736,19 @@ function createBrowserSessionLauncher({
       !previousPairing?.businessKey ||
       !nextIntent.businessKey ||
       previousPairing.businessKey === nextIntent.businessKey;
-    if (!retryPairing && previousActive && sameBusiness && previousPairing.pairingUrl) {
+    // 数据连接的预留 token 每次由服务端发放。若用户在原 Profile 中重新绑定，
+    // 必须以最新 token 重建配对页；复用旧页会让旧 token 去认领新预留并报 409。
+    const incomingReservationToken = normalizeText(bindingIntent.reservationToken);
+    const reservationTokenChanged = Boolean(
+      incomingReservationToken && previousIntent.reservationToken !== nextIntent.reservationToken
+    );
+    if (
+      !retryPairing &&
+      previousActive &&
+      sameBusiness &&
+      !reservationTokenChanged &&
+      previousPairing.pairingUrl
+    ) {
       return {
         container: serializeContainer(container),
         pairingUrl: previousPairing.pairingUrl,

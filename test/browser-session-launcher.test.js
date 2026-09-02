@@ -397,6 +397,54 @@ test("独立容器直接打开所选平台官网并携带一次性配对参数",
   }
 });
 
+test("原账号会话重新绑定时使用最新数据连接预留，而不复用旧配对页", async () => {
+  const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-rebind-token-"));
+  const launches = [];
+  const launcher = createBrowserSessionLauncher({
+    configPath: path.join(temporaryRoot, "containers.json"),
+    profileRoot: path.join(temporaryRoot, "profiles"),
+    isolatedBrowserPath: "C:/Edge/msedge.exe",
+    spawnProcess(_executable, args) {
+      launches.push(args);
+      return { unref() {} };
+    },
+  });
+  const bindingIntent = {
+    purpose: "connection_binding",
+    sourceType: "compass",
+    roomName: "吹风机直播间",
+    accountName: "吹风机大号",
+    site: "compass",
+    targetUrl: "https://compass.jinritemai.com/",
+  };
+
+  try {
+    await launcher.createContainer({ id: "container-existing-account", label: "吹风机大号罗盘" });
+    const first = await launcher.beginPairing({
+      containerId: "container-existing-account",
+      targetUrl: bindingIntent.targetUrl,
+      site: bindingIntent.site,
+      bindingIntent: { ...bindingIntent, reservationToken: "reservation-one" },
+    });
+    const rebound = await launcher.beginPairing({
+      containerId: "container-existing-account",
+      targetUrl: bindingIntent.targetUrl,
+      site: bindingIntent.site,
+      bindingIntent: { ...bindingIntent, reservationToken: "reservation-two" },
+    });
+
+    assert.equal(first.resumed, false);
+    assert.equal(rebound.resumed, false);
+    assert.notEqual(rebound.pairingUrl, first.pairingUrl);
+    assert.equal(rebound.bindingIntent.reservationToken, "reservation-two");
+    assert.equal(launches.length, 2);
+    const status = await launcher.getBindingWizardStatus({ containerId: "container-existing-account" });
+    assert.equal(status.bindingIntent.reservationToken, "reservation-two");
+  } finally {
+    await fs.rm(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
 test("profile bootstrap 与通用连接绑定使用不可混淆的配对用途", async () => {
   const temporaryRoot = await fs.mkdtemp(path.join(os.tmpdir(), "jarvis-browser-session-bootstrap-"));
   const launcher = createBrowserSessionLauncher({

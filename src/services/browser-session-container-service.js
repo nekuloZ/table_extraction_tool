@@ -212,11 +212,13 @@ function normalizeOptionalConnectionId(value) {
   return connectionId;
 }
 
-function connectionIdentityMatches(saved, connection) {
+function connectionIdentityMatches(saved, connection, { allowUnboundContainer = false } = {}) {
   const requestedContainerId = String(connection?.containerId || "");
+  const savedContainerId = String(saved?.container_id || saved?.containerId || "");
   return (
     String(saved?.source_type || saved?.sourceType || "") === connection.sourceType &&
-    (!requestedContainerId || String(saved?.container_id || saved?.containerId || "") === requestedContainerId) &&
+    (!requestedContainerId || savedContainerId === requestedContainerId ||
+      (allowUnboundContainer && !savedContainerId)) &&
     (connection.accountId === undefined ||
       Number(saved?.account_id ?? saved?.accountId) === Number(connection.accountId))
   );
@@ -268,13 +270,6 @@ function normalizeMigrationSourceConnectionIds(value) {
     throw browserSessionError("至少选择一个待迁移的数据连接");
   }
   return connectionIds;
-}
-
-function connectionNameSnapshotMatches(saved, connection) {
-  return (
-    String(saved?.room_name || saved?.roomName || "") === connection.roomName &&
-    String(saved?.account_name || saved?.accountName || "") === connection.accountName
-  );
 }
 
 function connectionScopeFromRow(row, fallback = {}) {
@@ -467,7 +462,11 @@ function createBrowserSessionContainerService({
     return saved;
   }
 
-  async function resolveConnectionIdentity(input, connection, { requireExisting = false } = {}) {
+  async function resolveConnectionIdentity(
+    input,
+    connection,
+    { requireExisting = false, allowUnboundContainer = false } = {}
+  ) {
     const connectionId = normalizeOptionalConnectionId(input.connectionId);
     if (!connectionId && !requireExisting) return connection;
     const saved = connectionId
@@ -495,16 +494,9 @@ function createBrowserSessionContainerService({
       }
       throw error;
     }
-    const alias = connectionId && !connectionNameSnapshotMatches(saved, connection) &&
-      typeof repository.getConnectionAlias === "function"
-      ? await repository.getConnectionAlias(connection)
-      : null;
-    const aliasMatchesCanonical = alias &&
-      Number(alias.connection_id ?? alias.connectionId) === Number(saved.connection_id ?? saved.connectionId);
-    if (!connectionIdentityMatches(saved, connection) ||
-      (connectionId && !connectionNameSnapshotMatches(saved, connection) && !aliasMatchesCanonical)) {
+    if (!connectionIdentityMatches(saved, connection, { allowUnboundContainer })) {
       throw browserSessionError(
-        "连接 ID 与来源、直播间、账号或浏览器容器不一致，当前浏览器容器不属于此数据连接，请刷新连接后重试",
+        "连接 ID 与平台、全局账号或当前浏览器容器不一致；当前浏览器容器不属于此数据连接，请刷新连接后重试",
         409,
         "CONNECTION_IDENTITY_CONFLICT"
       );
@@ -1211,7 +1203,11 @@ function createBrowserSessionContainerService({
 
     async claimConnection(input = {}) {
       const installationId = normalizeInstallationId(input.installationId);
-      const connection = await resolveConnectionIdentity(input, normalizeConnection(input));
+      const connection = await resolveConnectionIdentity(
+        input,
+        normalizeConnection(input),
+        { allowUnboundContainer: true }
+      );
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
       const device = await requireAuthorizedDevice(installation, input.deviceCredential);
       await assertContainerHasNoCollectionSession(connection.containerId, device?.id);

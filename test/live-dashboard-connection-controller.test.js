@@ -20,7 +20,7 @@ function normalizeSource(input = {}) {
   };
 }
 
-function createController(requests) {
+function createController(requests, { launcherClient = null, ownedConnections = [] } = {}) {
   return controllerApi.create({
     BrowserSessionContext: {
       attachCurrentContainer: (source, context) => ({ ...source, sessionContainerId: context.containerId }),
@@ -36,7 +36,7 @@ function createController(requests) {
       }),
     },
     getBrowserSessionDeviceStatus: async () => ({ device: { id: "device-a" } }),
-    getBrowserSessionLauncherClient: () => ({ openContainer: async () => ({}) }),
+    getBrowserSessionLauncherClient: () => launcherClient || ({ openContainer: async () => ({}) }),
     isLiveDashboardRuntimePage: () => true,
     normalizeLiveDashboardDataSource: normalizeSource,
     registerBrowserSessionInstallation: async () => ({
@@ -81,7 +81,17 @@ function createController(requests) {
           pageUrl: options.body.pageUrl,
         };
       }
-      if (path.endsWith("/connections/owned")) return [];
+      if (path.endsWith("/connections/owned")) return ownedConnections;
+      if (path.endsWith("/connections/unbind")) {
+        return {
+          connectionId: 21,
+          sourceType: "compass",
+          roomName: "",
+          accountName: "水泵小号",
+          accountId: 44,
+          containerId: null,
+        };
+      }
       throw new Error(`unexpected request: ${path}`);
     },
     saveBrowserSessionDeviceStatus: async () => {},
@@ -145,4 +155,32 @@ test("无排班范围的已确认账号仍可建立规范连接", async () => {
   assert.equal(result.source.id, "connection:21");
   assert.equal(requests[0].options.body.roomName, "");
   assert.equal(requests[0].options.body.accountId, 44);
+});
+
+test("解除绑定同时清理同一独立会话的本机配对意图", async () => {
+  const requests = [];
+  const cancelled = [];
+  const controller = createController(requests, {
+    launcherClient: {
+      cancelBindingIntent: async (input) => {
+        cancelled.push(input);
+        return { cancelled: true };
+      },
+      openContainer: async () => ({}),
+    },
+    ownedConnections: [{
+      connectionId: 21,
+      sourceType: "compass",
+      roomName: "",
+      accountName: "水泵小号",
+      accountId: 44,
+      containerId: "container-a",
+    }],
+  });
+
+  await controller.unbindLiveDashboardConnection({ sourceId: "connection:21" });
+
+  assert.equal(requests[0].path, "/api/browser-sessions/connections/owned");
+  assert.equal(requests[1].path, "/api/browser-sessions/connections/unbind");
+  assert.deepEqual(cancelled, [{ containerId: "container-a" }]);
 });

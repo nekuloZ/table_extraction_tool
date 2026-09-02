@@ -37,6 +37,46 @@ test("独立会话完成配对后自动认领预留连接并记录中间状态",
   assert.equal(calls[5][1], "claimed");
 });
 
+test("账号级预留无需直播间名，仍以 accountId 和 connectionId 认领", async () => {
+  const calls = [];
+  await completePairing({
+    input: { containerId: "session-fan-small", code: "once" },
+    targetUrl: "https://compass.jinritemai.com/",
+    client: {
+      async verifyPairing(input) { return { id: input.containerId, label: "吹风机小号" }; },
+      async getBindingWizardStatus() {
+        return {
+          bindingIntent: {
+            sourceType: "compass",
+            accountName: "小号",
+            accountId: 2,
+            connectionId: 43,
+            reservationToken: "reservation-current",
+          },
+        };
+      },
+      async updateBindingIntent(input) { calls.push(["intent", input.status]); },
+    },
+    async saveContainerContext(container) { return container; },
+    async claimConnection(source) { calls.push(["claim", source]); return { connection: { pageUrl: "" } }; },
+    async updateTab() {},
+  });
+
+  assert.deepEqual(calls, [
+    ["intent", "claiming"],
+    ["claim", {
+      sourceType: "compass",
+      roomName: "",
+      accountName: "小号",
+      accountId: 2,
+      connectionId: 43,
+      reservationRequired: true,
+      reservationToken: "reservation-current",
+    }],
+    ["intent", "claimed"],
+  ]);
+});
+
 test("配对认领将预留围栏传给服务端，已取消的预留不会被重新认领", async () => {
   const updates = [];
   const expired = Object.assign(new Error("本次数据连接预留已失效，请重新开始绑定"), {

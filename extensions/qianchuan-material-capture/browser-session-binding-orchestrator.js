@@ -9,10 +9,14 @@
 
   function bindingSource(intent = {}) {
     const reservationToken = normalizeText(intent.reservationToken);
+    const accountId = Number(intent.accountId);
+    const connectionId = Number(intent.connectionId);
     return {
       sourceType: normalizeText(intent.sourceType),
       roomName: normalizeText(intent.roomName),
       accountName: normalizeText(intent.accountName),
+      ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
+      ...(Number.isSafeInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
       reservationRequired: true,
       ...(reservationToken ? { reservationToken } : {}),
     };
@@ -20,6 +24,11 @@
 
   function sameBindingScope(source = {}, intent = {}) {
     const expected = bindingSource(intent);
+    const sourceAccountId = Number(source.accountId);
+    if (Number.isSafeInteger(expected.accountId) && expected.accountId > 0 &&
+      Number.isSafeInteger(sourceAccountId) && sourceAccountId > 0) {
+      return normalizeText(source.sourceType) === expected.sourceType && sourceAccountId === expected.accountId;
+    }
     return (
       normalizeText(source.sourceType) === expected.sourceType &&
       normalizeText(source.roomName) === expected.roomName &&
@@ -39,7 +48,8 @@
     }
     const normalizedContainerId = normalizeText(containerId);
     const source = bindingSource(intent);
-    if (!normalizedContainerId || !source.sourceType || !source.roomName || !source.accountName) {
+    if (!normalizedContainerId || !source.sourceType || !source.accountName ||
+      (!source.roomName && !source.accountId)) {
       throw new Error("独立会话缺少待绑定的数据连接信息");
     }
     await client.updateBindingIntent({
@@ -83,7 +93,8 @@
     const savedContext = await saveContainerContext(container);
     const status = await client.getBindingWizardStatus({ containerId });
     const intent = status?.bindingIntent || {};
-    if (!intent.sourceType || !intent.roomName || !intent.accountName) {
+    if (!intent.sourceType || !intent.accountName ||
+      (!normalizeText(intent.roomName) && !(Number.isSafeInteger(Number(intent.accountId)) && Number(intent.accountId) > 0))) {
       throw new Error("独立会话缺少待绑定的数据连接信息");
     }
     const claimed = await claimBindingIntent({

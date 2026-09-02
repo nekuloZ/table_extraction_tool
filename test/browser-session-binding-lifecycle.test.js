@@ -29,6 +29,8 @@ test("绑定意图可幂等恢复、更新和取消，且不暴露配对码", as
         sourceType: "compass",
         roomName: "水泵直播间",
         accountName: "大号",
+        accountId: 2,
+        connectionId: 43,
       },
     };
     const first = await launcher.beginPairing(input);
@@ -40,6 +42,8 @@ test("绑定意图可幂等恢复、更新和取消，且不暴露配对码", as
     const pending = await launcher.getBindingWizardStatus({ containerId: input.containerId });
     assert.equal(pending.pairing.status, "pending");
     assert.equal(pending.bindingIntent.roomName, "水泵直播间");
+    assert.equal(pending.bindingIntent.accountId, 2);
+    assert.equal(pending.bindingIntent.connectionId, 43);
     assert.equal(JSON.stringify(pending).includes(pairingCode), false);
 
     assert.equal((await launcher.verifyPairing({ containerId: input.containerId, code: pairingCode })).id, input.containerId);

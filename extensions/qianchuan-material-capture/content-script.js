@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.47";
+const BROWSER_EXTENSION_VERSION = "0.2.51";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -103,6 +103,8 @@ let liveDashboardBindingWizard = {
   sourceType: "",
   roomName: "",
   accountName: "",
+  accountId: null,
+  connectionId: null,
   reservationToken: "",
   startedAt: 0,
   facts: null,
@@ -2025,9 +2027,12 @@ function liveDashboardSourceTypeLabel(sourceType = "") {
 }
 
 function liveDashboardSourceLabel(source = {}) {
+  // accountName 是历史兼容键；标题和侧边栏必须始终以全局账号展示名为准。
+  const account = liveDashboardAccountById(source.accountId);
+  const canonicalDisplayName = String(account?.displayName || "").trim();
   const accountDisplayName = String(source.accountDisplayName || "").trim();
   const accountName = String(source.accountName || "").trim();
-  return accountDisplayName || accountName || "未选账号";
+  return canonicalDisplayName || accountDisplayName || accountName || "未选账号";
 }
 
 function liveDashboardSessionContext() {
@@ -2957,11 +2962,48 @@ function liveDashboardBindingWizardIsActive() {
 }
 
 function liveDashboardBindingWizardScopeMatches(scope = {}) {
+  const scopeAccountId = Number(scope.accountId) || Number(
+    liveDashboardBindingState.accounts.find(
+      (account) => account.displayName === String(scope.accountName || "").trim()
+    )?.id
+  );
+  const draftAccountId = Number(liveDashboardSourceDraft.accountId);
+  if (Number.isSafeInteger(scopeAccountId) && scopeAccountId > 0 &&
+    Number.isSafeInteger(draftAccountId) && draftAccountId > 0) {
+    return String(scope.sourceType || "") === String(liveDashboardSourceDraft.sourceType || "") &&
+      scopeAccountId === draftAccountId;
+  }
   return (
     String(scope.sourceType || "") === String(liveDashboardSourceDraft.sourceType || "") &&
     String(scope.roomName || "") === String(liveDashboardSourceDraft.roomName || "") &&
     String(scope.accountName || "") === String(liveDashboardSourceDraft.accountName || "")
   );
+}
+
+function liveDashboardBindingWizardSource(scope = {}) {
+  const connectionId = Number(scope.connectionId);
+  const sourceType = String(scope.sourceType || "").trim();
+  const accountId = Number(scope.accountId) || Number(
+    liveDashboardBindingState.accounts.find(
+      (account) => account.displayName === String(scope.accountName || "").trim()
+    )?.id
+  );
+  const sources = Array.isArray(liveDashboardBindingState.sources)
+    ? liveDashboardBindingState.sources
+    : [];
+  if (Number.isSafeInteger(connectionId) && connectionId > 0) {
+    return sources.find((source) => Number(source.connectionId) === connectionId) || null;
+  }
+  if (sourceType && Number.isSafeInteger(accountId) && accountId > 0) {
+    return sources.find(
+      (source) => source.sourceType === sourceType && Number(source.accountId) === accountId
+    ) || null;
+  }
+  return sources.find(
+    (source) => source.sourceType === sourceType &&
+      source.roomName === String(scope.roomName || "").trim() &&
+      source.accountName === String(scope.accountName || "").trim()
+  ) || null;
 }
 
 function liveDashboardBindingWizardPersistable() {
@@ -2972,6 +3014,8 @@ function liveDashboardBindingWizardPersistable() {
     sourceType: liveDashboardBindingWizard.sourceType,
     roomName: liveDashboardBindingWizard.roomName,
     accountName: liveDashboardBindingWizard.accountName,
+    accountId: liveDashboardBindingWizard.accountId,
+    connectionId: liveDashboardBindingWizard.connectionId,
     reservationToken: liveDashboardBindingWizard.reservationToken,
     startedAt: liveDashboardBindingWizard.startedAt,
   };
@@ -3041,7 +3085,10 @@ function renderLiveDashboardBindingWizard() {
   refs.bindingWizardIdentity.textContent = [
     liveDashboardSourceTypeLabel(liveDashboardBindingWizard.sourceType),
     liveDashboardBindingWizard.roomName,
-    liveDashboardBindingWizard.accountName,
+    liveDashboardSourceLabel({
+      accountId: liveDashboardBindingWizard.accountId,
+      accountName: liveDashboardBindingWizard.accountName,
+    }),
   ].filter(Boolean).join(" · ");
   refs.bindingWizardSession.textContent = liveDashboardBindingWizard.sessionLabel || "独立会话";
   refs.bindingWizardState.className = "binding-wizard-state " + view.tone;
@@ -3071,6 +3118,8 @@ async function activateLiveDashboardBindingWizard({
   sourceType,
   roomName,
   accountName,
+  accountId,
+  connectionId,
   reservationToken,
   startedAt = Date.now(),
 } = {}) {
@@ -3082,6 +3131,8 @@ async function activateLiveDashboardBindingWizard({
     sourceType: String(sourceType || "").trim(),
     roomName: String(roomName || "").trim(),
     accountName: String(accountName || "").trim(),
+    accountId: Number(accountId) || null,
+    connectionId: Number(connectionId) || null,
     reservationToken: String(reservationToken || "").trim(),
     startedAt: Number(startedAt) || Date.now(),
     facts: null,
@@ -3127,8 +3178,26 @@ async function refreshLiveDashboardBindingWizard({ manual = false } = {}) {
     });
     liveDashboardBindingWizard.facts = response.data || null;
     liveDashboardBindingWizard.view = response.data?.view || null;
-    const reservationToken = String(response.data?.bindingIntent?.reservationToken || "").trim();
-    if (reservationToken && reservationToken !== liveDashboardBindingWizard.reservationToken) {
+    const intent = response.data?.bindingIntent || {};
+    const source = liveDashboardBindingWizardSource(intent);
+    const reservationToken = String(intent.reservationToken || "").trim();
+    const nextAccountId = Number(intent.accountId) || Number(source?.accountId) || Number(
+      liveDashboardBindingState.accounts.find(
+        (account) => account.displayName === String(intent.accountName || liveDashboardBindingWizard.accountName || "").trim()
+      )?.id
+    ) || null;
+    const nextConnectionId = Number(intent.connectionId) || Number(source?.connectionId) || null;
+    const nextRoomName = String(source?.roomName || intent.roomName || liveDashboardBindingWizard.roomName || "").trim();
+    const nextAccountName = String(source?.accountName || intent.accountName || liveDashboardBindingWizard.accountName || "").trim();
+    if (reservationToken !== liveDashboardBindingWizard.reservationToken ||
+      nextAccountId !== liveDashboardBindingWizard.accountId ||
+      nextConnectionId !== liveDashboardBindingWizard.connectionId ||
+      nextRoomName !== liveDashboardBindingWizard.roomName ||
+      nextAccountName !== liveDashboardBindingWizard.accountName) {
+      liveDashboardBindingWizard.accountId = nextAccountId;
+      liveDashboardBindingWizard.connectionId = nextConnectionId;
+      liveDashboardBindingWizard.roomName = nextRoomName;
+      liveDashboardBindingWizard.accountName = nextAccountName;
       liveDashboardBindingWizard.reservationToken = reservationToken;
       await persistLiveDashboardBindingWizard();
     }
@@ -3162,6 +3231,8 @@ async function runLiveDashboardBindingWizardPrimaryAction() {
           sourceType: liveDashboardBindingWizard.sourceType,
           roomName: liveDashboardBindingWizard.roomName,
           accountName: liveDashboardBindingWizard.accountName,
+          accountId: liveDashboardBindingWizard.accountId,
+          connectionId: liveDashboardBindingWizard.connectionId,
           reservationToken: liveDashboardBindingWizard.reservationToken,
         },
       });
@@ -3191,6 +3262,8 @@ async function cancelLiveDashboardBindingWizard() {
         sourceType: liveDashboardBindingWizard.sourceType,
         roomName: liveDashboardBindingWizard.roomName,
         accountName: liveDashboardBindingWizard.accountName,
+        accountId: liveDashboardBindingWizard.accountId,
+        connectionId: liveDashboardBindingWizard.connectionId,
         reservationToken: liveDashboardBindingWizard.reservationToken,
       },
     });
@@ -3207,6 +3280,8 @@ async function cancelLiveDashboardBindingWizard() {
     sourceType: "",
     roomName: "",
     accountName: "",
+    accountId: null,
+    connectionId: null,
     reservationToken: "",
     startedAt: 0,
     facts: null,
@@ -3263,10 +3338,20 @@ async function createLiveDashboardSourceSession() {
     if (!source?.id) throw new Error("待绑定数据连接创建失败");
     const reservationToken = String(source.reservationToken || "").trim();
     if (!reservationToken) throw new Error("待绑定数据连接缺少预留凭据，请重新创建会话");
+    const sourceScope = {
+      sourceType: String(source.sourceType || sourceType).trim(),
+      roomName: String(source.roomName || "").trim(),
+      accountName: String(source.accountName || "").trim(),
+      accountId: Number(source.accountId) || accountId,
+      connectionId: Number(source.connectionId) || null,
+    };
+    if (!sourceScope.sourceType || !sourceScope.accountName || !sourceScope.accountId || !sourceScope.connectionId) {
+      throw new Error("待绑定数据连接缺少规范身份，请刷新连接后重试");
+    }
     if (source.bindingStatus === "bound") {
       throw new Error("该数据连接已绑定账号会话，请在所属会话中更新页面网址");
     }
-    const sourceLabel = liveDashboardSourceLabel({ accountName });
+    const sourceLabel = liveDashboardSourceLabel(sourceScope);
     const platformLabel = sourceType === "qianchuan" ? "千川" : sourceType === "shop" ? "抖店" : "罗盘";
     let containerId = "";
     let sessionLabel = "";
@@ -3291,7 +3376,12 @@ async function createLiveDashboardSourceSession() {
     try {
       await sendRuntimeMessage({
         type: "BROWSER_SESSION_CONTAINER_BEGIN_PAIRING",
-        payload: { containerId, site: sourceType, sourceType, roomName, accountName, accountId, reservationToken },
+        payload: {
+          containerId,
+          site: sourceScope.sourceType,
+          ...sourceScope,
+          reservationToken,
+        },
       });
     } catch (error) {
       pairingError = error;
@@ -3308,9 +3398,7 @@ async function createLiveDashboardSourceSession() {
     await activateLiveDashboardBindingWizard({
       containerId,
       sessionLabel,
-      sourceType,
-      roomName,
-      accountName,
+      ...sourceScope,
       reservationToken,
     });
     if (pairingError) throw pairingError;
