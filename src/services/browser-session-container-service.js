@@ -594,17 +594,30 @@ function createBrowserSessionContainerService({
       );
       devices.set(deviceId, current);
     }
-    const list = [...devices.values()].map((device) => ({
-      ...device,
-      installationIds: [...new Set(device.installationIds)],
-      connectionIds: [...new Set(device.connectionIds)],
-      ready: device.capabilityReported && device.rebound && device.smokePassed,
-    }));
+    const list = [...devices.values()].map((device) => {
+      const connectionIds = [...new Set(device.connectionIds)];
+      return {
+        ...device,
+        installationIds: [...new Set(device.installationIds)],
+        connectionIds,
+        // 灰度只影响拥有数据连接、实际负责上传的设备。单纯被授权的旧电脑
+        // 不应阻塞切换；上传成功记录则作为切换后的观测结果，而非前置条件。
+        uploadResponsible: connectionIds.length > 0,
+        ready: device.capabilityReported && device.rebound,
+      };
+    });
+    const uploadDevices = list.filter((device) => device.uploadResponsible);
+    const ready = uploadDevices.length > 0 && uploadDevices.every((device) => device.ready);
     return {
-      requiredDeviceCount: 2,
+      requiredDeviceCount: uploadDevices.length,
+      uploadDeviceCount: uploadDevices.length,
       devices: list,
-      ready: list.length === 2 && list.every((device) => device.ready),
-      reason: list.length !== 2 ? "device_count" : list.every((device) => device.ready) ? "ready" : "device_incomplete",
+      ready,
+      reason: uploadDevices.length === 0
+        ? "no_upload_device"
+        : ready
+          ? "ready"
+          : "upload_device_incomplete",
     };
   }
 
@@ -845,7 +858,7 @@ function createBrowserSessionContainerService({
         const readiness = await accountTargetReadiness();
         if (!readiness.ready) {
           throw browserSessionError(
-            "两台已授权电脑尚未完成插件能力上报、账号重绑与上传验证，不能启用新归属规则",
+            "负责数据上传的电脑尚未完成插件能力上报或账号重绑，不能启用新归属规则",
             409,
             "account_target_rollout_not_ready"
           );

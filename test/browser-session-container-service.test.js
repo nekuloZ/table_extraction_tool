@@ -875,6 +875,52 @@ test("设备序列化包含在线状态", async () => {
   assert.equal(devices[0].instances[0].isOnline, true);
 });
 
+test("账号目标灰度只校验实际负责上传的数据连接设备", async () => {
+  let enabled = false;
+  const service = createBrowserSessionContainerService({
+    repository: {
+      async listAccountTargetDevices() {
+        return [
+          {
+            device_id: "upload-device",
+            installation_id: "upload-installation",
+            capabilities: ["account_target_v1"],
+            connection_id: 43,
+            account_id: 2,
+            rebound_at: "2026-09-02T03:00:00.000Z",
+            account_target_smoke_at: null,
+          },
+          {
+            device_id: "legacy-device",
+            installation_id: "legacy-installation",
+            capabilities: [],
+            connection_id: null,
+            account_id: null,
+            rebound_at: null,
+            account_target_smoke_at: null,
+          },
+        ];
+      },
+      async getAccountTargetRollout() {
+        return { enabled, enabled_at: null };
+      },
+      async setAccountTargetRolloutEnabled(nextEnabled) {
+        enabled = nextEnabled;
+      },
+    },
+  });
+
+  const before = await service.getAccountTargetRollout();
+  assert.equal(before.readiness.requiredDeviceCount, 1);
+  assert.equal(before.readiness.uploadDeviceCount, 1);
+  assert.equal(before.readiness.devices[0].uploadResponsible, true);
+  assert.equal(before.readiness.devices[0].smokePassed, false);
+  assert.equal(before.readiness.ready, true);
+
+  const after = await service.setAccountTargetRolloutEnabled({ enabled: true });
+  assert.equal(after.enabled, true);
+});
+
 test("旧浏览器容器迁移能力不再由服务层公开", () => {
   const repository = createP2MemoryRepository();
   const service = createBrowserSessionContainerService({ repository });
