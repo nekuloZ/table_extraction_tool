@@ -1189,7 +1189,7 @@ export default function DataTable({
                       handleComparisonSortKeyDown(event, canSort, onSort, col.key)
                     }
                     className={[
-                      "whitespace-nowrap border-b border-r border-ed-border px-3 py-2 text-[11px] font-semibold leading-tight text-ed-ink-soft last:border-r-0",
+                      "h-9 py-0 align-middle whitespace-nowrap border-b border-r border-ed-border px-3 text-[11px] font-semibold leading-tight text-ed-ink-soft last:border-r-0",
                       alignmentClass(col),
                       canSort ? "sortable cursor-pointer select-none" : "",
                       canDrag ? "cursor-grab" : "",

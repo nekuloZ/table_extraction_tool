@@ -231,7 +231,7 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(dataTable, /h-9 py-0 align-middle/);
   assert.match(dataTable, /flex h-9 w-full items-center gap-1 whitespace-nowrap leading-none/);
   assert.match(dataTable, /"border border-ed-border"/);
-  assert.match(dataTable, /nextComparisonSortState/);
+  assert.match(dataTable, /handleComparisonSortKeyDown/);
   assert.match(dataTable, /scope="colgroup"/);
   assert.match(dataTable, /左右滑动查看完整字段/);
   assert.match(dataTable, /comparisonHeaderLabels/);

@@ -53,26 +53,6 @@ textarea {
   background: rgba(0, 0, 0, 0.04);
 }
 
-.sortable::after {
-  content: "↕";
-  display: inline-block;
-  margin-left: 4px;
-  opacity: 0.35;
-  font-size: 0.75em;
-}
-
-.sort-asc::after {
-  content: "↑";
-  opacity: 1;
-  color: #c45c26;
-}
-
-.sort-desc::after {
-  content: "↓";
-  opacity: 1;
-  color: #c45c26;
-}
-
 /* Tremor chart font override */
 .tremor-BarChart,
 .tremor-LineChart,
