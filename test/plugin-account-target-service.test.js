@@ -33,6 +33,7 @@ function createService({ enabled = true, candidates = null, nowValue = null } = 
   const captures = new Map();
   const roots = new Map();
   const events = [];
+  const contextCalls = [];
   let inputId = 500;
   const rows = candidates === null ? [{
     id: 11,
@@ -51,7 +52,8 @@ function createService({ enabled = true, candidates = null, nowValue = null } = 
     async getAccountTargetRollout() {
       return { enabled, readiness: { ready: enabled } };
     },
-    async getAccountTargetContext() {
+    async getAccountTargetContext(input, options = {}) {
+      contextCalls.push({ input, options });
       return {
         installation: { id: "install-a" },
         connection: { connectionId: 9, accountId: 41 },
@@ -150,7 +152,7 @@ function createService({ enabled = true, candidates = null, nowValue = null } = 
     tokenSecret: "test-secret",
     now: () => now,
   });
-  return { service, smoke, captures, roots, events, rows };
+  return { service, smoke, captures, roots, events, rows, contextCalls };
 }
 
 test("灰度关闭时保留旧插件兼容路径，不要求先重绑", async () => {
@@ -277,8 +279,8 @@ test("计划结束后的自动任务仍只可提交其已确定的数据单", as
   assert.equal(validated.candidate.sheetId, 11);
 });
 
-test("结束后人工兜底按账号和当前或上一业务日列出候选，不再按采集时刻过滤", async () => {
-  const { service } = createService({ nowValue: new Date("2026-09-01T12:05:00.000Z") });
+test("结束后人工兜底按账号和当前或上一业务日列出候选，并在操作前续租", async () => {
+  const { service, contextCalls } = createService({ nowValue: new Date("2026-09-01T12:05:00.000Z") });
   const request = {
     captureId: "55555555-5555-4555-8555-555555555555",
     captureContext: { installationId: "install-a", connectionId: 9 },
@@ -300,6 +302,10 @@ test("结束后人工兜底按账号和当前或上一业务日列出候选，�
     reasonCode: "operator_confirmed",
   });
   assert.equal(selected.target.sheetId, 11);
+  assert.deepEqual(
+    contextCalls.map((call) => call.options.renewLease),
+    [false, true, true]
+  );
 });
 
 test("结束后自动任务拒绝已更新或不属于其排班的数据单", async () => {

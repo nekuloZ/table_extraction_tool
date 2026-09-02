@@ -550,6 +550,82 @@ test("自动结构化上传必须具备设备凭据、对应来源和有效租�
   );
 });
 
+test("账号目标手动操作可为同一已授权电脑续租", async () => {
+  const now = new Date("2026-09-02T06:10:00.000Z");
+  const connection = {
+    connection_id: 47,
+    source_type: "compass",
+    room_name: "水泵直播间",
+    account_name: "水泵小号",
+    account_id: 7,
+    container_id: "container-a",
+    owner_device_id: "device-a",
+    rebound_at: "2026-09-02T05:00:00.000Z",
+    lifecycle_state: "active",
+  };
+  let lease = {
+    device_id: "device-a",
+    expires_at: "2026-09-02T06:08:00.000Z",
+  };
+  let renewCalls = 0;
+  const service = createBrowserSessionContainerService({
+    now: () => now,
+    repository: {
+      async getInstallation() {
+        return {
+          id: "install-a",
+          container_id: "container-a",
+          device_id: "device-a",
+          capabilities: ["account_target_v1"],
+        };
+      },
+      async getDevice() {
+        return {
+          id: "device-a",
+          label: "采集电脑",
+          status: "authorized",
+          credential_hash: hashBrowserSessionCredential("device-secret"),
+        };
+      },
+      async getConnectionById() {
+        return connection;
+      },
+      async getConnection() {
+        return connection;
+      },
+      async getConnectionLeaseV2() {
+        return lease;
+      },
+      async acquireCanonicalConnectionLease({ deviceId, now: leasedAt, ttlMs }) {
+        renewCalls += 1;
+        lease = {
+          device_id: deviceId,
+          expires_at: new Date(leasedAt.getTime() + ttlMs).toISOString(),
+        };
+        return { status: "acquire", lease };
+      },
+      async getAccountTargetRollout() {
+        return { enabled: true };
+      },
+    },
+  });
+  const captureContext = {
+    installationId: "install-a",
+    connectionId: 47,
+    deviceCredential: "device-secret",
+  };
+
+  await assert.rejects(
+    () => service.getAccountTargetContext(captureContext),
+    (error) => error.status === 409 && /有效采集租约/.test(error.message)
+  );
+
+  const refreshed = await service.getAccountTargetContext(captureContext, { renewLease: true });
+  assert.equal(refreshed.lease.status, "renew");
+  assert.equal(renewCalls, 1);
+  assert.ok(new Date(refreshed.lease.expiresAt).getTime() > now.getTime());
+});
+
 test("运营可以删除设备登记，但不会由服务层级联删除业务连接", async () => {
   const calls = [];
   const service = createBrowserSessionContainerService({

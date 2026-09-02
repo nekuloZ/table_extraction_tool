@@ -524,6 +524,37 @@ function createBrowserSessionContainerService({
     return lease;
   }
 
+  async function acquireOwnedConnectionLease(connection, device) {
+    if (!device) {
+      throw browserSessionError("当前电脑尚未授权", 409);
+    }
+    await requireOwnedConnection(connection, device);
+    const isCanonical = Number.isSafeInteger(Number(connection.connectionId)) &&
+      Number(connection.connectionId) > 0 &&
+      Number.isSafeInteger(Number(connection.accountId)) && Number(connection.accountId) > 0 &&
+      typeof repository.acquireCanonicalConnectionLease === "function";
+    const result = isCanonical
+      ? await repository.acquireCanonicalConnectionLease({
+        connectionId: connection.connectionId,
+        deviceId: String(device.id),
+        now: now(),
+        ttlMs: connectionLeaseTtlMs,
+      })
+      : await repository.acquireConnectionLease({
+        connection,
+        deviceId: String(device.id),
+        now: now(),
+        ttlMs: connectionLeaseTtlMs,
+      });
+    if (result.status === "conflict") {
+      throw browserSessionError(
+        `该连接正由另一台已授权电脑采集，租约至 ${result.expiresAt || "稍后"}`,
+        409
+      );
+    }
+    return result;
+  }
+
   async function assertStructuredSubmission({ captureContext, sheet, sourceType }) {
     if (!captureContext || typeof captureContext !== "object") {
       throw browserSessionError("结构化导入缺少浏览器会话上下文", 409);
@@ -633,7 +664,7 @@ function createBrowserSessionContainerService({
     };
   }
 
-  async function getAccountTargetContext(input = {}) {
+  async function getAccountTargetContext(input = {}, { renewLease = false } = {}) {
     const installationId = normalizeInstallationId(input.installationId);
     const connectionId = normalizeOptionalConnectionId(input.connectionId);
     if (!connectionId) {
@@ -663,11 +694,15 @@ function createBrowserSessionContainerService({
     if (!hasCapability(installation, "account_target_v1")) {
       throw browserSessionError("当前插件版本过旧，请更新并重新绑定账号", 409, "PLUGIN_CLIENT_OUTDATED");
     }
-    await requireActiveLease(connectionScopeFromRow(connection), device);
+    const scope = connectionScopeFromRow(connection);
+    const lease = renewLease
+      ? (await acquireOwnedConnectionLease(scope, device)).lease
+      : await requireActiveLease(scope, device);
     return {
       installation: serializeInstallation(installation),
       device: serializeDevice(device, { now }),
       connection: serializeConnection(connection),
+      lease: serializeLease(lease, renewLease ? "renew" : "active"),
       rollout: await getAccountTargetRollout(),
     };
   }
@@ -1287,30 +1322,7 @@ function createBrowserSessionContainerService({
       if (!device) {
         throw browserSessionError("当前插件尚未取得电脑授权凭据", 409);
       }
-      await requireOwnedConnection(connection, device);
-      const isCanonical = Number.isSafeInteger(Number(connection.connectionId)) &&
-        Number(connection.connectionId) > 0 &&
-        Number.isSafeInteger(Number(connection.accountId)) && Number(connection.accountId) > 0 &&
-        typeof repository.acquireCanonicalConnectionLease === "function";
-      const result = isCanonical
-        ? await repository.acquireCanonicalConnectionLease({
-          connectionId: connection.connectionId,
-          deviceId: String(device.id),
-          now: now(),
-          ttlMs: connectionLeaseTtlMs,
-        })
-        : await repository.acquireConnectionLease({
-          connection,
-          deviceId: String(device.id),
-          now: now(),
-          ttlMs: connectionLeaseTtlMs,
-        });
-      if (result.status === "conflict") {
-        throw browserSessionError(
-          `该连接正由另一台已授权电脑采集，租约至 ${result.expiresAt || "稍后"}`,
-          409
-        );
-      }
+      const result = await acquireOwnedConnectionLease(connection, device);
       return serializeLease(result.lease, result.status);
     },
 
