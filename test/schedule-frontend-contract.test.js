@@ -1029,6 +1029,9 @@ test("排班视觉统一保留时间轴、可操作空态和移动端一日浏�
   assert.match(timelineCards, /onKeyboardSelect/);
   assert.match(timelineGrid, /onKeyboardSelect/);
 
+  assert.match(timelineGrid, /if \(clipboardTemplate\) onPasteAnchorChange\?\.\(anchor\)/);
+  assert.match(timelineGrid, /if \(clipboardTemplate\) onPasteAnchorChange\?\.\(null\)/);
+
 });
 
 test("排班提供月视图，并点击日期回到原有周时间轴继续编辑", () => {

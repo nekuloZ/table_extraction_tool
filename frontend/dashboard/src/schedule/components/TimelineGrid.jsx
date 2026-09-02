@@ -166,7 +166,7 @@ export function TimelineGrid({
 
   useEffect(() => {
     onPasteAnchorChange?.(clipboardTemplate ? hoverAnchor : null);
-  }, [clipboardTemplate, hoverAnchor, onPasteAnchorChange]);
+  }, [clipboardTemplate, onPasteAnchorChange]);
 
   const minuteAtPointer = (clientY, columnEl) => {
     const rect = columnEl.getBoundingClientRect();
@@ -189,13 +189,17 @@ export function TimelineGrid({
 
   const handleDayPointerMove = (e, dayIndex) => {
     if (interactionRef.current) return;
-    setHoverAnchor(anchorFromPointer(e.clientY, e.currentTarget, dayIndex));
+    const anchor = anchorFromPointer(e.clientY, e.currentTarget, dayIndex);
+    setHoverAnchor(anchor);
+    // Ctrl/Cmd + V 会紧接鼠标移动触发；不能等待 useEffect 再把锚点回传，
+    // 否则快捷键会误判为尚未选择粘贴位置。
+    if (clipboardTemplate) onPasteAnchorChange?.(anchor);
   };
 
   const handleDayPointerLeave = (dayIndex) => {
-    setHoverAnchor((current) =>
-      current?.dayIndex === dayIndex ? null : current
-    );
+    if (hoverAnchor?.dayIndex !== dayIndex) return;
+    setHoverAnchor(null);
+    if (clipboardTemplate) onPasteAnchorChange?.(null);
   };
 
   const handleDayContextMenu = (e, dayIndex) => {
@@ -204,6 +208,7 @@ export function TimelineGrid({
     e.stopPropagation();
     const anchor = anchorFromPointer(e.clientY, e.currentTarget, dayIndex);
     setHoverAnchor(anchor);
+    onPasteAnchorChange?.(anchor);
     onDayContextMenu(e, anchor);
   };
 

@@ -198,7 +198,7 @@ test("排班仓库修正计划在同一事务写快照、当前记录与审计",
   assert.ok(fake.released);
 });
 
-test("直播间改名只更新直播间配置，不批量改写排班或主播归属", async () => {
+test("直播间改名同步数据单展示名称，但不改写排班或主播归属", async () => {
   const fake = createFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
     if (statement.startsWith("SELECT slot_index, name, lark_chat_id, account_names")) {
@@ -225,6 +225,12 @@ test("直播间改名只更新直播间配置，不批量改写排班或主播�
         ],
       };
     }
+    if (
+      statement.startsWith("UPDATE live_data_sheets") ||
+      statement.startsWith("UPDATE qianchuan_data_sheets")
+    ) {
+      return { rows: [] };
+    }
     throw new Error(`unexpected sql: ${statement}`);
   });
   const repository = createScheduleRepository(fake.pool);
@@ -234,6 +240,8 @@ test("直播间改名只更新直播间配置，不批量改写排班或主播�
   assert.equal(updated.name, "新直播间");
   const statements = fake.calls.map((call) => call.statement);
   assert.ok(statements.some((statement) => statement.startsWith("UPDATE schedule_rooms")));
+  assert.ok(statements.some((statement) => statement.startsWith("UPDATE live_data_sheets")));
+  assert.ok(statements.some((statement) => statement.startsWith("UPDATE qianchuan_data_sheets")));
   assert.ok(!statements.some((statement) => /schedule_entries|schedule_streamers/i.test(statement)));
   assert.ok(statements.includes("COMMIT"));
   assert.ok(fake.released);

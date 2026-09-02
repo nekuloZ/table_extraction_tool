@@ -67,6 +67,76 @@ function accountKey(value) {
   return String(value || "").trim().toLocaleLowerCase("zh-CN");
 }
 
+async function synchronizeRoomDisplayName(client, { slotIndex, name }) {
+  // 直播间改名是元数据变更：实际数据、指标和归属保持不动，
+  // 仅让同一 room_id 的数据单继续以当前直播间名称展示，避免被拆成旧名标签。
+  await client.query(
+    `
+      UPDATE live_data_sheets
+      SET
+        room_name = $1,
+        room_name_snapshot = $1,
+        schedule_context = jsonb_set(
+          COALESCE(schedule_context, '{}'::jsonb),
+          '{room_name}',
+          to_jsonb($1::text),
+          true
+        ),
+        actual_context = CASE
+          WHEN COALESCE(actual_context, '{}'::jsonb) ? 'room_name'
+          THEN jsonb_set(actual_context, '{room_name}', to_jsonb($1::text), true)
+          ELSE actual_context
+        END,
+        updated_at = NOW(),
+        revision = revision + 1
+      WHERE room_id = $2
+        AND (
+          room_name IS DISTINCT FROM $1
+          OR room_name_snapshot IS DISTINCT FROM $1
+          OR COALESCE(schedule_context ->> 'room_name', '') IS DISTINCT FROM $1
+          OR (
+            COALESCE(actual_context, '{}'::jsonb) ? 'room_name'
+            AND actual_context ->> 'room_name' IS DISTINCT FROM $1
+          )
+        )
+    `,
+    [name, slotIndex]
+  );
+
+  await client.query(
+    `
+      UPDATE qianchuan_data_sheets
+      SET
+        room_name = $1,
+        room_name_snapshot = $1,
+        schedule_context = jsonb_set(
+          COALESCE(schedule_context, '{}'::jsonb),
+          '{room_name}',
+          to_jsonb($1::text),
+          true
+        ),
+        actual_context = CASE
+          WHEN COALESCE(actual_context, '{}'::jsonb) ? 'room_name'
+          THEN jsonb_set(actual_context, '{room_name}', to_jsonb($1::text), true)
+          ELSE actual_context
+        END,
+        updated_at = NOW(),
+        revision = revision + 1
+      WHERE room_id = $2
+        AND (
+          room_name IS DISTINCT FROM $1
+          OR room_name_snapshot IS DISTINCT FROM $1
+          OR COALESCE(schedule_context ->> 'room_name', '') IS DISTINCT FROM $1
+          OR (
+            COALESCE(actual_context, '{}'::jsonb) ? 'room_name'
+            AND actual_context ->> 'room_name' IS DISTINCT FROM $1
+          )
+        )
+    `,
+    [name, slotIndex]
+  );
+}
+
 function accountInUseError(entries) {
   const error = new Error("被移除账号仍有未来排班引用");
   error.status = 409;
@@ -269,6 +339,12 @@ function createScheduleRepository(pool) {
           `,
           [nextName, nextProductName, slotIndex]
         );
+        if (patch.name !== undefined && currentRoom.name !== nextName) {
+          await synchronizeRoomDisplayName(client, {
+            slotIndex,
+            name: nextName,
+          });
+        }
         return {
           ...updated.rows[0],
           live_accounts: (nextAccounts || currentAccounts).map((account) => ({
