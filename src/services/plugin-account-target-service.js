@@ -153,11 +153,14 @@ function createPluginAccountTargetService({
   if (!inputVersionRepository) throw new Error("plugin account target requires input version repository");
   if (!captureContextRepository) throw new Error("plugin account target requires capture context repository");
 
-  async function resolveContext(input = {}) {
+  async function resolveContext(input = {}, { renewLease = false } = {}) {
     if (typeof browserSessionContainerService.getAccountTargetContext !== "function") {
       throw targetError("PLUGIN_CLIENT_OUTDATED", "服务端尚未启用插件账号目标上下文");
     }
-    return browserSessionContainerService.getAccountTargetContext(input.captureContext || input);
+    return browserSessionContainerService.getAccountTargetContext(
+      input.captureContext || input,
+      { renewLease }
+    );
   }
 
   async function queryCandidateRows(accountId, capturedAt) {
@@ -389,8 +392,8 @@ function createPluginAccountTargetService({
     };
   }
 
-  async function loadAuthorizedCapture({ input, allowStates = null }) {
-    const context = await resolveContext(input);
+  async function loadAuthorizedCapture({ input, allowStates = null, renewLease = false }) {
+    const context = await resolveContext(input, { renewLease });
     const identity = identityFor(context);
     const captureId = normalizeCaptureId(input.captureId);
     const capture = await captureContextRepository.findByConnectionCapture({
@@ -447,6 +450,7 @@ function createPluginAccountTargetService({
       const { context, capture } = await loadAuthorizedCapture({
         input,
         allowStates: ["manual_pending", "auto_targeted", "uploading"],
+        renewLease: true,
       });
       assertCaptureFreshness(read(capture, "captured_at"), { now: now(), maximumAgeMs: captureMaximumAgeMs });
       const candidates = await queryAvailableCandidates(
@@ -475,6 +479,7 @@ function createPluginAccountTargetService({
       const { context, identity, capture } = await loadAuthorizedCapture({
         input,
         allowStates: ["manual_pending", "auto_targeted"],
+        renewLease: true,
       });
       assertCaptureFreshness(read(capture, "captured_at"), { now: now(), maximumAgeMs: captureMaximumAgeMs });
       const candidates = await queryAvailableCandidates(
@@ -512,7 +517,7 @@ function createPluginAccountTargetService({
     },
 
     async validateSubmission({ captureContext, sheet, selectionToken, capturedAt, captureId, input }) {
-      const context = await resolveContext({ captureContext });
+      const context = await resolveContext({ captureContext }, { renewLease: true });
       if (!context.rollout?.enabled) {
         throw targetError("PLUGIN_CLIENT_OUTDATED", "插件账号目标尚未完成两台电脑升级验收");
       }
