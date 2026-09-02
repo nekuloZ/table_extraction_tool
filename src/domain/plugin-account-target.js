@@ -58,8 +58,18 @@ function sheetMatchBasis(sheet = {}) {
     : "schedule_projection";
 }
 
+function businessDateValue(value) {
+  if (value instanceof Date && Number.isFinite(value.getTime())) {
+    // pg may parse a DATE column as a Date. Keep its calendar day instead of
+    // String(date), which yields e.g. "Tue Sep 02" and drops valid candidates.
+    return value.toISOString().slice(0, 10);
+  }
+  const normalized = String(value || "").trim();
+  return /^\d{4}-\d{2}-\d{2}/.test(normalized) ? normalized.slice(0, 10) : "";
+}
+
 function sheetTargetWindow(sheet = {}) {
-  const businessDate = String(sheet.business_date || sheet.businessDate || "").slice(0, 10);
+  const businessDate = businessDateValue(sheet.business_date ?? sheet.businessDate);
   const startMinute = Number(sheet.start_minute ?? sheet.startMinute);
   const endMinute = Number(sheet.end_minute ?? sheet.endMinute);
   if (
@@ -97,7 +107,7 @@ function serializeCandidate(sheet = {}) {
     roomName: String(sheet.room_name || sheet.roomName || ""),
     accountId: Number(sheet.account_id ?? sheet.accountId) || null,
     accountName: String(sheet.account_name || sheet.accountName || ""),
-    businessDate: String(sheet.business_date || sheet.businessDate || "").slice(0, 10),
+    businessDate: businessDateValue(sheet.business_date ?? sheet.businessDate),
     startMinute: Number(sheet.start_minute ?? sheet.startMinute),
     endMinute: Number(sheet.end_minute ?? sheet.endMinute),
     segmentNo: Number(sheet.segment_no ?? sheet.segmentNo) || 1,

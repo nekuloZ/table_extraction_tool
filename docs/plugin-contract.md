@@ -1,6 +1,6 @@
 ---
 title: 页面采集插件契约
-date: 2026-07-11
+date: 2026-09-02
 tags:
   - table-extraction-tool
   - plugin
@@ -12,8 +12,8 @@ aliases:
 
 # 页面采集插件契约
 
-更新日期：2026-08-21
-当前插件源码：`extensions/qianchuan-material-capture/manifest.json` `0.2.26`
+更新日期：2026-09-02
+当前插件源码：`extensions/qianchuan-material-capture/manifest.json` `0.2.53`
 
 > [!warning] 稳定入口
 > 新增或修改浏览器采集能力时，以本文和 [截图、OCR 与采集执行器](modules/capture-and-snapshots.md) 为准。`docs/plans/` 下的采集方案是历史记录，不是当前实现契约。
@@ -250,6 +250,12 @@ aliases:
 - 新电脑默认待授权；授权后所有安装实例都通过 `installationId + deviceCredential` 读取该电脑拥有的连接。原始电脑凭据只保存在代理目录，服务端仅保存哈希。
 - 旧版已授权浏览器实例在升级后首次登记时并入电脑：授权状态、连接、租约和其他安装实例同步迁移。
 - 无法确定电脑归属的旧连接仅在管理端可见，必须由正确电脑重新认领，不能自动共享给其他同事。
+
+#### 直播数据单目标日期边界
+
+- `live_data_sheets.business_date` 是 PostgreSQL `DATE`。Repository/driver 返回值既可能是 `YYYY-MM-DD` 字符串，也可能是 JavaScript `Date`；账号目标筛选和返回插件的候选序列化都必须先归一化为 `YYYY-MM-DD`。
+- 统一通过 `businessDateValue` 这一类边界函数处理；禁止使用 `String(value).slice(0, 10)`。后者会把 `Date` 变成 `Tue Sep 02 ...`，使原本属于当前账号的候选数据单被错误过滤，自动上传、立即重试和手动兜底会同时失效。
+- 修改账号目标、候选数据单或插件提交接口时，必须用真实字符串日期和 PostgreSQL 风格的 `Date` 各覆盖一次。两种输入应得到相同的 `businessDate`、时间窗口和候选数据单；这是服务端兼容边界，插件 payload 无需为此改变。
 
 #### 千川数据单目标（已确认架构）
 
