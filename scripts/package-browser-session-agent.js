@@ -6,7 +6,7 @@ const {
   BROWSER_SESSION_EXTENSION_DIRECTORY,
 } = require("./browser-session-agent");
 
-const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.47";
+const BROWSER_SESSION_AGENT_PACKAGE_VERSION = "3.6.48";
 
 const LEGACY_BROWSER_SESSION_AGENT_ARTIFACTS = [
   "start-browser-session-agent.cmd",

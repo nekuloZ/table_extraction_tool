@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.51";
+const BROWSER_EXTENSION_VERSION = "0.2.52";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -2645,6 +2645,7 @@ function liveDashboardSubmissionMessage(dataSheet = null) {
   const refs = liveDashboardDrawer?.refs;
   if (!refs?.submissionStatus || !refs?.submit) return;
   const source = selectedLiveDashboardDataSource();
+  const executor = liveDashboardExecutorForSource(source);
   const connected = isSelectedLiveDashboardPageConnected(source);
   const submission = connected ? liveDashboardBindingState.submission || {} : {};
   const submissionMatchesTarget = Boolean(
@@ -2657,7 +2658,12 @@ function liveDashboardSubmissionMessage(dataSheet = null) {
   const showMessage = (message) => {
     refs.submissionStatus.textContent = message;
   };
-  const canSubmit = Boolean(["compass", "qianchuan"].includes(source?.sourceType) && connected && dataSheet);
+  const canSubmit = Boolean(
+    ["compass", "qianchuan"].includes(source?.sourceType) &&
+      connected &&
+      executor?.id &&
+      dataSheet
+  );
   refs.submit.disabled = !canSubmit || submission.status === "submitting";
   refs.submissionStatus.className = "submission-copy";
   refs.submit.textContent = "提交所选数据单";
@@ -2696,6 +2702,10 @@ function liveDashboardSubmissionMessage(dataSheet = null) {
   }
   if (!dataSheet) {
     showMessage("请选择当前或上一业务日的数据单；手动提交不按时间自动判断。");
+    return;
+  }
+  if (!executor?.id) {
+    showMessage("当前页面执行器正在恢复，请刷新后再提交。");
     return;
   }
   showMessage("手动目标：" + targetText + "；自动提交按实际数据单结束执行。");
@@ -3666,10 +3676,10 @@ async function loadLiveDashboardBinding() {
       sendRuntimeMessage({ type: "LIVE_DASHBOARD_SCHEDULES_GET" }),
       sendRuntimeMessage({ type: "BROWSER_SESSION_LAUNCHER_STATUS" }).catch(() => ({ data: { available: false, context: {}, containers: [] } })),
     ]);
-    const executors = Array.isArray(response.captureLabExecutors) ? response.captureLabExecutors : [];
+    let executors = Array.isArray(response.captureLabExecutors) ? response.captureLabExecutors : [];
     const sources = Array.isArray(sourceResponse.data) ? sourceResponse.data : [];
     const launcher = launcherResponse?.data || { available: false, context: {}, containers: [] };
-    const currentExecutor = executors.find(isCurrentLiveDashboardExecutor) || null;
+    let currentExecutor = executors.find(isCurrentLiveDashboardExecutor) || null;
     const sourceType = liveDashboardPageSourceType();
     const currentSessionId = String(launcher.context?.containerId || "").trim();
     const currentSource = currentExecutor
@@ -3698,7 +3708,7 @@ async function loadLiveDashboardBinding() {
         ? selectedSourceId
         : currentSource?.id || sources.find((source) => source.sourceType === sourceType)?.id || sources[0]?.id || "";
     const selectedSource = sources.find((source) => source.id === nextSelectedSourceId) || null;
-    const selectedExecutor = selectedSource
+    let selectedExecutor = selectedSource
       ? executors.find(
           (executor) =>
             executor.profileId === liveDashboardProfileIdForSource(selectedSource) &&
@@ -3708,6 +3718,44 @@ async function loadLiveDashboardBinding() {
                 executor.accountName === selectedSource.accountName)
         ) || null
       : null;
+    // 旧执行器曾只保存“直播间 + 账号名”。排班房间改名后会失去匹配；
+    // 在已连接的当前页面补齐规范 accountId，后续都按账号而非旧名称工作。
+    if (
+      selectedSource &&
+      !selectedExecutor &&
+      selectedSource.sourceType !== "shop" &&
+      selectedSource.bindingStatus !== "unbound" &&
+      selectedSource.sourceType === sourceType &&
+      selectedSource.sessionContainerId === currentSessionId
+    ) {
+      const repaired = await sendRuntimeMessage({
+        type: "CAPTURE_LAB_REGISTER",
+        payload: {
+          profileId: liveDashboardProfileIdForSource(selectedSource),
+          pageUrl: location.href,
+          pageTitle: document.title,
+          roomName: selectedSource.roomName,
+          accountName: selectedSource.accountName,
+          accountId: Number(selectedSource.accountId) || null,
+          tabs: [selectedSource.sourceType === "qianchuan" ? "qianchuan_dashboard_structured" : "live_dashboard_structured"],
+          followMode: "auto",
+          scheduleMode: "half_hourly",
+          scheduleMinute: 30,
+        },
+      }).catch(() => null);
+      if (Array.isArray(repaired?.data?.executors)) {
+        executors = repaired.data.executors;
+        currentExecutor = executors.find(isCurrentLiveDashboardExecutor) || currentExecutor;
+        selectedExecutor = executors.find(
+          (executor) =>
+            executor.profileId === liveDashboardProfileIdForSource(selectedSource) &&
+            (Number(executor.accountId) > 0 && Number(selectedSource.accountId) > 0
+              ? Number(executor.accountId) === Number(selectedSource.accountId)
+              : executor.roomName === selectedSource.roomName &&
+                executor.accountName === selectedSource.accountName)
+        ) || null;
+      }
+    }
     const [submissionResponse, dataSheetResponse] = await Promise.all([
       selectedExecutor
         ? sendRuntimeMessage({
@@ -3715,14 +3763,14 @@ async function loadLiveDashboardBinding() {
             payload: { executorInstanceId: selectedExecutor.id },
           })
         : null,
-      selectedExecutor
+      selectedSource && liveDashboardProfileIdForSource(selectedSource)
         ? sendRuntimeMessage({
             type: "LIVE_DASHBOARD_DATA_SHEETS_GET",
             payload: {
-              profileId: selectedExecutor.profileId,
-              roomName: selectedExecutor.roomName,
-              accountName: selectedExecutor.accountName,
-              accountId: selectedExecutor.accountId,
+              profileId: liveDashboardProfileIdForSource(selectedSource),
+              roomName: selectedSource.roomName,
+              accountName: selectedSource.accountName,
+              accountId: selectedSource.accountId,
             },
           })
         : null,

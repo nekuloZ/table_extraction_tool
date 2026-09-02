@@ -114,6 +114,9 @@ test("直播大屏自动提交按实际数据段，手动提交可选择当前�
   assert.match(contentScript, /手动提交不按时间自动判断/);
   assert.match(contentScript, /自动提交按实际数据单结束执行/);
   assert.match(contentScript, /LIVE_DASHBOARD_SUBMIT_NOW/);
+  assert.match(contentScript, /accountId: selectedSource\.accountId/);
+  assert.match(contentScript, /当前页面执行器正在恢复，请刷新后再提交/);
+  assert.match(read("capture-lab-scheduler-controller.js"), /accountId: Number\(input\.accountId\) \|\| Number\(existing\?\.accountId\) \|\| null/);
   assert.match(autoSubmissionSources, /payloadEvidence/);
   assert.doesNotMatch(autoSubmissionSources, /forceOverwrite: isManual/);
   assert.match(contentScript, /再次覆盖/);

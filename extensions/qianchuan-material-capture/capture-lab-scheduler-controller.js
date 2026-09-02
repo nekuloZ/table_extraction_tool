@@ -463,6 +463,7 @@ async function upsertCaptureLabExecutor(
     }),
     roomName,
     accountName,
+    accountId: Number(input.accountId) || Number(existing?.accountId) || null,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
     nextRunAt: nextCaptureLabRunAt(enabled, scheduleMode, existing),
