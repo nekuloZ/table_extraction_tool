@@ -332,8 +332,8 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
           <LedgerAttentionStrip attention={attention} activeFilter={attentionFilter} onFilter={setAttentionFilter} />
 
           <AnalysisStateMessage viewState={viewState} message={message} onRefresh={refresh} />
-          <section data-competitor-ledger="true" className="overflow-hidden rounded-lg border border-ed-border bg-ed-surface" aria-busy={isRefreshing || undefined}>
-            <div className="border-b border-ed-border px-3 py-2">
+          <section data-competitor-ledger="true" className="bg-ed-surface" aria-busy={isRefreshing || undefined}>
+            <div className="rounded-t-lg border border-b-0 border-ed-border px-3 py-2">
               <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -354,6 +354,7 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
                 enableColumnSettings={false}
                 columns={columns}
                 rows={visibleRows}
+                presentation="operating-ledger"
                 sortKey={sceneSort.key}
                 sortDirection={sceneSort.direction}
                 onSort={handleSceneSort}

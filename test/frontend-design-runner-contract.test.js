@@ -138,3 +138,20 @@ test("视觉审计定位首个有效内容，并忽略 demo 已知的占位资�
   assert.match(source, /could not switch data sheet to week view/);
   assert.match(source, /mobile week view did not render seven vertical day sections/);
 });
+
+test("同行账本视觉门禁覆盖单图标、父子网格和移动端滚动", () => {
+  const source = fs.readFileSync(runnerPath, "utf8");
+
+  assert.match(source, /auditCompetitorLedgerPresentation/);
+  assert.match(source, /reportCompetitorLedgerPresentationFailures/);
+  assert.match(source, /data-table-scope="root"/);
+  assert.match(source, /data-table-scope="child-evidence"/);
+  assert.match(source, /sortIconsSingle/);
+  assert.match(source, /sortPseudoContentClear/);
+  assert.match(source, /parentBordersComplete/);
+  assert.match(source, /evidenceBordersComplete/);
+  assert.match(source, /parentHasVerticalScroll/);
+  assert.match(source, /evidenceHasVerticalScroll/);
+  assert.match(source, /item\.viewport === "mobile"/);
+  assert.match(source, /ledger-expanded\.png/);
+});

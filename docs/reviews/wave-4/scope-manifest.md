@@ -1,6 +1,6 @@
 # Wave 4 范围清单
 
-状态：`daily_ledger_eng_reviewed_verified_not_released`（工程评审项已实施并复验；未提交、未部署）
+状态：`deployed_1.1.253_visual_remediation_pending`（`1.1.253` 已部署；本轮为同行分析视觉契约补修，未产生新的发布）
 
 ## Wave 4.a：同行分析界面重构
 
@@ -10,6 +10,7 @@
 - 分析概览、**实际品类**筛选、排序、待处理提示、父子证据表、单达人展开状态和账号备注入口。
 - 仅为分析服务的 `useCompetitorAnalysisData`、`competitorAnalysisTable`、`competitorTableModel`、Demo 场景、浏览器验收和前端契约测试。
 - 复用既有 `DataTable`；不新建另一套表格框架。
+- `DataTable` 仅以显式 `presentation="operating-ledger"` 接入同行运营账本视觉；未接入 profile 的既有调用保持默认展示。
 
 ### 分类读取合同
 

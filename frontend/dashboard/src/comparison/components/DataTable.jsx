@@ -22,6 +22,7 @@ import {
   resolveComparisonAnomalyActivation,
 } from "../navigationState";
 import { calculateViewportFitMaxHeight, normalizeViewportFit } from "../tableViewportFit";
+import { resolveDataTablePresentation } from "../dataTablePresentation";
 
 const DEFAULT_COLUMN_WIDTH = 124;
 const STORAGE_PREFIX = "live-comparison.table";
@@ -68,11 +69,11 @@ function sortRows(rows, columns, sortKey, sortDirection) {
   });
 }
 
-function TableSortIcon({ direction }) {
+function TableSortIcon({ direction, className = "" }) {
   const state = direction === "asc" || direction === "desc" ? direction : "none";
   return (
     <svg
-      className="h-3 w-3 shrink-0"
+      className={`data-table-sort-icon h-3 w-3 shrink-0 ${className}`}
       data-sort-state={state}
       viewBox="0 0 12 12"
       aria-hidden="true"
@@ -372,7 +373,9 @@ export default function DataTable({
   onAnomalyActivate,
   onRowActivate,
   isRowActivatable,
+  presentation,
 }) {
+  const presentationTokens = resolveDataTablePresentation(presentation);
   const storageKey = storageKeyFor(tableId);
   const settingsEnabled = enableColumnSettings ?? Boolean(tableId);
   const settingsDialogId =
@@ -828,7 +831,7 @@ export default function DataTable({
           onRowActivate(row, entry);
         }}
         className={[
-          "group border-b border-ed-border last:border-b-0 hover:bg-ed-surface-soft/50",
+          presentationTokens?.row || "group border-b border-ed-border last:border-b-0 hover:bg-ed-surface-soft/50",
           canActivate ? "cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus" : "",
           entry.depth > 0 ? "bg-ed-surface-soft/35 text-sm" : "",
           rowClassName,
@@ -848,7 +851,7 @@ export default function DataTable({
               key={col.key}
               data-comparison-layout={col.comparisonLayout || undefined}
               className={[
-                "border-r border-ed-border px-3 py-2 text-[13px] leading-tight text-ed-ink last:border-r-0",
+                presentationTokens?.cell || "border-r border-ed-border px-3 py-2 text-[13px] leading-tight text-ed-ink last:border-r-0",
                 structured || col.truncate === false
                   ? "whitespace-normal align-top"
                   : "whitespace-nowrap",
@@ -938,7 +941,11 @@ export default function DataTable({
   }
 
   return (
-    <div className="relative rounded-lg border border-ed-border bg-ed-surface shadow-sm">
+    <div
+      data-table-presentation={presentationTokens?.id || undefined}
+      data-table-scope="root"
+      className={presentationTokens?.container || "relative rounded-lg border border-ed-border bg-ed-surface shadow-sm"}
+    >
       {hasTableTools ? (
         <div
           ref={settingsContainerRef}
@@ -1112,16 +1119,17 @@ export default function DataTable({
       </p>
       <div
         ref={scrollAreaRef}
+        data-table-scroll-area="root"
         tabIndex={0}
         aria-label={hasVerticalScroll ? "数据对比表滚动区域" : "数据对比表横向滚动区域"}
         aria-describedby={scrollHintId}
         className={[
-          "border border-ed-border",
+          presentationTokens?.scrollArea || "border border-ed-border",
           hasVerticalScroll ? "overflow-x-auto overflow-y-auto" : "overflow-x-auto",
         ].join(" ")}
         style={resolvedMaxHeight ? { maxHeight: resolvedMaxHeight } : undefined}
       >
-        <table className="w-full table-fixed text-sm" style={{ minWidth: `${tableMinWidth}px` }}>
+        <table className={presentationTokens?.table || "w-full table-fixed text-sm"} style={{ minWidth: `${tableMinWidth}px` }}>
           <colgroup>
             {displayColumns.map((column) => (
               <col key={column.key} style={{ width: `${getColumnWidth(column)}px` }} />
@@ -1129,7 +1137,7 @@ export default function DataTable({
           </colgroup>
           <thead
             className={[
-              "bg-ed-surface-soft",
+              presentationTokens?.header || "bg-ed-surface-soft",
               hasVerticalScroll ? "sticky top-0 z-20" : "",
             ].join(" ")}
           >
@@ -1143,7 +1151,7 @@ export default function DataTable({
                       colSpan={group.columns.length}
                       scope="colgroup"
                       className={[
-                        "border-b border-r border-ed-border px-3 py-2 text-left text-[11px] font-semibold text-ed-muted",
+                        presentationTokens?.headerCell || "border-b border-r border-ed-border px-3 py-2 text-left text-[11px] font-semibold text-ed-muted",
                         allFixed ? "z-20 bg-ed-surface-soft" : "",
                       ].join(" ")}
                       style={style}
@@ -1172,6 +1180,7 @@ export default function DataTable({
                     <th
                       key={col.key}
                       data-comparison-layout={col.comparisonLayout || undefined}
+                      data-table-header-cell="true"
                       aria-sort={ariaSort}
                       scope="col"
                     tabIndex={canSort ? 0 : undefined}
@@ -1189,7 +1198,7 @@ export default function DataTable({
                       handleComparisonSortKeyDown(event, canSort, onSort, col.key)
                     }
                     className={[
-                      "h-9 py-0 align-middle whitespace-nowrap border-b border-r border-ed-border px-3 text-[11px] font-semibold leading-tight text-ed-ink-soft last:border-r-0",
+                      presentationTokens?.headerCell || "h-9 py-0 align-middle whitespace-nowrap border-b border-r border-ed-border px-3 text-[11px] font-semibold leading-tight text-ed-ink-soft last:border-r-0",
                       alignmentClass(col),
                       canSort ? "sortable cursor-pointer select-none" : "",
                       canDrag ? "cursor-grab" : "",
@@ -1203,13 +1212,13 @@ export default function DataTable({
                       className={[
                         subheaders.length
                           ? "grid w-full grid-cols-2 gap-x-2 gap-y-1"
-                          : `flex h-9 w-full items-center gap-1 whitespace-nowrap leading-none ${headerJustifyClass}`,
+                          : `${presentationTokens?.headerContent || "flex h-9 w-full items-center gap-1 whitespace-nowrap leading-none"} ${headerJustifyClass}`,
                       ].join(" ")}
                     >
                       <span className={subheaders.length ? `col-span-2 inline-flex items-center gap-1 ${headerJustifyClass}` : "inline-flex items-center gap-1 leading-none"}>
                         {col.label}
                         {canSort ? (
-                          <TableSortIcon direction={isSorted ? sortDirection : "none"} />
+                          <TableSortIcon direction={isSorted ? sortDirection : "none"} className={presentationTokens?.sortIcon} />
                         ) : null}
                       </span>
                       {subheaders.map((label) => (
@@ -1228,7 +1237,7 @@ export default function DataTable({
               <tbody>{renderTableRow(group.parentEntry)}</tbody>
               <tbody id={group.groupId}>
                 {typeof renderExpandedContent === "function" && group.parentEntry.expanded ? (
-                  <tr className="border-b border-ed-border bg-ed-surface-soft/40 last:border-b-0">
+                  <tr className={presentationTokens?.expandedRow || "border-b border-ed-border bg-ed-surface-soft/40 last:border-b-0"}>
                     <td colSpan={Math.max(displayColumns.length, 1)} className="p-0">
                       {renderExpandedContent(group.parentEntry.row, {
                         entry: group.parentEntry,

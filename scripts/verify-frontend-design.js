@@ -1195,9 +1195,119 @@ async function loadCompetitorScenario(page, baseUrl, mode) {
   await pause(750);
 }
 
-async function exerciseCompetitorAnalysis(page, item, baseUrl) {
+function reportCompetitorLedgerPresentationFailures(audit, failures, { requireEvidence = false, requireMobileScroll = false } = {}) {
+  if (!audit.rootPresent || audit.presentation !== "operating-ledger") {
+    failures.push("competitor ledger did not opt into the operating-ledger presentation");
+  }
+  if (!audit.headerHeightsAligned) {
+    failures.push("competitor ledger header cells are not equal height");
+  }
+  if (!audit.sortIconsSingle || !audit.sortIconsInline || !audit.sortPseudoContentClear) {
+    failures.push("competitor ledger sort headers did not render one inline SVG icon without legacy pseudo arrows");
+  }
+  if (!audit.parentBordersComplete) {
+    failures.push("competitor ledger parent table lost its outer frame or inner grid borders");
+  }
+  if (audit.pageHorizontalOverflow) {
+    failures.push("competitor ledger introduced page-level horizontal overflow");
+  }
+  if (requireEvidence) {
+    if (!audit.evidencePresent || !audit.evidenceBordersComplete || !audit.evidenceHeaderHeightsAligned) {
+      failures.push("competitor evidence table did not inherit the operating-ledger visual contract");
+    }
+    if (requireMobileScroll && (!audit.parentScrollable || !audit.evidenceScrollable)) {
+      failures.push("competitor mobile parent or evidence table lost horizontal scrolling");
+    }
+    if (requireMobileScroll && (audit.parentHasVerticalScroll || audit.evidenceHasVerticalScroll)) {
+      failures.push("competitor mobile ledger introduced a nested vertical scroll area");
+    }
+  }
+}
+
+async function auditCompetitorLedgerPresentation(page, { expandEvidence = false } = {}) {
+  const evidenceButton = 'button[aria-controls^="competitor-evidence-"]';
+  if (expandEvidence) {
+    await page.waitForSelector(evidenceButton, { timeout: 5_000 });
+    const expanded = await page.$eval(evidenceButton, (button) => button.getAttribute("aria-expanded") === "true");
+    if (!expanded) await page.click(evidenceButton);
+    await page.waitForFunction(() => document.querySelector('[data-table-scope="child-evidence"]'));
+  }
+
+  return page.evaluate(() => {
+    const ledger = document.querySelector("[data-competitor-ledger]");
+    const root = ledger?.querySelector('[data-table-scope="root"]');
+    const rootScrollArea = root?.querySelector('[data-table-scroll-area="root"]');
+    const ownTableNodes = (table, selector) => [...(table?.querySelectorAll(selector) || [])]
+      .filter((node) => node.closest("table") === table);
+    const rootTable = rootScrollArea?.querySelector(":scope > table");
+    const rootHeaders = ownTableNodes(rootTable, "thead th[data-table-header-cell]");
+    const tableBodyRows = (table) => [...(table?.tBodies || [])]
+      .flatMap((body) => [...body.rows]);
+    const rootRows = tableBodyRows(rootTable)
+      .filter((node) => node.getAttribute("data-row-target") === "parent");
+    const rootCells = [...(rootRows[0]?.querySelectorAll("td") || [])];
+    const evidence = ledger?.querySelector('[data-table-scope="child-evidence"]');
+    const evidenceScrollArea = evidence?.querySelector('[data-table-scroll-area="child-evidence"]');
+    const evidenceTable = evidenceScrollArea?.querySelector(":scope > table");
+    const evidenceHeaders = ownTableNodes(evidenceTable, "thead th[data-table-header-cell]");
+    const evidenceRows = tableBodyRows(evidenceTable);
+    const evidenceCells = [...(evidenceRows[0]?.querySelectorAll("td") || [])];
+    const borderVisible = (node, side) => {
+      if (!node) return false;
+      const style = getComputedStyle(node);
+      const width = Number.parseFloat(style[`border${side}Width`]);
+      const color = style[`border${side}Color`];
+      const borderStyle = style[`border${side}Style`];
+      return width >= 1 && borderStyle !== "none" && color !== "transparent" && color !== "rgba(0, 0, 0, 0)";
+    };
+    const equalHeaderHeights = (headers) => {
+      const heights = headers.map((node) => node.getBoundingClientRect().height);
+      return heights.length > 0 && heights.every((height) => Math.abs(height - heights[0]) <= 1);
+    };
+    const gridComplete = (frame, headers, rows, cells) => Boolean(frame)
+      && ["Top", "Right", "Bottom", "Left"].every((side) => borderVisible(frame, side))
+      && headers.every((node, index) => borderVisible(node, "Bottom") && (index === headers.length - 1 || borderVisible(node, "Right")))
+      && rows.every((node, index) => index === rows.length - 1 || borderVisible(node, "Bottom"))
+      && cells.every((node, index) => index === cells.length - 1 || borderVisible(node, "Right"));
+    const sortableHeaders = rootHeaders.filter((node) => node.classList.contains("sortable"));
+    const sortIcons = sortableHeaders.map((header) => header.querySelectorAll("[data-sort-state]"));
+    const pseudoContentEmpty = (header, pseudo) => {
+      const content = getComputedStyle(header, pseudo).content;
+      return !content || content === "none" || content === "normal";
+    };
+    const sortIconsInline = sortableHeaders.every((header) => {
+      const icon = header.querySelector("[data-sort-state]");
+      const label = icon?.parentElement;
+      if (!icon || !label) return false;
+      const iconRect = icon.getBoundingClientRect();
+      const labelRect = label.getBoundingClientRect();
+      return iconRect.top >= labelRect.top - 1 && iconRect.bottom <= labelRect.bottom + 1;
+    });
+
+    return {
+      rootPresent: Boolean(root),
+      presentation: root?.getAttribute("data-table-presentation") || "",
+      headerHeightsAligned: equalHeaderHeights(rootHeaders),
+      sortIconsSingle: sortableHeaders.length > 0 && sortIcons.every((icons) => icons.length === 1),
+      sortIconsInline,
+      sortPseudoContentClear: sortableHeaders.every((header) => pseudoContentEmpty(header, "::before") && pseudoContentEmpty(header, "::after")),
+      parentBordersComplete: gridComplete(root, rootHeaders, rootRows, rootCells),
+      evidencePresent: Boolean(evidence),
+      evidenceHeaderHeightsAligned: equalHeaderHeights(evidenceHeaders),
+      evidenceBordersComplete: gridComplete(evidenceScrollArea, evidenceHeaders, evidenceRows, evidenceCells),
+      parentScrollable: Boolean(rootScrollArea && rootScrollArea.scrollWidth > rootScrollArea.clientWidth),
+      evidenceScrollable: Boolean(evidenceScrollArea && evidenceScrollArea.scrollWidth > evidenceScrollArea.clientWidth),
+      parentHasVerticalScroll: Boolean(rootScrollArea && rootScrollArea.scrollHeight > rootScrollArea.clientHeight + 1),
+      evidenceHasVerticalScroll: Boolean(evidenceScrollArea && evidenceScrollArea.scrollHeight > evidenceScrollArea.clientHeight + 1),
+      pageHorizontalOverflow: document.documentElement.scrollWidth > window.innerWidth + 2,
+    };
+  });
+}
+
+async function exerciseCompetitorAnalysis(page, item, baseUrl, outputDir) {
   if (item.target !== "competitors" || item.mode !== "success") return null;
   const failures = [];
+  const ledgerScreenshots = [];
   const touch = await page.evaluate(() => {
     const selectors = [
       '#competitor-analysis-tab',
@@ -1216,11 +1326,25 @@ async function exerciseCompetitorAnalysis(page, item, baseUrl) {
       .forEach((item) => failures.push(`competitor mobile control is below 44px: ${item.selector}`));
   }
 
+  let ledgerAudit = await auditCompetitorLedgerPresentation(page, {
+    expandEvidence: item.viewport === "mobile",
+  });
+  reportCompetitorLedgerPresentationFailures(ledgerAudit, failures, {
+    requireEvidence: item.viewport === "mobile",
+    requireMobileScroll: item.viewport === "mobile",
+  });
+
+  if (item.viewport === "mobile") {
+    const screenshot = path.join("screens", `${item.id}--ledger-expanded.png`);
+    await captureCompetitorLedgerScreenshot(page, outputDir, screenshot);
+    ledgerScreenshots.push(screenshot.replace(/\\/g, "/"));
+  }
+
   const fullInteractionGate = (item.kind === "success-matrix" || item.kind === "daily-smoke")
     && item.theme === "light"
     && item.viewport === "desktop"
     && item.zoom === 1;
-  if (!fullInteractionGate) return { touch, failures };
+  if (!fullInteractionGate) return { touch, ledgerAudit, ledgerScreenshots, failures };
 
   await page.focus('#competitor-analysis-tab');
   await page.keyboard.press('ArrowRight');
@@ -1319,17 +1443,20 @@ async function exerciseCompetitorAnalysis(page, item, baseUrl) {
     .some((button) => button.textContent?.trim() === "近7天" && button.getAttribute("aria-pressed") === "true"));
 
   const competitorSortState = () => page.evaluate(() => {
-    const header = [...(document.querySelector('[data-competitor-ledger]')?.querySelectorAll('table thead th') || [])]
+    const header = [...(document.querySelector('[data-competitor-ledger] [data-table-scope="root"]')?.querySelectorAll('table thead th') || [])]
       .find((node) => node.textContent?.trim() === '曝光');
     return header?.getAttribute('aria-sort') || 'missing';
   });
   const clickCompetitorExposureHeader = () => page.evaluate(() => {
-    [...(document.querySelector('[data-competitor-ledger]')?.querySelectorAll('table thead th') || [])]
+    [...(document.querySelector('[data-competitor-ledger] [data-table-scope="root"]')?.querySelectorAll('table thead th') || [])]
       .find((node) => node.textContent?.trim() === '曝光')?.click();
   });
   await clickCompetitorExposureHeader();
   await page.waitForFunction(() => [...(document.querySelector('[data-competitor-ledger]')?.querySelectorAll('table thead th') || [])]
     .find((node) => node.textContent?.trim() === '曝光')?.getAttribute('aria-sort') === 'descending');
+  const descendingSortAudit = await page.evaluate(() => [...document.querySelectorAll('[data-competitor-ledger] [data-table-scope="root"] thead th.sortable')]
+    .filter((node) => ["ascending", "descending"].includes(node.getAttribute("aria-sort"))).length);
+  if (descendingSortAudit !== 1) failures.push("competitor descending sort did not expose exactly one active aria-sort column");
   await clickCompetitorExposureHeader();
   await page.waitForFunction(() => [...(document.querySelector('[data-competitor-ledger]')?.querySelectorAll('table thead th') || [])]
     .find((node) => node.textContent?.trim() === '曝光')?.getAttribute('aria-sort') === 'ascending');
@@ -1337,6 +1464,9 @@ async function exerciseCompetitorAnalysis(page, item, baseUrl) {
   if (await competitorSortState() !== 'none') {
     failures.push(`competitor exposure sorting did not return to the unsorted state: ${await competitorSortState()}`);
   }
+  const noSortAudit = await page.evaluate(() => [...document.querySelectorAll('[data-competitor-ledger] [data-table-scope="root"] thead th.sortable')]
+    .every((node) => node.getAttribute("aria-sort") === "none"));
+  if (!noSortAudit) failures.push("competitor unsorted state did not reset all sortable aria-sort values to none");
 
   const attentionButton = 'section[aria-label="运营关注"] button';
   const attentionVisible = await page.$(attentionButton);
@@ -1368,6 +1498,11 @@ async function exerciseCompetitorAnalysis(page, item, baseUrl) {
     if (evidenceAudit.headers !== 11 || evidenceAudit.expanded !== 'true') {
       failures.push('competitor evidence table did not expose all eleven metric columns');
     }
+    ledgerAudit = await auditCompetitorLedgerPresentation(page);
+    reportCompetitorLedgerPresentationFailures(ledgerAudit, failures, { requireEvidence: true });
+    const screenshot = path.join("screens", `${item.id}--ledger-expanded.png`);
+    await captureCompetitorLedgerScreenshot(page, outputDir, screenshot);
+    ledgerScreenshots.push(screenshot.replace(/\\/g, "/"));
   }
 
   const noteButton = 'button[aria-label^="编辑 "]';
@@ -1474,7 +1609,27 @@ async function exerciseCompetitorAnalysis(page, item, baseUrl) {
   await page.goto(buildCaseUrl(baseUrl, item), { waitUntil: 'domcontentloaded', timeout: 20_000 });
   await page.reload({ waitUntil: 'domcontentloaded', timeout: 20_000 });
   await waitForPageState(page, item);
-  return { touch, failures };
+  return { touch, ledgerAudit, ledgerScreenshots, failures };
+}
+
+async function captureCompetitorLedgerScreenshot(page, outputDir, screenshot) {
+  // The link is intentionally keyboard-only in the product. Chromium's full-page
+  // capture can retain its transient focus layer after scripted clicks, so suppress
+  // that non-content overlay only while producing the visual-review artifact.
+  await page.evaluate(() => {
+    document.activeElement?.blur();
+    const skipLink = document.querySelector(".skip-link");
+    if (!skipLink) return;
+    skipLink.dataset.visualAuditVisibility = skipLink.style.visibility;
+    skipLink.style.visibility = "hidden";
+  });
+  await page.screenshot({ path: path.join(outputDir, screenshot), type: "png", fullPage: true });
+  await page.evaluate(() => {
+    const skipLink = document.querySelector(".skip-link");
+    if (!skipLink) return;
+    skipLink.style.visibility = skipLink.dataset.visualAuditVisibility || "";
+    delete skipLink.dataset.visualAuditVisibility;
+  });
 }
 async function runVisualCase(browser, baseUrl, outputDir, item) {
   const page = await browser.newPage();
@@ -1534,7 +1689,7 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
         outputDir,
         runtime.streamerOverviewRequests
       );
-      runtime.competitors = await exerciseCompetitorAnalysis(page, item, baseUrl);
+      runtime.competitors = await exerciseCompetitorAnalysis(page, item, baseUrl, outputDir);
       runtime.workbenchFailures.push(...(runtime.competitors?.failures || []));
       if (
         runtime.workbench?.weekAudit?.bodyScrollWidth >

@@ -65,6 +65,23 @@ const viewportFitFile = path.join(
   "comparison",
   "tableViewportFit.js"
 );
+const dataTableFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "comparison",
+  "components",
+  "DataTable.jsx"
+);
+const presentationFile = path.join(
+  root,
+  "frontend",
+  "dashboard",
+  "src",
+  "comparison",
+  "dataTablePresentation.js"
+);
 const visualVerifierFile = path.join(root, "scripts", "verify-frontend-design.js");
 
 const fixtureFile = path.join(
@@ -581,6 +598,27 @@ test("同行分析的证据操作与备注展示具有稳定可访问关联", ()
   assert.match(table, /latestDayBaselineDayKey/);
   assert.match(table, /attentionReasons/);
   assert.match(noteDialog, /displayName/);
+});
+
+test("同行账本显式接入共享展示 profile，默认 DataTable 保持通用外观", async () => {
+  const presentation = await import(pathToFileURL(presentationFile).href);
+  const workspace = fs.readFileSync(analysisWorkspaceFile, "utf8");
+  const table = fs.readFileSync(analysisTableFile, "utf8");
+  const dataTable = fs.readFileSync(dataTableFile, "utf8");
+
+  assert.equal(presentation.resolveDataTablePresentation(), null);
+  assert.equal(presentation.resolveDataTablePresentation("unknown"), null);
+  assert.equal(
+    presentation.resolveDataTablePresentation("operating-ledger"),
+    presentation.OPERATING_LEDGER_PRESENTATION
+  );
+  assert.match(workspace, /presentation="operating-ledger"/);
+  assert.match(table, /OPERATING_LEDGER_PRESENTATION/);
+  assert.match(table, /data-table-scope="child-evidence"/);
+  assert.match(dataTable, /presentationTokens\?\.container \|\| "relative rounded-lg border/);
+  assert.match(dataTable, /data-table-header-cell="true"/);
+  assert.match(dataTable, /data-table-sort-icon/);
+  assert.doesNotMatch(dataTable, /sortable::before|sortable::after/);
 });
 test("同行 demo fixture 覆盖完整、待补详情、缺字段和空筛选，并保持确定性", () => {
   const fixture = fs.readFileSync(fixtureFile, "utf8");

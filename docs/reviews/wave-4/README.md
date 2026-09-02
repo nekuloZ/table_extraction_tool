@@ -1,6 +1,6 @@
 # Wave 4 架构级评审
 
-状态：`daily_ledger_eng_reviewed_verified_not_released`（已实施并完成定向测试、构建与真实 API 范围复验；未提交、未部署）
+状态：`deployed_1.1.253_visual_remediation_pending`（`1.1.253` 已部署；当前仅补修同行分析的共享表格视觉契约，尚未进入新的发布验收）
 
 ## 审查目标
 
@@ -9,7 +9,7 @@ Wave 4 审查浏览器会话代理、页面插件与采集终端的共享能力�
 ## 当前入口
 
 - Wave 4 共享能力：`src/routes/browser-session-containers.js`、浏览器会话 service/domain/repository、`scripts/browser-session-*`、`desktop/collector/*`、浏览器扩展及共享控制器。
-- Wave 4.a：`frontend/dashboard/src/competitors/analysis/CompetitorAnalysisWorkspace.jsx`、`competitorAnalysisTable.jsx`、`competitorTableModel.js` 与共享 `DataTable`。
+- Wave 4.a：`frontend/dashboard/src/competitors/analysis/CompetitorAnalysisWorkspace.jsx`、`competitorAnalysisTable.jsx`、`competitorTableModel.js` 与共享 `DataTable` 的显式 `operating-ledger` presentation profile。
 
 ## 硬边界
 

@@ -78,6 +78,15 @@ node --test test\browser-session-container-domain.test.js test\browser-session-c
 - 当前 HEAD 为 `793f325 chore(release): bump version to 1.1.236`；日级运营账本改动仍未提交。受影响的跟踪文件为 `CompetitorAnalysisWorkspace.jsx`、`competitorAnalysisTable.jsx`、`competitorTableModel.js` 与 `test/competitors-frontend-contract.test.js`。
 - 本机只读预览连接返回：11 位达人、592 场直播、11 个采集目标且均有已确认实际品类；最新开播为 `2026-08-30 20:30:20`（Asia/Shanghai）。
 - 以该日期锚定：近 7 天为 `2026-08-24` 至 `2026-08-30`、10 位达人/73 场/7 个自然日；近 30 天为 `2026-08-01` 至 `2026-08-30`、11 位达人/345 场/30 个自然日。
+
+## 2026-09-02 发布历史校正与当前视觉基线
+
+本节补充历史证据，不回写或伪造 2026-08-30 的发现与计数。
+
+- 已部署基线：`1.1.253` / `ae57383`。此前已完成父表时段单场均值、顶部按时间与实际品类联动、日级环比和三态排序的功能发布。
+- 该发布**不等于视觉验收通过**：上线后的截图显示共享 `DataTable` 与手写日级证据表未形成统一的运营账本视觉契约，表头、边框和排序图标存在回退风险。
+- 当前候选只补修前端展示：`DataTable` 的 opt-in `operating-ledger` profile 及同行子表共享 token；不修改 API、数据模型、指标公式、采集管理或数据库。
+- 新发布只能以本轮生成的固定 Demo 截图、用户确认、发布 manifest、`VERSION.deploy`、健康检查及线上交互截图作为证据；在此之前不得把 `1.1.253` 的功能发布记录延伸为本轮视觉补修已上线。
 - `resolveCompetitorAnalysisTimeRange` 与 `analysisDayKey` 定义上海自然日；`buildCompetitorDailyComparisonGroups` 同日聚合并比较前一日；`buildCompetitorLatestDayRows` 令父行展示最近开播日；`buildCompetitorDailyTrendRows` 计算连续双升。
 - 上述数量是动态设计样本，不是 fixture；本轮没有提交、部署、迁移、API 写入或采集操作。
 

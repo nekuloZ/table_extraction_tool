@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronDown, ChevronUp, PencilLine } from "lucide-react";
 import { formatDateTime, formatNumber, formatPercentRatio } from "@/lib/format";
+import { OPERATING_LEDGER_PRESENTATION } from "../../comparison/dataTablePresentation";
 
 import { competitorClassificationLabel } from "../competitorTableModel";
 
@@ -257,20 +258,21 @@ function SessionMetric({ row, issueKeys, value }) {
 
 export function CompetitorSessionEvidenceTable({ row, periodLabel = "所选时段" }) {
   const sessions = Array.isArray(row.detailRows) ? row.detailRows : [];
+  const ledger = OPERATING_LEDGER_PRESENTATION.evidence;
   const dayGroups = Array.isArray(row.dailyComparisonGroups) && row.dailyComparisonGroups.length
     ? row.dailyComparisonGroups
     : [{ key: `${row.key}-all-sessions`, dayKey: "", baselineDayKey: "", sessions, sessionCount: sessions.length, comparison: { state: "no_baseline" } }];
 
   return (
-    <section id={competitorEvidenceRegionId(row.key)} className="border-l-2 border-l-ed-primary bg-ed-surface-soft/45 px-3 py-2" aria-label={`${row.displayName} 单场直播证据`}>
+    <section id={competitorEvidenceRegionId(row.key)} data-table-presentation="operating-ledger" data-table-scope="child-evidence" className={ledger.section} aria-label={`${row.displayName} 单场直播证据`}>
       <div className="mb-1.5 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
         <strong className="text-sm text-ed-ink">{row.displayName || "同行账号"} · {periodLabel} 单场证据 · {sessions.length} 场</strong>
         <span className="text-[11px] text-ed-muted">同日多场先汇总；明细逐场保留</span>
       </div>
       <p className="mb-1 text-[11px] text-ed-muted sm:hidden">左右滑动账本查看完整单场指标</p>
-      <div className="overflow-x-auto rounded-md border border-ed-border bg-ed-surface" tabIndex={0} aria-label="单场证据区域">
-        <table className="w-full min-w-[1285px] table-fixed text-xs">
-          <thead className="bg-ed-surface-soft">
+      <div data-table-scroll-area="child-evidence" className={ledger.scrollArea} style={{ width: "min(100%, calc(100vw - 2rem))" }} tabIndex={0} aria-label="单场证据区域">
+        <table className={ledger.table}>
+          <thead className={ledger.header}>
             <tr>
               {[
                 ["开播时间 / 时长", "text-left", 190],
@@ -284,25 +286,25 @@ export function CompetitorSessionEvidenceTable({ row, periodLabel = "所选时�
                 ["峰值", "text-right", 85],
                 ["均在线", "text-right", 90],
                 ["商品数", "text-right", 85],
-              ].map(([label, align, width]) => <th key={label} className={`border-b border-r border-ed-border px-3 py-1.5 font-semibold text-ed-ink-soft last:border-r-0 ${align}`} style={{ width }}>{label}</th>)}
+              ].map(([label, align, width]) => <th key={label} data-table-header-cell="true" className={`${ledger.headerCell} ${align}`} style={{ width }}>{label}</th>)}
             </tr>
           </thead>
           <tbody>
             {dayGroups.flatMap((dayGroup) => dayGroup.sessions.map((session, index) => (
-              <tr key={session.key} className="border-b border-ed-border last:border-b-0 hover:bg-ed-surface-soft/60">
-                <td className="border-r border-ed-border/70 px-3 py-2 text-left last:border-r-0">
+              <tr key={session.key} className={ledger.row}>
+                <td className={`${ledger.cell} text-left`}>
                   <strong className="block font-mono font-semibold text-ed-ink">{hasAnyIssue(session, ["liveStartedAt"]) ? "缺开播时间" : formatDateTime(session.liveStartedAt)}</strong>
                   <span className="mt-0.5 block text-ed-muted">{hasAnyIssue(session, ["durationSeconds"]) ? "时长缺失" : formatDuration(session.durationSeconds)}{dayGroup.sessionCount > 1 ? ` · 当日第 ${index + 1}/${dayGroup.sessionCount} 场` : ""}</span>
                 </td>
-                {index === 0 ? <td rowSpan={dayGroup.sessions.length} className="border-r border-ed-border/70 px-3 py-2 align-top"><DailyComparisonCell dayGroup={dayGroup} /></td> : null}
-                <td className="border-r border-ed-border/70 px-3 py-2 text-right font-mono"><SessionMetric row={session} issueKeys={["exposedViewers"]} value={formatCompetitorCompactNumber(session.totalExposedViewers)} /></td>
-                <td className="border-r border-ed-border/70 px-3 py-2 text-right font-mono"><SessionMetric row={session} issueKeys={["viewers"]} value={formatNumber(session.totalViewers)} /></td>
-                <td className="border-r border-ed-border/70 px-3 py-2 text-right font-mono"><SessionMetric row={session} issueKeys={["exposedViewers", "viewers"]} value={formatPercentRatio(session.clickRate)} /></td>
-                <td className="border-r border-ed-border/70 px-3 py-2 text-right font-mono"><SessionMetric row={session} issueKeys={["transactionUsers"]} value={formatNumber(session.totalTransactions)} /></td>
-                <td className="border-r border-ed-border/70 px-3 py-2 text-right font-mono"><SessionMetric row={session} issueKeys={["transactionUsers", "viewers"]} value={formatPercentRatio(session.conversionRate)} /></td>
-                <td className="border-r border-ed-border/70 px-3 py-2 text-right font-mono"><SessionMetric row={session} issueKeys={["transactionUsers", "durationSeconds"]} value={formatTransactionsPerHour(session.transactionsPerHour)} /></td>
-                <td className="border-r border-ed-border/70 px-3 py-2 text-right font-mono"><SessionMetric row={session} issueKeys={["viewerPeak"]} value={formatNumber(session.maxViewerPeak)} /></td>
-                <td className="border-r border-ed-border/70 px-3 py-2 text-right font-mono"><SessionMetric row={session} issueKeys={["averageOnlineUsers"]} value={formatNumber(session.averageOnlineUsers)} /></td>
+                {index === 0 ? <td rowSpan={dayGroup.sessions.length} className={`${ledger.cell} align-top`}><DailyComparisonCell dayGroup={dayGroup} /></td> : null}
+                <td className={`${ledger.cell} text-right font-mono`}><SessionMetric row={session} issueKeys={["exposedViewers"]} value={formatCompetitorCompactNumber(session.totalExposedViewers)} /></td>
+                <td className={`${ledger.cell} text-right font-mono`}><SessionMetric row={session} issueKeys={["viewers"]} value={formatNumber(session.totalViewers)} /></td>
+                <td className={`${ledger.cell} text-right font-mono`}><SessionMetric row={session} issueKeys={["exposedViewers", "viewers"]} value={formatPercentRatio(session.clickRate)} /></td>
+                <td className={`${ledger.cell} text-right font-mono`}><SessionMetric row={session} issueKeys={["transactionUsers"]} value={formatNumber(session.totalTransactions)} /></td>
+                <td className={`${ledger.cell} text-right font-mono`}><SessionMetric row={session} issueKeys={["transactionUsers", "viewers"]} value={formatPercentRatio(session.conversionRate)} /></td>
+                <td className={`${ledger.cell} text-right font-mono`}><SessionMetric row={session} issueKeys={["transactionUsers", "durationSeconds"]} value={formatTransactionsPerHour(session.transactionsPerHour)} /></td>
+                <td className={`${ledger.cell} text-right font-mono`}><SessionMetric row={session} issueKeys={["viewerPeak"]} value={formatNumber(session.maxViewerPeak)} /></td>
+                <td className={`${ledger.cell} text-right font-mono`}><SessionMetric row={session} issueKeys={["averageOnlineUsers"]} value={formatNumber(session.averageOnlineUsers)} /></td>
                 <td className="px-3 py-2 text-right font-mono">{session.productsText || "-"}</td>
               </tr>
             )))}

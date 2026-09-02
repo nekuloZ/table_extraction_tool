@@ -1,6 +1,6 @@
 # Wave 4 门禁清单
 
-状态：`daily_ledger_eng_reviewed_verified_not_released`（工程评审项已实施并复验；未提交、未部署）
+状态：`deployed_1.1.253_visual_remediation_pending`（`1.1.253` 已部署；本轮视觉补修尚未获得新的发布验收）
 
 ## Discovery 退出门禁
 
@@ -36,6 +36,14 @@
 - 只查看空页面或 mock 数据。
 - 以生产健康检查、部署成功或终端在线代替页面交互验收。
 - 把采集管理页面通过或终端任务成功当成同行分析界面重构通过。
+
+## 2026-09-02 运营账本视觉补修门禁（当前优先）
+
+1. **共享边界：** 父表通过 `DataTable` 的显式 `operating-ledger` profile 接入；未传 profile 的通用 `DataTable` 不得改变默认 class 路径或视觉行为。
+2. **父子统一：** 父表与保留 `rowSpan` 的日级子证据表共享容器、表头、单元格、行分隔、数值字体与 hover token；两者均须有清晰外框和内网格。
+3. **排序：** 每个可排序父列表头只能有一个 `TableSortIcon` SVG；不得依赖 `::before` / `::after` 生成第二组箭头。三态为降序、升序、无排序，任一时刻最多一列 `aria-sort` 为 `ascending` 或 `descending`。
+4. **滚动：** 页面拥有纵向滚动；父表与展开子表只在横向溢出时滚动。移动端展开后必须证明父、子表可横向访问，且不存在可用的嵌套纵向滚动区。
+5. **关闭证据：** 固定 Demo fixture 的 Light / Dark、桌面 / 移动截图与几何断言均通过后，必须由用户人工确认截图，才可进入部署；`npm test`、构建、manifest、健康检查与线上交互验证仍是独立发布条件。
 
 ## 当前交付状态
 
