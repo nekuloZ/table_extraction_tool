@@ -224,13 +224,20 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(dataTable, /filterDefinitions = \[\]/);
   assert.match(dataTable, /筛选\$\{definition\.label\}/);
   assert.match(dataTable, /清空筛选/);
-  assert.match(dataTable, /ChevronsUpDown/);
+  assert.match(dataTable, /TableSortIcon/);
+  assert.match(dataTable, /data-sort-state/);
+  assert.match(dataTable, /viewBox="0 0 12 12"/);
+  assert.match(dataTable, /fill-ed-primary/);
+  assert.match(dataTable, /h-9 py-0 align-middle/);
+  assert.match(dataTable, /flex h-9 w-full items-center gap-1 whitespace-nowrap leading-none/);
+  assert.match(dataTable, /"border border-ed-border"/);
+  assert.match(dataTable, /nextComparisonSortState/);
   assert.match(dataTable, /scope="colgroup"/);
   assert.match(dataTable, /左右滑动查看完整字段/);
   assert.match(dataTable, /comparisonHeaderLabels/);
   assert.match(dataTable, /data-comparison-layout/);
   assert.match(dataTable, /data-comparison-subheader/);
-  assert.match(dataTable, /border-r border-ed-border\/70 px-3 py-2/);
+  assert.match(dataTable, /border-r border-ed-border px-3 py-2/);
   assert.match(presentation, /comparisonLayout: mode === "self" \? "comparison" : undefined/);
   assert.match(presentation, /comparisonLayout: mode === "self" \? "pair" : undefined/);
   assert.match(liveDataView, /identityResolvedReturnTo/);
@@ -238,6 +245,23 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(sheetContext, /streamerComparisonReturnTo/);
   assert.doesNotMatch(page, /score|rating|anomaly/i);
   assert.match(roster, /streamerId\(streamer\)/);
+});
+
+test("共享 DataTable 只渲染一组排序图标", () => {
+  const dataTable = fs.readFileSync(path.join(comparisonRoot, "components", "DataTable.jsx"), "utf8");
+  const globalStyles = fs.readFileSync(path.join(root, "styles.css"), "utf8");
+  const comparisonStyles = fs.readFileSync(path.join(comparisonRoot, "index.css"), "utf8");
+
+  assert.match(dataTable, /TableSortIcon/);
+  assert.match(dataTable, /data-sort-state/);
+  const tableHeader = dataTable.slice(dataTable.indexOf("<thead"), dataTable.indexOf("</thead>"));
+  assert.doesNotMatch(tableHeader, /GripVertical/);
+  assert.doesNotMatch(tableHeader, /sort-asc|sort-desc/);
+  for (const styles of [globalStyles, comparisonStyles]) {
+    assert.doesNotMatch(styles, /\.sortable::after/);
+    assert.doesNotMatch(styles, /\.sort-asc::after/);
+    assert.doesNotMatch(styles, /\.sort-desc::after/);
+  }
 });
 
 test("日期控件使用独立日期范围工具，删除旧 data loader 后不影响素材页", () => {

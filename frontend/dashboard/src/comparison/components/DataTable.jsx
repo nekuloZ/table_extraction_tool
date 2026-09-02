@@ -1,9 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDown,
-  ArrowUp,
   ChevronRight,
-  ChevronsUpDown,
   GripVertical,
   Pin,
   RotateCcw,
@@ -69,6 +66,27 @@ function sortRows(rows, columns, sortKey, sortDirection) {
     const result = String(av.value).localeCompare(String(bv.value), "zh-CN");
     return sortDirection === "asc" ? result : -result;
   });
+}
+
+function TableSortIcon({ direction }) {
+  const state = direction === "asc" || direction === "desc" ? direction : "none";
+  return (
+    <svg
+      className="h-3 w-3 shrink-0"
+      data-sort-state={state}
+      viewBox="0 0 12 12"
+      aria-hidden="true"
+    >
+      <path
+        className={state === "asc" ? "fill-ed-primary" : "fill-ed-muted/55"}
+        d="M6 1.5 2.75 5h6.5L6 1.5Z"
+      />
+      <path
+        className={state === "desc" ? "fill-ed-primary" : "fill-ed-muted/55"}
+        d="m6 10.5 3.25-3.5h-6.5L6 10.5Z"
+      />
+    </svg>
+  );
 }
 
 function isColumnFixedByDefault(col) {
@@ -830,7 +848,7 @@ export default function DataTable({
               key={col.key}
               data-comparison-layout={col.comparisonLayout || undefined}
               className={[
-                "border-r border-ed-border/70 px-3 py-2 text-[13px] leading-tight text-ed-ink last:border-r-0",
+                "border-r border-ed-border px-3 py-2 text-[13px] leading-tight text-ed-ink last:border-r-0",
                 structured || col.truncate === false
                   ? "whitespace-normal align-top"
                   : "whitespace-nowrap",
@@ -1097,7 +1115,10 @@ export default function DataTable({
         tabIndex={0}
         aria-label={hasVerticalScroll ? "数据对比表滚动区域" : "数据对比表横向滚动区域"}
         aria-describedby={scrollHintId}
-        className={hasVerticalScroll ? "overflow-x-auto overflow-y-auto" : "overflow-x-auto"}
+        className={[
+          "border border-ed-border",
+          hasVerticalScroll ? "overflow-x-auto overflow-y-auto" : "overflow-x-auto",
+        ].join(" ")}
         style={resolvedMaxHeight ? { maxHeight: resolvedMaxHeight } : undefined}
       >
         <table className="w-full table-fixed text-sm" style={{ minWidth: `${tableMinWidth}px` }}>
@@ -1135,17 +1156,18 @@ export default function DataTable({
             ) : null}
             <tr>
               {displayColumns.map((col) => {
-                const isSorted = sortKey === col.key;
-                const sortClass = isSorted
-                  ? sortDirection === "asc"
-                    ? "sort-asc"
-                    : "sort-desc"
-                  : "";
+                const isSorted = sortKey === col.key && (sortDirection === "asc" || sortDirection === "desc");
                 const canSort = Boolean(onSort) && col.sortable !== false;
                 const canDrag = settingsEnabled && col.draggable !== false;
                 const isFixed = fixedKeys.has(col.key);
                 const ariaSort = comparisonAriaSort(canSort, isSorted, sortDirection);
                 const subheaders = comparisonHeaderLabels(col.comparisonLayout);
+                const headerJustifyClass =
+                  alignmentClass(col) === "text-right"
+                    ? "justify-end"
+                    : alignmentClass(col) === "text-center"
+                    ? "justify-center"
+                    : "justify-start";
                 return (
                     <th
                       key={col.key}
@@ -1171,7 +1193,6 @@ export default function DataTable({
                       alignmentClass(col),
                       canSort ? "sortable cursor-pointer select-none" : "",
                       canDrag ? "cursor-grab" : "",
-                      sortClass,
                       dragOverKey === col.key ? "bg-ed-info-soft text-ed-info" : "",
                       fixedCellClass(col, true),
                     ].join(" ")}
@@ -1182,18 +1203,13 @@ export default function DataTable({
                       className={[
                         subheaders.length
                           ? "grid w-full grid-cols-2 gap-x-2 gap-y-1"
-                          : "inline-flex items-center gap-1",
+                          : `flex h-9 w-full items-center gap-1 whitespace-nowrap leading-none ${headerJustifyClass}`,
                       ].join(" ")}
                     >
-                      <span className={subheaders.length ? "col-span-2 inline-flex items-center gap-1" : ""}>
-                        {canDrag ? (
-                          <GripVertical className="h-3.5 w-3.5 text-ed-muted" />
-                        ) : null}
+                      <span className={subheaders.length ? `col-span-2 inline-flex items-center gap-1 ${headerJustifyClass}` : "inline-flex items-center gap-1 leading-none"}>
                         {col.label}
                         {canSort ? (
-                          isSorted ? (
-                            sortDirection === "asc" ? <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
-                          ) : <ChevronsUpDown className="h-3.5 w-3.5 text-ed-muted" aria-hidden="true" />
+                          <TableSortIcon direction={isSorted ? sortDirection : "none"} />
                         ) : null}
                       </span>
                       {subheaders.map((label) => (
