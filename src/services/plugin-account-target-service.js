@@ -1,5 +1,6 @@
 const {
   assertCaptureFreshness,
+  candidatesForAccount,
   candidatesForCapture,
   normalizeCaptureId,
   normalizeCapturedAt,
@@ -24,6 +25,37 @@ function text(value) {
 function number(value) {
   const normalized = Number(value);
   return Number.isSafeInteger(normalized) && normalized > 0 ? normalized : null;
+}
+
+function nonNegativeInteger(value) {
+  const normalized = Number(value);
+  return Number.isSafeInteger(normalized) && normalized >= 0 ? normalized : null;
+}
+
+function normalizeScheduledTarget(input = {}) {
+  if (input.scheduledTarget === undefined || input.scheduledTarget === null) return null;
+  if (!input.scheduledTarget || typeof input.scheduledTarget !== "object") {
+    throw targetError("PLUGIN_TARGET_INVALID", "自动上传目标格式无效");
+  }
+  const sheetId = number(input.scheduledTarget.sheetId ?? input.scheduledTarget.id);
+  if (!sheetId) {
+    throw targetError("PLUGIN_TARGET_INVALID", "自动上传目标缺少有效数据单");
+  }
+  const revisionValue = input.scheduledTarget.revision;
+  const revision = revisionValue === undefined || revisionValue === null
+    ? null
+    : nonNegativeInteger(revisionValue);
+  if (revisionValue !== undefined && revisionValue !== null && revision === null) {
+    throw targetError("PLUGIN_TARGET_INVALID", "自动上传目标缺少有效版本");
+  }
+  const scheduleEntryValue = input.scheduledTarget.scheduleEntryId ?? input.scheduledTarget.schedule_entry_id;
+  const scheduleEntryId = scheduleEntryValue === undefined || scheduleEntryValue === null
+    ? null
+    : number(scheduleEntryValue);
+  if (scheduleEntryValue !== undefined && scheduleEntryValue !== null && !scheduleEntryId) {
+    throw targetError("PLUGIN_TARGET_INVALID", "自动上传目标缺少有效排班条目");
+  }
+  return { sheetId, revision, scheduleEntryId };
 }
 
 function captureRootSubmissionKey(connectionId, captureId) {
@@ -128,15 +160,39 @@ function createPluginAccountTargetService({
     return browserSessionContainerService.getAccountTargetContext(input.captureContext || input);
   }
 
-  async function queryCandidates(accountId, capturedAt) {
+  async function queryCandidateRows(accountId, capturedAt) {
     if (typeof liveDataSheetRepository.listPluginTargetCandidates !== "function") {
       throw targetError("PLUGIN_TARGET_UNAVAILABLE", "服务端尚未启用插件账号目标查询");
     }
-    const rows = await liveDataSheetRepository.listPluginTargetCandidates({
+    return liveDataSheetRepository.listPluginTargetCandidates({
       accountId,
       businessDate: toShanghaiDate(capturedAt),
     });
+  }
+
+  async function queryCandidates(accountId, capturedAt) {
+    const rows = await queryCandidateRows(accountId, capturedAt);
     return candidatesForCapture({ accountId, capturedAt, sheets: rows });
+  }
+
+  async function queryAvailableCandidates(accountId, capturedAt) {
+    const rows = await queryCandidateRows(accountId, capturedAt);
+    return candidatesForAccount({ accountId, sheets: rows });
+  }
+
+  function candidateForScheduledTarget(scheduledTarget, candidates) {
+    if (!scheduledTarget) return null;
+    const candidate = candidates.find((item) => item.sheetId === scheduledTarget.sheetId);
+    if (!candidate) {
+      throw targetError("PLUGIN_TARGET_STALE", "预定上传的数据单已不在当前账号可用范围，请刷新后重试");
+    }
+    if (scheduledTarget.revision !== null && candidate.revision !== scheduledTarget.revision) {
+      throw targetError("PLUGIN_TARGET_STALE", "预定上传的数据单版本已更新，请刷新后重试");
+    }
+    if (scheduledTarget.scheduleEntryId !== null && candidate.scheduleEntryId !== scheduledTarget.scheduleEntryId) {
+      throw targetError("PLUGIN_TARGET_STALE", "预定上传的数据单排班已变化，请刷新后重试");
+    }
+    return candidate;
   }
 
   function identityFor(context) {
@@ -234,9 +290,9 @@ function createPluginAccountTargetService({
     };
   }
 
-  async function formatDecision(capture, candidates, rollout) {
+  async function formatDecision(capture, { timingCandidates, availableCandidates }, rollout, scheduledTarget = null) {
     const current = serializeCapture(capture);
-    const selected = selectedCandidate(capture, candidates);
+    const selected = selectedCandidate(capture, availableCandidates);
     if (selected && ["auto_targeted", "uploading", "uploaded"].includes(current.state)) {
       const target = await issueOperation(selected, capture);
       return {
@@ -250,12 +306,39 @@ function createPluginAccountTargetService({
         rollout,
       };
     }
+    const scheduledCandidate = candidateForScheduledTarget(scheduledTarget, availableCandidates);
+    if (scheduledCandidate) {
+      const saved = await captureContextRepository.transition({
+        contextId: current.id,
+        fromStates: ["captured", "resolving", "manual_pending"],
+        toState: "auto_targeted",
+        selectedSheetId: scheduledCandidate.sheetId,
+        selectedRevision: scheduledCandidate.revision,
+        matchBasis: scheduledCandidate.matchBasis,
+        submissionKey: captureOperationSubmissionKey(current.captureId, scheduledCandidate.sheetId),
+        selectedAt: now().toISOString(),
+        details: { selection: "scheduled_target" },
+      });
+      const persisted = saved || capture;
+      const target = await issueOperation(scheduledCandidate, persisted);
+      return {
+        status: "auto_targeted",
+        accountId: current.accountId,
+        capturedAt: current.capturedAt,
+        capture: serializeCapture(persisted),
+        candidates: [target],
+        target,
+        connectionId: current.connectionId,
+        rollout,
+      };
+    }
     const decision = targetDecision({
       accountId: current.accountId,
       capturedAt: current.capturedAt,
-      sheets: candidates.map((candidate) => ({
+      sheets: timingCandidates.map((candidate) => ({
         id: candidate.sheetId,
         revision: candidate.revision,
+        schedule_entry_id: candidate.scheduleEntryId,
         room_id: candidate.roomId,
         room_name: candidate.roomName,
         account_id: candidate.accountId,
@@ -351,11 +434,13 @@ function createPluginAccountTargetService({
         });
         throw error;
       }
-      const candidates = await queryCandidates(
-        number(read(persisted.capture, "account_id")),
-        normalizeCapturedAt(read(persisted.capture, "captured_at"))
-      );
-      return formatDecision(persisted.capture, candidates, rollout);
+      const accountId = number(read(persisted.capture, "account_id"));
+      const persistedCapturedAt = normalizeCapturedAt(read(persisted.capture, "captured_at"));
+      const rows = await queryCandidateRows(accountId, persistedCapturedAt);
+      return formatDecision(persisted.capture, {
+        timingCandidates: candidatesForCapture({ accountId, capturedAt: persistedCapturedAt, sheets: rows }),
+        availableCandidates: candidatesForAccount({ accountId, sheets: rows }),
+      }, rollout, normalizeScheduledTarget(input));
     },
 
     async manualCandidates(input = {}) {
@@ -364,7 +449,7 @@ function createPluginAccountTargetService({
         allowStates: ["manual_pending", "auto_targeted", "uploading"],
       });
       assertCaptureFreshness(read(capture, "captured_at"), { now: now(), maximumAgeMs: captureMaximumAgeMs });
-      const candidates = await queryCandidates(
+      const candidates = await queryAvailableCandidates(
         number(read(capture, "account_id")),
         normalizeCapturedAt(read(capture, "captured_at"))
       );
@@ -392,7 +477,7 @@ function createPluginAccountTargetService({
         allowStates: ["manual_pending", "auto_targeted"],
       });
       assertCaptureFreshness(read(capture, "captured_at"), { now: now(), maximumAgeMs: captureMaximumAgeMs });
-      const candidates = await queryCandidates(
+      const candidates = await queryAvailableCandidates(
         number(read(capture, "account_id")),
         normalizeCapturedAt(read(capture, "captured_at"))
       );
@@ -456,7 +541,7 @@ function createPluginAccountTargetService({
       ) {
         throw targetError("PLUGIN_TARGET_STALE", "插件目标已变化，请重新匹配");
       }
-      const candidates = await queryCandidates(payload.accountId, normalizedCapturedAt);
+      const candidates = await queryAvailableCandidates(payload.accountId, normalizedCapturedAt);
       const candidate = candidates.find((item) =>
         item.sheetId === payload.sheetId && item.revision === payload.revision && item.matchBasis === payload.matchBasis
       );

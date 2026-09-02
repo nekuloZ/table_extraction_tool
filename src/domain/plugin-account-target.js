@@ -92,6 +92,7 @@ function serializeCandidate(sheet = {}) {
   return {
     sheetId,
     revision,
+    scheduleEntryId: Number(sheet.schedule_entry_id ?? sheet.scheduleEntryId) || null,
     roomId: Number(sheet.room_id ?? sheet.roomId) || null,
     roomName: String(sheet.room_name || sheet.roomName || ""),
     accountId: Number(sheet.account_id ?? sheet.accountId) || null,
@@ -108,24 +109,30 @@ function serializeCandidate(sheet = {}) {
   };
 }
 
-function candidatesForCapture({ accountId, capturedAt, sheets = [] } = {}) {
+function sortCandidates(left, right) {
+  return new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime() ||
+    left.segmentNo - right.segmentNo ||
+    left.sheetId - right.sheetId;
+}
+
+function candidatesForAccount({ accountId, sheets = [] } = {}) {
   const normalizedAccountId = normalizePositiveInteger(accountId);
-  const captured = normalizeCapturedAt(capturedAt);
   return (Array.isArray(sheets) ? sheets : [])
     .filter((sheet) => Number(sheet.account_id ?? sheet.accountId) === normalizedAccountId)
     .map(serializeCandidate)
     .filter(Boolean)
+    .sort(sortCandidates);
+}
+
+function candidatesForCapture({ accountId, capturedAt, sheets = [] } = {}) {
+  const captured = normalizeCapturedAt(capturedAt);
+  return candidatesForAccount({ accountId, sheets })
     .filter((candidate) => {
       const startsAt = new Date(candidate.startsAt).getTime();
       const endsAt = new Date(candidate.endsAt).getTime();
       const capturedAtMs = captured.getTime();
       return startsAt <= capturedAtMs && capturedAtMs < endsAt;
-    })
-    .sort((left, right) =>
-      new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime() ||
-      left.segmentNo - right.segmentNo ||
-      left.sheetId - right.sheetId
-    );
+    });
 }
 
 function targetDecision({ accountId, capturedAt, sheets = [] } = {}) {
@@ -142,6 +149,7 @@ function targetDecision({ accountId, capturedAt, sheets = [] } = {}) {
 
 module.exports = {
   MATCH_BASES,
+  candidatesForAccount,
   candidatesForCapture,
   assertCaptureFreshness,
   normalizeCaptureId,

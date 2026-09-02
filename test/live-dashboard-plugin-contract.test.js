@@ -134,6 +134,8 @@ test("账号目标协议先持久化完整采集，再按账号解析唯一数�
   assert.match(submissionController, /captureEnvelope/);
   assert.match(submissionController, /captureId/);
   assert.match(submissionController, /plugin-targets\/resolve/);
+  assert.match(submissionController, /scheduledTarget/);
+  assert.match(submissionController, /scheduleEntryId: Number\(targetSheet\.scheduleEntryId/);
   assert.match(submissionController, /manual-candidates/);
   assert.match(submissionController, /manual-select/);
   assert.match(submissionController, /Number\(error\?\.status\) === 404/);

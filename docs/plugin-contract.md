@@ -456,7 +456,7 @@ content script 会：
 | --- | --- |
 | 素材正式入库 | `POST /api/qianchuan-materials/import` |
 | 直播截图正式上传（历史/手工流程） | OCR 预览 → OCR candidate；不作为大屏结构化提交入口 |
-| 直播大屏结构化提交 | `GET /api/live-data-sheets/input-submission-targets` → `POST /api/live-data-sheets/input-submissions` |
+| 直播大屏结构化提交 | 账号目标灰度开启时先 `POST /api/live-data-sheets/plugin-targets/resolve`（自动任务附带计划数据单、版本和排班条目）→ `POST /api/live-data-sheets/input-submissions`；手工兜底先显式选择同账号当前或上一业务日数据单 |
 | 千川大屏结构化提交 | `GET /api/qianchuan-data-sheets/input-submission-targets` → `POST /api/qianchuan-data-sheets/input-submissions` |
 | 采集实验日志 | `POST /api/capture-lab/runs` |
 | 同行搜索/详情入库 | `POST /api/competitors/import` |

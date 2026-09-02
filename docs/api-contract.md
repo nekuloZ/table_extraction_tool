@@ -56,8 +56,8 @@
 | GET | `/api/live-data-sheets/:id/review` | 获取当前候选、上次确认版本、指标 registry、完成阻断项、证据时间线和重开计划 |
 | GET | `/api/live-data-sheets/:id/input-evidence` | 仅读取该单版本化输入及证据摘要 |
 | GET | `/api/live-data-sheets/input-submission-targets?date=YYYY-MM-DD` | 服务端签发绑定数据单与 revision 的插件输入凭据 |
-| POST | `/api/live-data-sheets/plugin-targets/resolve` | 新版罗盘插件携带 `captureId`、完整原始采集包及已确认 `accountId + capturedAt`；服务端持久化唯一根输入，解析 0/1/N 张数据单并签发短时操作凭据 |
-| POST | `/api/live-data-sheets/plugin-targets/manual-candidates` | 仅凭服务端已保存的 `captureId` 重验候选数据单；不接受客户端传来的直播间、账号或时间作为路由依据 |
+| POST | `/api/live-data-sheets/plugin-targets/resolve` | 新版罗盘插件携带 `captureId`、完整原始采集包及已确认 `accountId + capturedAt`；自动任务还携带已计划的 `scheduledTarget(sheetId, revision, scheduleEntryId)`，服务端只在同账号、当前/上一业务日且版本/排班一致时签发短时操作凭据 |
+| POST | `/api/live-data-sheets/plugin-targets/manual-candidates` | 仅凭服务端已保存的 `captureId` 重验同账号、当前或上一业务日可用数据单；不接受客户端传来的直播间、账号或时间作为路由依据 |
 | POST | `/api/live-data-sheets/plugin-targets/manual-select` | 原采集设备以 `captureId + sheetId + reasonCode` 明确选择一张重验后的数据单，并记录审计信息 |
 | POST | `/api/live-data-sheets/plugin-targets/smoke` | 仅在该 `captureId` 已成功写入目标数据单后记录该连接的新版上传验证 |
 | POST | `/api/live-data-sheets/input-submissions` | 插件提交正常自动输入；capture 感知请求只能采用既有根输入的子记录，无法自动采用时保留候选，不覆盖当前版本 |
@@ -119,7 +119,7 @@
 }
 ```
 
-服务端只查询 `live_data_sheets`，并以已确认实际时段优先、否则计划投影时段计算候选。恰好一张为 `auto_targeted`；零张或多张均为 `manual_required`，不会退回排班行或任意选一张。零/多候选时，原设备调用 `manual-candidates` 读取服务端上下文的最新候选，再用 `manual-select` 提交 `sheetId + reasonCode`；客户端传来的直播间、账号或时间不会参与路由。选择令牌绑定 `captureId`、`accountId`、`connectionId`、`capturedAt`、数据单 `id/revision` 与匹配依据，提交时会重新验证并只派生根输入的目标子记录；不匹配或过期的原始输入仍会保存为待归属候选，不会直接写入指标。`smoke` 在成功写入前一律拒绝。
+服务端只查询 `live_data_sheets`。没有预定目标时，以已确认实际时段优先、否则计划投影时段按采集时刻计算候选；恰好一张为 `auto_targeted`，零张或多张均为 `manual_required`。定时任务在调度阶段已经确定数据单时会提交 `scheduledTarget`；服务端仍重验其账号、当前/上一业务日、`id/revision/scheduleEntryId`，但不再因结束后延迟采集落到计划窗口外而改投或拒绝。零/多候选时，原设备调用 `manual-candidates` 读取同账号当前或上一业务日的最新候选，再用 `manual-select` 提交 `sheetId + reasonCode`；客户端传来的直播间、账号或时间不会参与路由。选择令牌绑定 `captureId`、`accountId`、`connectionId`、`capturedAt`、数据单 `id/revision` 与匹配依据，提交时会重新验证并只派生根输入的目标子记录；不匹配或过期的原始输入仍会保存为待归属候选，不会直接写入指标。`smoke` 在成功写入前一律拒绝。
 
 ### 4.3 浏览器会话代理、电脑授权与采集租约
 

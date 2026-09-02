@@ -565,11 +565,17 @@ function createLiveDashboardCaptureId() {
   });
 }
 
-async function resolveLiveDashboardAccountTarget({ captureContext, capturedAt, captureId, capture }) {
+async function resolveLiveDashboardAccountTarget({ captureContext, capturedAt, captureId, capture, scheduledTarget = null }) {
   try {
     return await requestJson("/api/live-data-sheets/plugin-targets/resolve", {
       method: "POST",
-      body: { captureContext, capturedAt, captureId, capture },
+      body: {
+        captureContext,
+        capturedAt,
+        captureId,
+        capture,
+        ...(scheduledTarget ? { scheduledTarget } : {}),
+      },
     });
   } catch (error) {
     // 只有服务端明确不存在该能力时才兼容旧排班定位。网络错误必须保留 capture
@@ -692,6 +698,13 @@ async function submitLiveDashboardSchedule({
   const scheduledEndAt = LiveDashboardSubmission.scheduleEntryEndAt(
     targetSheet || schedule
   );
+  const scheduledTarget = !isManual && targetSheet?.id
+    ? {
+      sheetId: Number(targetSheet.id),
+      revision: Number(targetSheet.revision),
+      scheduleEntryId: Number(targetSheet.scheduleEntryId ?? targetSheet.schedule_entry_id ?? schedule?.id) || null,
+    }
+    : null;
   const submittedAt = now.toISOString();
   const importSubmissionKey = isManual ? `${key}|manual:${submittedAt}` : key;
   const actualEndAt = dashboardActualEndAt(
@@ -777,6 +790,7 @@ async function submitLiveDashboardSchedule({
         capturedAt: captureCapturedAt,
         captureId,
         capture: captureEnvelope,
+        scheduledTarget,
       });
       accountTarget = await selectLiveDashboardAccountTarget({
         resolution,

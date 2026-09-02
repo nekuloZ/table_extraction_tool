@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const {
+  candidatesForAccount,
   targetDecision,
 } = require("../src/domain/plugin-account-target");
 const {
@@ -49,6 +50,18 @@ test("同一账号的重叠时段必须返回人工选择，跨日分钟值也�
 
   assert.equal(result.status, "manual_required");
   assert.deepEqual(result.candidates.map((candidate) => candidate.sheetId), [11, 13]);
+});
+
+test("账号可用候选保留排班条目，供结束后自动任务和人工兜底复验", () => {
+  const candidates = candidatesForAccount({
+    accountId: 41,
+    sheets: [sheet({ schedule_entry_id: 71 }), sheet({ id: 12, account_id: 42 })],
+  });
+
+  assert.deepEqual(candidates.map((candidate) => ({
+    sheetId: candidate.sheetId,
+    scheduleEntryId: candidate.scheduleEntryId,
+  })), [{ sheetId: 11, scheduleEntryId: 71 }]);
 });
 
 test("实际时段已确认时令牌保留 actual_confirmed 并绑定账号、连接和版本", () => {

@@ -27,9 +27,9 @@ function captureEnvelope(overrides = {}) {
   };
 }
 
-function createService({ enabled = true, candidates = null } = {}) {
+function createService({ enabled = true, candidates = null, nowValue = null } = {}) {
   const smoke = [];
-  const now = new Date("2026-09-01T10:20:00.000Z");
+  const now = nowValue || new Date("2026-09-01T10:20:00.000Z");
   const captures = new Map();
   const roots = new Map();
   const events = [];
@@ -45,6 +45,7 @@ function createService({ enabled = true, candidates = null } = {}) {
     start_minute: 18 * 60,
     end_minute: 20 * 60,
     segment_no: 1,
+    schedule_entry_id: 70,
   }] : candidates;
   const browserSessionContainerService = {
     async getAccountTargetRollout() {
@@ -249,4 +250,65 @@ test("人工选择只接受重验后的候选，并记录原设备和原因", as
     }),
     { code: "PLUGIN_TARGET_STALE" }
   );
+});
+
+test("计划结束后的自动任务仍只可提交其已确定的数据单", async () => {
+  const { service } = createService({ nowValue: new Date("2026-09-01T12:05:00.000Z") });
+  const request = {
+    captureId: "44444444-4444-4444-8444-444444444444",
+    captureContext: { installationId: "install-a", connectionId: 9 },
+    capturedAt: "2026-09-01T12:01:00.000Z",
+    capture: captureEnvelope(),
+    scheduledTarget: { sheetId: 11, revision: 3, scheduleEntryId: 70 },
+  };
+
+  const resolved = await service.resolve(request);
+  assert.equal(resolved.status, "auto_targeted");
+  assert.equal(resolved.target.sheetId, 11);
+  assert.equal(resolved.target.matchBasis, "schedule_projection");
+  const validated = await service.validateSubmission({
+    captureContext: request.captureContext,
+    captureId: request.captureId,
+    capturedAt: request.capturedAt,
+    selectionToken: resolved.target.selectionToken,
+    sheet: { id: 11, revision: 3 },
+    input: captureEnvelope(),
+  });
+  assert.equal(validated.candidate.sheetId, 11);
+});
+
+test("结束后人工兜底按账号和当前或上一业务日列出候选，不再按采集时刻过滤", async () => {
+  const { service } = createService({ nowValue: new Date("2026-09-01T12:05:00.000Z") });
+  const request = {
+    captureId: "55555555-5555-4555-8555-555555555555",
+    captureContext: { installationId: "install-a", connectionId: 9 },
+    capturedAt: "2026-09-01T12:01:00.000Z",
+    capture: captureEnvelope(),
+  };
+
+  const initial = await service.resolve(request);
+  assert.equal(initial.status, "manual_required");
+  const manual = await service.manualCandidates({
+    captureId: request.captureId,
+    captureContext: request.captureContext,
+  });
+  assert.deepEqual(manual.candidates.map((candidate) => candidate.sheetId), [11]);
+  const selected = await service.manualSelect({
+    captureId: request.captureId,
+    captureContext: request.captureContext,
+    sheetId: 11,
+    reasonCode: "operator_confirmed",
+  });
+  assert.equal(selected.target.sheetId, 11);
+});
+
+test("结束后自动任务拒绝已更新或不属于其排班的数据单", async () => {
+  const { service } = createService({ nowValue: new Date("2026-09-01T12:05:00.000Z") });
+  await assert.rejects(service.resolve({
+    captureId: "66666666-6666-4666-8666-666666666666",
+    captureContext: { installationId: "install-a", connectionId: 9 },
+    capturedAt: "2026-09-01T12:01:00.000Z",
+    capture: captureEnvelope(),
+    scheduledTarget: { sheetId: 11, revision: 3, scheduleEntryId: 71 },
+  }), { code: "PLUGIN_TARGET_STALE" });
 });
