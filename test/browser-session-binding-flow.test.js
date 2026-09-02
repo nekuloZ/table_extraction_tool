@@ -58,7 +58,8 @@ test("数据连接抽屉只在可见前台进行 2 秒有限轮询，并可恢�
   assert.match(content, /BROWSER_SESSION_BINDING_OPEN/);
   assert.match(content, /reservationToken/);
   assert.match(content, /reservationToken: liveDashboardBindingWizard\.reservationToken/);
-  assert.match(content, /bindingIntent\?\.reservationToken/);
+  assert.match(content, /const reservationToken = String\(source\.reservationToken \|\| ""\)\.trim\(\)/);
+  assert.match(content, /BROWSER_SESSION_CONTAINER_BEGIN_PAIRING[\s\S]*reservationToken,/);
   assert.match(content, /BROWSER_SESSION_BINDING_CANCEL[\s\S]*reservationToken: liveDashboardBindingWizard\.reservationToken/);
   assert.match(content, /let pairingError = null/);
   assert.match(content, /if \(pairingError\) throw pairingError/);
