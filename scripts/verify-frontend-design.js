@@ -1252,8 +1252,17 @@ async function exerciseCompetitorAnalysis(page, item, baseUrl) {
   if (!category) {
     failures.push('competitor demo did not provide an actual-category option');
   } else {
+    const overviewSelector = 'section[aria-label$="真实样本摘要"]';
     await page.select('select[aria-label="按实际品类筛选"]', category);
     await page.waitForFunction((value) => document.querySelector('select[aria-label="按实际品类筛选"]')?.value === value, {}, category);
+    const categorySummary = await page.$eval(overviewSelector, (overview) => ({
+      profileCount: Number(overview.querySelector('strong')?.textContent?.replace(/[^0-9]/g, '') || 0),
+      periodLabel: overview.getAttribute('aria-label') || '',
+    }));
+    const categoryRowCount = await page.$$eval('button[aria-controls^="competitor-evidence-"]', (buttons) => buttons.length);
+    if (categorySummary.profileCount !== categoryRowCount || !categorySummary.periodLabel.includes('近7天')) {
+      failures.push(`competitor actual-category filter did not sync the overview: ${JSON.stringify({ categorySummary, categoryRowCount })}`);
+    }
     const queryInput = 'input[aria-label="搜索达人名称或抖音号"]';
     const firstVisibleName = await page.$eval('button[aria-controls^="competitor-evidence-"]', (button) => {
       const match = String(button.getAttribute('aria-label') || '').match(/(?:展开|收起) (.+) 的/);
@@ -1301,10 +1310,33 @@ async function exerciseCompetitorAnalysis(page, item, baseUrl) {
   if (selectedThirtyDayPeriod !== "近30天" || !await page.evaluate(() => document.body.textContent.includes("近30天"))) {
     failures.push("competitor analysis did not switch the ledger to 近30天");
   }
+  if (!await page.$('section[aria-label="近30天真实样本摘要"]')) {
+    failures.push("competitor analysis did not sync the overview to 近30天");
+  }
   await page.evaluate(() => [...document.querySelectorAll('div[role="group"][aria-label="分析时间范围"] button')]
     .find((button) => button.textContent?.trim() === "近7天")?.click());
   await page.waitForFunction(() => [...document.querySelectorAll('div[role="group"][aria-label="分析时间范围"] button')]
     .some((button) => button.textContent?.trim() === "近7天" && button.getAttribute("aria-pressed") === "true"));
+
+  const competitorSortState = () => page.evaluate(() => {
+    const header = [...(document.querySelector('[data-competitor-ledger]')?.querySelectorAll('table thead th') || [])]
+      .find((node) => node.textContent?.trim() === '曝光');
+    return header?.getAttribute('aria-sort') || 'missing';
+  });
+  const clickCompetitorExposureHeader = () => page.evaluate(() => {
+    [...(document.querySelector('[data-competitor-ledger]')?.querySelectorAll('table thead th') || [])]
+      .find((node) => node.textContent?.trim() === '曝光')?.click();
+  });
+  await clickCompetitorExposureHeader();
+  await page.waitForFunction(() => [...(document.querySelector('[data-competitor-ledger]')?.querySelectorAll('table thead th') || [])]
+    .find((node) => node.textContent?.trim() === '曝光')?.getAttribute('aria-sort') === 'descending');
+  await clickCompetitorExposureHeader();
+  await page.waitForFunction(() => [...(document.querySelector('[data-competitor-ledger]')?.querySelectorAll('table thead th') || [])]
+    .find((node) => node.textContent?.trim() === '曝光')?.getAttribute('aria-sort') === 'ascending');
+  await clickCompetitorExposureHeader();
+  if (await competitorSortState() !== 'none') {
+    failures.push(`competitor exposure sorting did not return to the unsorted state: ${await competitorSortState()}`);
+  }
 
   const attentionButton = 'section[aria-label="运营关注"] button';
   const attentionVisible = await page.$(attentionButton);

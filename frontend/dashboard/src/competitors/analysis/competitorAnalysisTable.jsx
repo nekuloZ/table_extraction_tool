@@ -360,6 +360,7 @@ export function buildCompetitorAnalysisColumns({ classificationState, observatio
       align: "right",
       width: 100,
       cellClassName: "align-top text-ed-ink-soft",
+      title: "所选时间内每场直播的平均曝光人数",
       format: (value) => formatCompetitorCompactNumber(value),
     },
     {
@@ -368,6 +369,7 @@ export function buildCompetitorAnalysisColumns({ classificationState, observatio
       align: "right",
       width: 100,
       cellClassName: "align-top text-ed-ink-soft",
+      title: "所选时间内每场直播的平均观看人数",
       format: (value) => formatCompetitorCompactNumber(value),
     },
     {
@@ -376,7 +378,7 @@ export function buildCompetitorAnalysisColumns({ classificationState, observatio
       align: "right",
       width: 105,
       cellClassName: "align-top text-ed-ink-soft",
-      title: "观看人数 / 曝光人数",
+      title: "所选时间内场均观看人数 / 场均曝光人数",
       format: (value) => formatPercentRatio(value),
     },
     {
@@ -385,6 +387,7 @@ export function buildCompetitorAnalysisColumns({ classificationState, observatio
       align: "right",
       width: 100,
       cellClassName: "align-top",
+      title: "所选时间内每场直播的平均成交人数",
       format: (value) => <strong className="font-semibold text-ed-ink">{formatNumber(value)}</strong>,
     },
     {
@@ -393,7 +396,7 @@ export function buildCompetitorAnalysisColumns({ classificationState, observatio
       align: "right",
       width: 105,
       cellClassName: "align-top",
-      title: "成交人数 / 观看人数",
+      title: "所选时间内场均成交人数 / 场均观看人数",
       format: (value) => <strong className="font-semibold text-ed-ink">{formatPercentRatio(value)}</strong>,
     },
     {
@@ -402,7 +405,7 @@ export function buildCompetitorAnalysisColumns({ classificationState, observatio
       align: "right",
       width: 100,
       cellClassName: "align-top",
-      title: "成交人数 / 累计直播时长",
+      title: "所选时间内场均成交人数 / 场均直播时长",
       format: (value) => <strong className="font-semibold text-ed-ink">{formatTransactionsPerHour(value)}</strong>,
     },
     {
@@ -411,6 +414,7 @@ export function buildCompetitorAnalysisColumns({ classificationState, observatio
       align: "right",
       width: 80,
       cellClassName: "align-top text-ed-ink-soft",
+      title: "所选时间内每场直播峰值的均值",
       format: (value) => formatNumber(value),
     },
     {
@@ -419,6 +423,7 @@ export function buildCompetitorAnalysisColumns({ classificationState, observatio
       align: "right",
       width: 80,
       cellClassName: "align-top text-ed-ink-soft",
+      title: "所选时间内每场直播平均在线人数的均值",
       format: (value) => formatNumber(value),
     },
     {

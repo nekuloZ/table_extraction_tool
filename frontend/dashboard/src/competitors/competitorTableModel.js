@@ -82,6 +82,19 @@ function perHourMetric(count, durationSeconds) {
   return numericCount / (numericDuration / 3600);
 }
 
+export const DEFAULT_COMPETITOR_SCENE_SORT = Object.freeze({
+  key: "latestLiveStartedAt",
+  direction: "desc",
+});
+
+export function nextCompetitorSceneSort(currentSort = {}, nextKey) {
+  const key = String(nextKey || "").trim();
+  if (!key) return { ...DEFAULT_COMPETITOR_SCENE_SORT };
+  if (currentSort?.key !== key) return { key, direction: "desc" };
+  if (currentSort?.direction === "desc") return { key, direction: "asc" };
+  return { ...DEFAULT_COMPETITOR_SCENE_SORT };
+}
+
 const ANALYSIS_DAY_FORMATTER = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Shanghai",
   year: "numeric",
@@ -691,6 +704,35 @@ export function buildCompetitorDailyTrendRows(rows = [], comparisonRows = []) {
   });
 }
 
+export function buildCompetitorPeriodAverageRows(rows = []) {
+  return normalizeArray(rows).map((row) => {
+    const sessions = normalizeArray(row?.detailRows);
+    if (!sessions.length) return row;
+
+    const totalDurationSeconds = averageMetric(sessions, "totalDurationSeconds");
+    const totalExposedViewers = averageMetric(sessions, "totalExposedViewers");
+    const totalViewers = averageMetric(sessions, "totalViewers");
+    const totalTransactions = averageMetric(sessions, "totalTransactions");
+
+    return {
+      ...row,
+      totalDurationSeconds,
+      totalExposedViewers,
+      totalViewers,
+      totalTransactions,
+      clickRate: totalExposedViewers > 0 && totalViewers !== null
+        ? totalViewers / totalExposedViewers
+        : null,
+      conversionRate: totalViewers > 0 && totalTransactions !== null
+        ? totalTransactions / totalViewers
+        : null,
+      transactionsPerHour: perHourMetric(totalTransactions, totalDurationSeconds),
+      maxViewerPeak: averageMetric(sessions, "maxViewerPeak"),
+      averageOnlineUsers: averageMetric(sessions, "averageOnlineUsers"),
+    };
+  });
+}
+
 export function buildCompetitorLatestDayRows(rows = []) {
   return normalizeArray(rows).map((row) => {
     const sessions = normalizeArray(row?.detailRows);
@@ -706,7 +748,7 @@ export function buildCompetitorLatestDayRows(rows = []) {
     const latestDaySessions = latestDay
       ? sessions.filter((session) => analysisDayKey(session.liveStartedAt) === latestDay)
       : [latestSession];
-    const { sessionCount: latestDaySessionCount, ...latestDayMetrics } = aggregateCompetitorDetailRows(latestDaySessions);
+    const { sessionCount: latestDaySessionCount } = aggregateCompetitorDetailRows(latestDaySessions);
 
     const latestDayGroup = normalizeArray(row.dailyComparisonGroups)
       .find((dayGroup) => dayGroup.dayKey === latestDay) || null;
@@ -717,7 +759,6 @@ export function buildCompetitorLatestDayRows(rows = []) {
       latestDayBaselineDayKey: latestDayGroup?.baselineDayKey || "",
       latestDayComparison: latestDayGroup?.comparison || { state: "no_baseline" },
       latestDayGrowthState: latestDayGroup?.growthState || "no_baseline",
-      ...latestDayMetrics,
     };
   });
 }

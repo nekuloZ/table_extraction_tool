@@ -4,12 +4,15 @@ import DataTable from "../../comparison/components/DataTable";
 import { formatDateTime, formatNumber, formatPercentRatio } from "@/lib/format";
 
 import {
+  DEFAULT_COMPETITOR_SCENE_SORT,
   buildCompetitorAnalysisSummary,
   buildCompetitorDailyTrendRows,
   buildCompetitorLatestDayRows,
+  buildCompetitorPeriodAverageRows,
   buildCompetitorTableRows,
   filterCompetitorAnalysisRows,
   filterCompetitorSessionsByTimeRange,
+  nextCompetitorSceneSort,
   resolveCompetitorAnalysisTimeRange,
   resolveCompetitorDailyComparisonTimeRange,
 } from "../competitorTableModel";
@@ -47,7 +50,7 @@ function CompetitorAnalysisOverview({ summary, periodLabel, continuouslyGrowingC
         <SummaryMetric label="成交人数" value={formatNumber(summary.totalTransactions)} />
         <SummaryMetric label="持续变强" value={formatNumber(continuouslyGrowingCount)} detail="连续 3 个可比日" />
       </section>
-      <p className="px-1 text-xs text-ed-muted">{periodLabel}为观察范围；父表按最近开播日与前一自然日比较。{summary.completeSessionCount} / {summary.sessionCount} 场必填采集字段完整。</p>
+      <p className="px-1 text-xs text-ed-muted">{periodLabel}为观察范围；父表展示所选时段内单场均值，走势仍按最近开播日与前一自然日比较。{summary.completeSessionCount} / {summary.sessionCount} 场必填采集字段完整。</p>
     </div>
   );
 }
@@ -128,7 +131,7 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [noteProfile, setNoteProfile] = useState(null);
   const [expandedProfileKey, setExpandedProfileKey] = useState("");
-  const [sceneSort, setSceneSort] = useState({ key: "latestLiveStartedAt", direction: "desc" });
+  const [sceneSort, setSceneSort] = useState(() => ({ ...DEFAULT_COMPETITOR_SCENE_SORT }));
   const [periodDays, setPeriodDays] = useState(7);
   const [attentionFilter, setAttentionFilter] = useState("");
 
@@ -169,21 +172,31 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
     () => competitorRows.filter((row) => row.sessionCount > 0),
     [competitorRows]
   );
+  const periodAverageRows = useMemo(
+    () => buildCompetitorPeriodAverageRows(periodCompetitorRows),
+    [periodCompetitorRows]
+  );
   const periodRowsWithDailyTrend = useMemo(
-    () => buildCompetitorDailyTrendRows(periodCompetitorRows, comparisonSourceRows),
-    [comparisonSourceRows, periodCompetitorRows]
+    () => buildCompetitorDailyTrendRows(periodAverageRows, comparisonSourceRows),
+    [comparisonSourceRows, periodAverageRows]
   );
   const latestDayCompetitorRows = useMemo(
     () => buildCompetitorLatestDayRows(periodRowsWithDailyTrend),
     [periodRowsWithDailyTrend]
   );
+  const categoryPeriodCompetitorRows = useMemo(() => filterCompetitorAnalysisRows(periodCompetitorRows, {
+    analysisSegment: canFilterClassification ? actualCategoryFilter : "",
+  }), [actualCategoryFilter, canFilterClassification, periodCompetitorRows]);
+  const categoryLatestDayCompetitorRows = useMemo(() => filterCompetitorAnalysisRows(latestDayCompetitorRows, {
+    analysisSegment: canFilterClassification ? actualCategoryFilter : "",
+  }), [actualCategoryFilter, canFilterClassification, latestDayCompetitorRows]);
   const summary = useMemo(
-    () => buildCompetitorAnalysisSummary(periodCompetitorRows),
-    [periodCompetitorRows]
+    () => buildCompetitorAnalysisSummary(categoryPeriodCompetitorRows),
+    [categoryPeriodCompetitorRows]
   );
   const continuouslyGrowingCount = useMemo(
-    () => latestDayCompetitorRows.filter((row) => row.isContinuouslyGrowing).length,
-    [latestDayCompetitorRows]
+    () => categoryLatestDayCompetitorRows.filter((row) => row.isContinuouslyGrowing).length,
+    [categoryLatestDayCompetitorRows]
   );
   const filteredRows = useMemo(() => filterCompetitorAnalysisRows(latestDayCompetitorRows, {
     analysisSegment: canFilterClassification ? actualCategoryFilter : "",
@@ -236,9 +249,7 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
   );
 
   function handleSceneSort(key) {
-    setSceneSort((current) => current.key === key
-      ? { key, direction: current.direction === "asc" ? "desc" : "asc" }
-      : { key, direction: "desc" });
+    setSceneSort((current) => nextCompetitorSceneSort(current, key));
   }
 
   async function handleSaveNote(note) {
@@ -321,7 +332,7 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
           <LedgerAttentionStrip attention={attention} activeFilter={attentionFilter} onFilter={setAttentionFilter} />
 
           <AnalysisStateMessage viewState={viewState} message={message} onRefresh={refresh} />
-          <section className="overflow-hidden rounded-lg border border-ed-border bg-ed-surface" aria-busy={isRefreshing || undefined}>
+          <section data-competitor-ledger="true" className="overflow-hidden rounded-lg border border-ed-border bg-ed-surface" aria-busy={isRefreshing || undefined}>
             <div className="border-b border-ed-border px-3 py-2">
               <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
                 <div>
@@ -330,7 +341,7 @@ export function CompetitorAnalysisWorkspace({ onOpenCollection }) {
                     <span className={`rounded-full px-2 py-1 text-[11px] font-semibold ${classificationState === "fresh" ? "bg-ed-success-soft text-ed-success" : "bg-ed-warning-soft text-ed-warning"}`}>{classificationStatus}</span>
                     {classificationInlineDetail ? <span className="text-[11px] text-ed-muted">{classificationInlineDetail}</span> : null}
                   </div>
-                  <p className="mt-0.5 text-xs text-ed-muted">每行 = 最近开播日；走势 = 较前一自然日。展开可查看原始单场证据。</p>
+                  <p className="mt-0.5 text-xs text-ed-muted">每行 = 所选时间内单场均值；走势 = 最近开播日较前一自然日。展开可查看原始单场证据。</p>
                   {showClassificationDetail ? <p className="mt-1 text-xs text-ed-ink-soft">{classificationDescription}</p> : null}
                 </div>
                 <span className="text-xs text-ed-muted">显示 {visibleRows.length} / {summary.profileCount} 位达人 · 默认按最近开播排序</span>

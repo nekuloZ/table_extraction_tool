@@ -132,11 +132,18 @@ test("同行分析复用 DataTable，并按确认版展示父行和单场证据"
   assert.doesNotMatch(comparisonSourceDeclaration, /sceneSort/);
   assert.match(workspace, /buildCompetitorLatestDayRows/);
   assert.match(workspace, /buildCompetitorDailyTrendRows/);
+  assert.match(workspace, /buildCompetitorPeriodAverageRows/);
+  assert.match(workspace, /nextCompetitorSceneSort/);
+  assert.match(workspace, /categoryPeriodCompetitorRows/);
+  assert.match(workspace, /categoryLatestDayCompetitorRows/);
+  assert.match(workspace, /buildCompetitorAnalysisSummary\(categoryPeriodCompetitorRows\)/);
   assert.match(workspace, /最近开播日/);
+  assert.match(workspace, /所选时间内单场均值/);
   assert.match(workspace, /· 更新/);
   assert.match(workspace, /LedgerAttentionStrip/);
   assert.match(workspace, /运营关注/);
   assert.match(workspace, /全量运营账本/);
+  assert.match(workspace, /data-competitor-ledger/);
   assert.match(workspace, /attentionFilter/);
   assert.doesNotMatch(workspace, /showGrowingOnly/);
   assert.doesNotMatch(workspace, /只看持续变强/);
@@ -222,6 +229,10 @@ test("同行浏览器验收同步日级运营账本当前契约", () => {
   assert.match(visualVerifier, /aria-pressed="true"/);
   assert.match(visualVerifier, /分析时间范围/);
   assert.match(visualVerifier, /近30天/);
+  assert.match(visualVerifier, /actual-category filter did not sync the overview/);
+  assert.match(visualVerifier, /sync the overview to 近30天/);
+  assert.match(visualVerifier, /competitorSortState/);
+  assert.match(visualVerifier, /return to the unsorted state/);
   assert.doesNotMatch(visualVerifier, /备注：Wave 4 浏览器备注/);
   assert.doesNotMatch(visualVerifier, /备注：竞态后备注/);
   assert.match(visualVerifier, /unclassifiedVisible/);
@@ -393,7 +404,7 @@ test("同行父子表使用同名指标，并按父表聚合口径展示", async
   assert.equal(row.detailRows[0].productsText, "+12");
 });
 
-test("同行父表取最近开播日，顶部仍可使用所选时段汇总", async () => {
+test("同行父表取所选窗口单场均值，顶部仍保留所选时段汇总", async () => {
   const model = await import(pathToFileURL(modelFile).href);
   const [periodRow] = model.buildCompetitorTableRows({
     profiles: [{ uid: "latest-day", name: "最近日达人" }],
@@ -402,12 +413,55 @@ test("同行父表取最近开播日，顶部仍可使用所选时段汇总", as
       { id: "previous", profileUid: "latest-day", liveStartedAt: "2026-08-28T12:00:00.000Z", durationSeconds: 7200, exposedViewers: 100, viewers: 50, transactionUsers: 10, viewerPeak: 90, averageOnlineUsers: 30, productsText: "+8" },
     ],
   });
-  const [latestDayRow] = model.buildCompetitorLatestDayRows([periodRow]);
+  const [periodAverageRow] = model.buildCompetitorPeriodAverageRows([periodRow]);
+  const [latestDayRow] = model.buildCompetitorLatestDayRows([periodAverageRow]);
+  const summary = model.buildCompetitorAnalysisSummary([periodRow]);
 
-  assert.equal(periodRow.totalExposedViewers, 300, "时段汇总仍取全部场次");
+  assert.deepEqual(
+    [summary.totalExposedViewers, summary.totalViewers, summary.totalTransactions],
+    [300, 150, 30],
+    "顶部汇总仍取所选时段的全部场次"
+  );
   assert.deepEqual(
     [latestDayRow.latestDaySessionCount, latestDayRow.totalExposedViewers, latestDayRow.totalViewers, latestDayRow.totalTransactions, latestDayRow.transactionsPerHour, latestDayRow.maxViewerPeak, latestDayRow.averageOnlineUsers, latestDayRow.productsText],
-    [1, 200, 100, 20, 20, 100, 50, "+12"]
+    [1, 150, 75, 15, 10, 95, 40, "+12"]
+  );
+});
+
+test("同行排序按降序、升序、无排序三态循环，并回到最近开播默认顺序", async () => {
+  const { DEFAULT_COMPETITOR_SCENE_SORT, nextCompetitorSceneSort } = await import(pathToFileURL(modelFile).href);
+  const descending = nextCompetitorSceneSort(DEFAULT_COMPETITOR_SCENE_SORT, "totalExposedViewers");
+  const ascending = nextCompetitorSceneSort(descending, "totalExposedViewers");
+  const none = nextCompetitorSceneSort(ascending, "totalExposedViewers");
+
+  assert.deepEqual(descending, { key: "totalExposedViewers", direction: "desc" });
+  assert.deepEqual(ascending, { key: "totalExposedViewers", direction: "asc" });
+  assert.deepEqual(none, DEFAULT_COMPETITOR_SCENE_SORT);
+});
+
+test("同行实际品类同时收敛顶部汇总与持续变强计数", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const rows = model.buildCompetitorTableRows({
+    profiles: [
+      { uid: "dryer", name: "吹风机达人", douyinAccountId: "dy-dryer" },
+      { uid: "pump", name: "水泵达人", douyinAccountId: "dy-pump" },
+    ],
+    sessions: [
+      { id: "dryer-session", profileUid: "dryer", liveStartedAt: "2026-08-30T12:00:00.000Z", durationSeconds: 3600, exposedViewers: 200, viewers: 100, transactionUsers: 20 },
+      { id: "pump-session", profileUid: "pump", liveStartedAt: "2026-08-30T12:00:00.000Z", durationSeconds: 3600, exposedViewers: 100, viewers: 50, transactionUsers: 10 },
+    ],
+    classificationsByDouyinId: {
+      "dy-dryer": { analysisSegment: "华强北吹风机" },
+      "dy-pump": { analysisSegment: "无线水泵" },
+    },
+  });
+  const filteredRows = model.filterCompetitorAnalysisRows(rows, { analysisSegment: "华强北吹风机" });
+  const summary = model.buildCompetitorAnalysisSummary(filteredRows);
+
+  assert.deepEqual(filteredRows.map((row) => row.uid), ["dryer"]);
+  assert.deepEqual(
+    [summary.profileCount, summary.sessionCount, summary.totalExposedViewers, summary.totalViewers, summary.totalTransactions],
+    [1, 1, 200, 100, 20]
   );
 });
 
