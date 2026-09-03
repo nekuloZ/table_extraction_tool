@@ -511,6 +511,65 @@ test("同行会话任务在同一 tab 串行领取，并保持完成回报形状
   ]);
 });
 
+test("同行会话任务将罗盘点击失败的顶层证据回传给终端", async () => {
+  const failed = [];
+  const evidenceSnapshot = {
+    pageRoute: "compass",
+    pageUrl: "https://compass.jinritemai.com/shop/market/rank-talent",
+    clickEvidence: { phase: "delivered", targetMatched: true, trusted: false, eventTypes: ["mousedown"] },
+  };
+  const failureEvidenceSnapshot = { attemptStage: "capture" };
+  const runner = CollectorTaskRunner.create({
+    BrowserSessionContext,
+    TerminalSessionPageEvidence: { classify: () => ({ evidence: "ready_page" }) },
+    captureCollectorTaskForTab: async () => ({
+      failure: {
+        status: "failed",
+        errorCode: "COMPASS_DETAIL_CLICK_NOT_DELIVERED",
+        errorMessage: "罗盘未确认收到可信的“查看详情”点击",
+        evidenceSnapshot: failureEvidenceSnapshot,
+      },
+      evidenceSnapshot,
+    }),
+    chrome: {
+      runtime: { getManifest: () => ({ version: "0.2.53" }) },
+      tabs: { query: async () => [] },
+    },
+    collectorProtocolVersion: 3,
+    collectorSourceTypes: new Set(["buyin", "compass"]),
+    getBrowserSessionContext: async () => ({ mode: "isolated", containerId: "container-1" }),
+    getBrowserSessionLauncherClient: () => ({
+      async takeNextCollectionSessionValidation() {
+        return null;
+      },
+      async takeNextIdentityLookupTask() {
+        return null;
+      },
+      async takeNextCollectionTask() {
+        return { id: 43, target: { sourceType: "compass" } };
+      },
+      async failCollectionTask(payload) {
+        failed.push(payload);
+      },
+    }),
+  });
+
+  await runner.runCollectionSessionTaskForTab({
+    id: 10,
+    url: "https://compass.jinritemai.com/shop/market/rank-talent",
+  });
+
+  assert.deepEqual(failed, [
+    {
+      runId: 43,
+      status: "failed",
+      errorCode: "COMPASS_DETAIL_CLICK_NOT_DELIVERED",
+      errorMessage: "罗盘未确认收到可信的“查看详情”点击",
+      evidenceSnapshot: { ...evidenceSnapshot, ...failureEvidenceSnapshot },
+    },
+  ]);
+});
+
 test("浏览器会话 controller 负责本机上下文、设备登记和配对 URL", async () => {
   const local = {};
   const alarms = [];

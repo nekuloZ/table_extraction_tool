@@ -260,7 +260,15 @@
         try {
           const outcome = await captureCollectorTaskForTab(tab, task, pageRoute);
           if (outcome.failure) {
-            await client.failCollectionTask({ runId, ...outcome.failure });
+            const evidenceSnapshot = {
+              ...(outcome.evidenceSnapshot || {}),
+              ...(outcome.failure.evidenceSnapshot || {}),
+            };
+            await client.failCollectionTask({
+              runId,
+              ...outcome.failure,
+              ...(Object.keys(evidenceSnapshot).length ? { evidenceSnapshot } : {}),
+            });
           } else {
             await client.completeCollectionTask({
               runId,
