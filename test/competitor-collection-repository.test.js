@@ -3,6 +3,17 @@ const test = require("node:test");
 const { createCompetitorCollectionRepository } = require("../src/db/repositories/competitor-collection-repository");
 const { createFakePool } = require("../test-support/fake-pool.cjs");
 
+const {
+  collectionSessionSelect,
+  collectionTargetSelect,
+} = require("../src/db/repositories/competitor-collection-repository-support");
+
+test("会话和目标的可领取状态由会话心跳而非设备心跳推导", () => {
+  const staleHeartbeatCondition = /session\.last_heartbeat_at IS NULL\s+OR session\.last_heartbeat_at < NOW\(\) - INTERVAL '15 minutes'/i;
+  assert.match(collectionSessionSelect(), staleHeartbeatCondition);
+  assert.match(collectionTargetSelect(), staleHeartbeatCondition);
+});
+
 test("当前账本在 REPEATABLE READ 只读事务中一次读取目标、会话、健康与最新任务", async () => {
   const fake = createFakePool((statement, params) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };

@@ -46,7 +46,7 @@ function collectionSessionSelect(whereClause = "") {
       capability.failure_code AS capability_failure_code,
       CASE
         WHEN session.status = 'ready'
-          AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '15 minutes')
+          AND (session.last_heartbeat_at IS NULL OR session.last_heartbeat_at < NOW() - INTERVAL '15 minutes')
           THEN 'offline'
         ELSE session.status
       END AS effective_status,
@@ -75,7 +75,7 @@ function collectionTargetSelect(whereClause = "") {
       session.label AS collection_session_label,
       CASE
         WHEN session.status = 'ready'
-          AND (device.last_seen_at IS NULL OR device.last_seen_at < NOW() - INTERVAL '15 minutes')
+          AND (session.last_heartbeat_at IS NULL OR session.last_heartbeat_at < NOW() - INTERVAL '15 minutes')
           THEN 'offline'
         ELSE session.status
       END AS collection_session_status,
