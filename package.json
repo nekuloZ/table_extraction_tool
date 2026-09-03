@@ -28,6 +28,7 @@
     "verify:wave-2:sheet-lifecycle:local": "node scripts/run-postgres-gate.js scripts/verify-wave-2-sheet-lifecycle.js",
     "verify:wave-2:day-projection:local": "node scripts/run-postgres-gate.js scripts/verify-wave-2-day-projection.js",
     "verify:wave-2:e1:historical:local": "node scripts/run-postgres-gate.js scripts/verify-wave-2-e1-historical-replay.js",
+    "verify:schedule-deletion-archive:local": "node scripts/run-postgres-gate.js scripts/verify-schedule-deletion-archive.js",
     "verify:frontend-design:smoke": "node scripts/verify-frontend-design.js --smoke",
     "verify:frontend-design": "node scripts/verify-frontend-design.js --full",
     "audit:account-target-migration": "node scripts/audit-account-target-migration.js"

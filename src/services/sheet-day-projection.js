@@ -42,6 +42,14 @@ function isWaitingWithoutActualInput(row = {}) {
   );
 }
 
+
+function shouldArchiveDeletedScheduleSheet(row = {}, activeScheduleIds = new Set()) {
+  const id = scheduleEntryId(row);
+  return Boolean(
+    (id && !activeScheduleIds.has(id)) ||
+    (id === null && isWaitingWithoutActualInput(row))
+  );
+}
 function taskIdentityMatches(task, { generation, claimToken }) {
   return (
     task &&
@@ -423,10 +431,7 @@ async function blockTaskForConflict(client, task, conflicts) {
 
 async function archiveDeletedScheduleSheets(client, rows, activeScheduleIds) {
   const ids = rows
-    .filter((row) => {
-      const id = scheduleEntryId(row);
-      return id && !activeScheduleIds.has(id);
-    })
+    .filter((row) => shouldArchiveDeletedScheduleSheet(row, activeScheduleIds))
     .map((row) => Number(row.id));
   if (!ids.length) return { live: 0, qianchuan: 0 };
   const result = await client.query(
@@ -746,4 +751,5 @@ module.exports = {
   qianchuanSnapshotFromLiveDataSheet,
   resolveScheduleProjectionChange,
   taskIdentityMatches,
+  shouldArchiveDeletedScheduleSheet,
 };

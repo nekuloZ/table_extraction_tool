@@ -31,9 +31,7 @@ function historyClassification(sheet = {}, { liveSheet } = {}) {
     }
     return { isHistory: false, readOnlyReason: null };
   }
-  return hasScheduleEntryReference(sheet) || hasActualInput(sheet)
-    ? { isHistory: false, readOnlyReason: null }
-    : { isHistory: true, readOnlyReason: "SCHEDULE_DELETED" };
+  return { isHistory: false, readOnlyReason: null };
 }
 
 function partitionSheetsByHistory(sheets = [], optionsForSheet = () => ({})) {

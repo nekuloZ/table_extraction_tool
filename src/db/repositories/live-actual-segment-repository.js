@@ -348,6 +348,11 @@ async function assertNoActualSegmentOverlap(
         AND account_name = $2::text
         -- 已取消排班的历史数据单仅用于审计，不能占用实际直播时段。
         AND occurrence_state <> 'not_started'
+        AND NOT (
+          schedule_entry_id IS NULL
+          AND occurrence_state = 'waiting'
+          AND has_actual_input = FALSE
+        )
         AND business_date >= ($3::date - INTERVAL '1 day')::date
         AND business_date <= ($3::date + INTERVAL '1 day')::date
         AND (business_date::timestamp + start_minute * INTERVAL '1 minute')

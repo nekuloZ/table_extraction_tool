@@ -247,16 +247,17 @@ function createScheduleMutationRepository(pool) {
           },
 
           async deleteEntry(id, expectedRevision) {
-            const result = await client.query(
+            const currentResult = await client.query(
               `
-                DELETE FROM schedule_entries
+                SELECT *
+                FROM schedule_entries
                 WHERE id = $1 AND revision = $2 AND cancelled_at IS NULL
-                RETURNING *
+                FOR UPDATE
               `,
               [id, expectedRevision]
             );
-            const entry = result.rows[0] || null;
-            if (!entry) return null;
+            if (!currentResult.rows[0]) return null;
+
             const liveResult = await client.query(
               `
                 UPDATE live_data_sheets
@@ -286,7 +287,15 @@ function createScheduleMutationRepository(pool) {
                 [liveSheetIds]
               );
             }
-            return entry;
+            const result = await client.query(
+              `
+                DELETE FROM schedule_entries
+                WHERE id = $1 AND revision = $2 AND cancelled_at IS NULL
+                RETURNING *
+              `,
+              [id, expectedRevision]
+            );
+            return result.rows[0] || null;
           },
 
           async cancelEntry(id, expectedRevision, cancellationReason) {

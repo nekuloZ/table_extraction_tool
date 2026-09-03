@@ -98,6 +98,22 @@ test("排班快照以稳定 room_id 和 revision 标识来源", () => {
   assert.ok(snapshot.schedule_fingerprint);
 });
 
+test("排班快照保留 PostgreSQL DATE 的本地日历日", () => {
+  const snapshot = scheduleSnapshot({
+    id: 20,
+    room_id: 1,
+    room_name_snapshot: "水泵直播间",
+    schedule_date: new Date(2026, 9, 21),
+    revision: 1,
+    host_names: ["验证主播"],
+    account_name: "验证账号",
+    start_minute: 600,
+    end_minute: 720,
+  });
+
+  assert.equal(snapshot.business_date, "2026-10-21");
+});
+
 test("计划刷新只更新未被实际层覆盖的字段", () => {
   const existing = {
     business_date: "2026-08-13",
