@@ -898,6 +898,127 @@ test("直播大屏目标解析网络错误时保留完整采集并等待重试�
   assert.equal(saved[0].captureEnvelope.sourceMetadata.captureContext.accountId, 41);
 });
 
+
+test("手动提交成功会把同一数据单的自动失败标记为已手动恢复", async () => {
+  const local = {
+    records: {
+      schemaVersion: 2,
+      records: {
+        "auto:dashboard-manual-recovery:sheet:71": {
+          phase: "failed",
+          failureNode: "resolve_account_target",
+          errorMessage: "预定上传的数据单已不在当前账号可用范围，请刷新后重试",
+          updatedAt: "2026-09-01T08:01:55.260Z",
+        },
+      },
+    },
+  };
+  const now = new Date().toISOString();
+  const executor = {
+    id: "dashboard-manual-recovery",
+    profileId: "compass_live_dashboard",
+    roomName: "直播间 A",
+    accountName: "账号 A",
+    accountId: 41,
+  };
+  const sheet = {
+    id: 71,
+    revision: 3,
+    scheduleEntryId: 801,
+    businessDate: "2026-09-01",
+    roomName: "直播间 A",
+    accountName: "账号 A",
+    accountId: 41,
+    startMinute: 0,
+    endMinute: 60,
+  };
+  const controller = LiveDashboardAutoSubmissionController.create({
+    chrome: {
+      storage: {
+        local: {
+          async get(keys) {
+            const requested = Array.isArray(keys) ? keys : [keys];
+            return Object.fromEntries(requested.map((key) => [key, local[key]]));
+          },
+          async set(values) {
+            Object.assign(local, values);
+          },
+        },
+      },
+    },
+    LiveDashboardSubmission,
+    autoFollowProfileIds: new Set(["compass_live_dashboard"]),
+    autoUploadPoliciesKey: "policies",
+    autoUploadSchemaVersion: 1,
+    autoUploadRecordsKey: "records",
+    autoUploadRecordsSchemaVersion: 2,
+    submissionsKey: "submissions",
+    submissionAttemptsKey: "attempts",
+    finalizeLastRunKey: "finalizeRun",
+    getCaptureLabExecutors: async () => [executor],
+    listRecentDataSheetsForScope: async () => ({ sheets: [sheet] }),
+    getLiveDashboardBridgeStates: async () => ({}),
+    findLiveDashboardState: () => ({
+      lastSeenAt: now,
+      snapshot: {
+        capturedAt: now,
+        context: { liveRoomId: "room-1" },
+        metrics: { liveRevenue: { value: 100 } },
+      },
+    }),
+    captureExecutorQueueState: () => ({}),
+    getLiveDashboardDataSources: async () => [{
+      sourceType: "compass",
+      roomName: executor.roomName,
+      accountName: executor.accountName,
+      accountId: executor.accountId,
+    }],
+    liveDashboardSourceTypeForProfile: () => "compass",
+    claimLiveDashboardConnection: async () => ({
+      captureContext: { accountId: 41, connectionId: 9, installationId: "install-a" },
+    }),
+    classifyBrowserSessionError: () => "unknown",
+    browserSessionErrorMessage: (error) => error.message,
+    browserExtensionVersion: () => "0.2.54",
+    requestJson: async (path) => {
+      if (path === "/api/live-data-sheets/plugin-targets/resolve") {
+        return { status: "manual_required", rollout: { enabled: true } };
+      }
+      if (path === "/api/live-data-sheets/plugin-targets/manual-candidates") {
+        return { candidates: [{ sheetId: 71, revision: 3 }] };
+      }
+      if (path === "/api/live-data-sheets/plugin-targets/manual-select") {
+        return {
+          target: {
+            sheetId: 71,
+            revision: 3,
+            selectionToken: "selection-token",
+            operationToken: "operation-token",
+            submissionKey: "manual-recovery",
+            inputSchemaVersion: "live-v1",
+            matchBasis: "schedule_projection",
+          },
+        };
+      }
+      if (path === "/api/live-data-sheets/input-submissions") {
+        return { sheet: { id: 71, status: "completed" } };
+      }
+      if (path === "/api/live-data-sheets/plugin-targets/smoke") return {};
+      throw new Error(`unexpected request: ${path}`);
+    },
+  });
+
+  const result = await controller.submitCurrentLiveDashboard({
+    executorInstanceId: executor.id,
+    dataSheetId: sheet.id,
+  });
+
+  assert.equal(result.status, "submitted");
+  const recovered = local.records.records["auto:dashboard-manual-recovery:sheet:71"];
+  assert.equal(recovered?.phase, "recovered_manually");
+  assert.equal(recovered?.recoveryMode, "manual");
+  assert.equal(recovered?.recoveredFrom?.failureNode, "resolve_account_target");
+});
 test("页面采集 controller 不把数据大屏误走截图采集", async () => {
   const controller = CapturePageController.create({
     autoFollowProfileIds: new Set(["compass_live_dashboard"]),

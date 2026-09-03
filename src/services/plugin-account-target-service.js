@@ -183,6 +183,22 @@ function createPluginAccountTargetService({
     return candidatesForAccount({ accountId, sheets: rows });
   }
 
+  async function queryExactCandidate({ accountId, capturedAt, sheetId }) {
+    if (typeof liveDataSheetRepository.getSheet !== "function") {
+      throw targetError("PLUGIN_TARGET_UNAVAILABLE", "服务端尚未启用插件账号目标精确查询");
+    }
+    const row = await liveDataSheetRepository.getSheet(sheetId);
+    if (!row || String(read(row, "status") || "") === "not_started") return null;
+    const candidate = candidatesForAccount({ accountId, sheets: [row] })
+      .find((item) => item.sheetId === Number(sheetId)) || null;
+    if (!candidate) return null;
+    const captured = normalizeCapturedAt(capturedAt);
+    const businessDates = new Set([
+      toShanghaiDate(captured),
+      toShanghaiDate(new Date(captured.getTime() - 24 * 60 * 60 * 1000)),
+    ]);
+    return businessDates.has(candidate.businessDate) ? candidate : null;
+  }
   function candidateForScheduledTarget(scheduledTarget, candidates) {
     if (!scheduledTarget) return null;
     const candidate = candidates.find((item) => item.sheetId === scheduledTarget.sheetId);
@@ -293,7 +309,7 @@ function createPluginAccountTargetService({
     };
   }
 
-  async function formatDecision(capture, { timingCandidates, availableCandidates }, rollout, scheduledTarget = null) {
+  async function formatDecision(capture, { timingCandidates, availableCandidates, exactScheduledCandidate = null }, rollout, scheduledTarget = null) {
     const current = serializeCapture(capture);
     const selected = selectedCandidate(capture, availableCandidates);
     if (selected && ["auto_targeted", "uploading", "uploaded"].includes(current.state)) {
@@ -309,7 +325,10 @@ function createPluginAccountTargetService({
         rollout,
       };
     }
-    const scheduledCandidate = candidateForScheduledTarget(scheduledTarget, availableCandidates);
+    const scheduledCandidate = candidateForScheduledTarget(
+      scheduledTarget,
+      scheduledTarget ? [exactScheduledCandidate].filter(Boolean) : availableCandidates
+    );
     if (scheduledCandidate) {
       const saved = await captureContextRepository.transition({
         contextId: current.id,
@@ -440,10 +459,19 @@ function createPluginAccountTargetService({
       const accountId = number(read(persisted.capture, "account_id"));
       const persistedCapturedAt = normalizeCapturedAt(read(persisted.capture, "captured_at"));
       const rows = await queryCandidateRows(accountId, persistedCapturedAt);
+      const scheduledTarget = normalizeScheduledTarget(input);
+      const exactScheduledCandidate = scheduledTarget
+        ? await queryExactCandidate({
+          accountId,
+          capturedAt: persistedCapturedAt,
+          sheetId: scheduledTarget.sheetId,
+        })
+        : null;
       return formatDecision(persisted.capture, {
         timingCandidates: candidatesForCapture({ accountId, capturedAt: persistedCapturedAt, sheets: rows }),
         availableCandidates: candidatesForAccount({ accountId, sheets: rows }),
-      }, rollout, normalizeScheduledTarget(input));
+        exactScheduledCandidate,
+      }, rollout, scheduledTarget);
     },
 
     async manualCandidates(input = {}) {
@@ -549,8 +577,14 @@ function createPluginAccountTargetService({
       const candidates = await queryAvailableCandidates(payload.accountId, normalizedCapturedAt);
       const candidate = candidates.find((item) =>
         item.sheetId === payload.sheetId && item.revision === payload.revision && item.matchBasis === payload.matchBasis
-      );
-      if (!candidate) throw targetError("PLUGIN_TARGET_STALE", "插件目标已变化，请重新匹配");
+      ) || await queryExactCandidate({
+        accountId: payload.accountId,
+        capturedAt: normalizedCapturedAt,
+        sheetId: payload.sheetId,
+      });
+      if (!candidate || candidate.revision !== payload.revision || candidate.matchBasis !== payload.matchBasis) {
+        throw targetError("PLUGIN_TARGET_STALE", "插件目标已变化，请重新匹配");
+      }
       const submission = inputVersioningService.normalizeSubmission({ ...input, sheetType: "live", sourceType: "plugin_auto" });
       if (submission.payloadHash !== text(read(capture, "payload_hash"))) {
         throw targetError("PLUGIN_CAPTURE_INVALID", "上传内容与已保留的采集证据不一致");

@@ -461,6 +461,29 @@ async function saveLiveDashboardAutoUploadState(executor, targetSheet, patch = {
   return saveLiveDashboardAutoUploadRecord(base.autoSubmissionKey, base);
 }
 
+async function recoverLiveDashboardAutoUploadAfterManualSubmission(executor, targetSheet, captureId = "") {
+  const autoSubmissionKey = LiveDashboardSubmission.autoSubmissionKey({
+    executorInstanceId: executor.id,
+    targetSheetId: targetSheet.id,
+  });
+  const records = await getLiveDashboardAutoUploadRecords();
+  const previous = records.records?.[autoSubmissionKey] || null;
+  const previousPhase = String(previous?.phase || previous?.status || "");
+  if (!["failed", "waiting_snapshot", "attention"].includes(previousPhase)) return null;
+  return saveLiveDashboardAutoUploadState(executor, targetSheet, {
+    status: "recovered_manually",
+    recoveryMode: "manual",
+    recoveredAt: new Date().toISOString(),
+    recoveredCaptureId: String(captureId || ""),
+    recoveredFrom: {
+      phase: previousPhase,
+      failureNode: String(previous?.failureNode || ""),
+      errorMessage: String(previous?.errorMessage || ""),
+      updatedAt: String(previous?.updatedAt || ""),
+    },
+  });
+}
+
 function stableJson(value) {
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -940,7 +963,7 @@ async function submitLiveDashboardSchedule({
         accountTargetSmokePending = true;
       }
     }
-    return await saveSubmission({
+    const savedSubmission = await saveSubmission({
       status: importResult.protected ? "protected" : "submitted",
       sheetId,
       scheduleEntryId: Number(schedule.id),
@@ -970,6 +993,10 @@ async function submitLiveDashboardSchedule({
       updatedAt: new Date().toISOString(),
       sheetStatus: savedStatus,
     });
+    if (isManual && !importResult.protected) {
+      await recoverLiveDashboardAutoUploadAfterManualSubmission(executor, targetSheet, captureId);
+    }
+    return savedSubmission;
   } catch (error) {
     const errorMessage = liveDashboardSubmissionErrorMessage(error);
     await saveSubmission({

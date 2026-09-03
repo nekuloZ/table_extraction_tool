@@ -148,6 +148,11 @@ test("账号目标协议先持久化完整采集，再按账号解析唯一数�
 });
 
 
+
+test("自动上传抽屉将手动补救呈现为已手动恢复", () => {
+  const contentScript = read("content-script.js");
+  assert.match(contentScript, /recovered_manually:\s*\["已手动恢复", "good"\]/);
+});
 test("直播大屏提供右侧数据抽屉，不依赖插件弹窗查看核心数据", () => {
   const contentScript = read("content-script.js");
   assert.match(contentScript, /liveDashboardDrawer/);

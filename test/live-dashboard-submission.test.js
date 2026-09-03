@@ -475,6 +475,51 @@ test("自动上传规划器以实际数据单结束时刻计算跨日目标，�
   assert.equal(expired.queue.attentionCount, 1);
 });
 
+
+test("手动补救会终止同一数据单的自动重试，并保留恢复状态", () => {
+  const executor = {
+    id: "executor-recovery",
+    profileId: "compass_live_dashboard",
+    roomName: "水泵直播间",
+    accountName: "小号",
+    accountId: 7,
+  };
+  const planned = submission.planAutoUpload({
+    executor,
+    sheets: [{
+      id: 1186,
+      segmentNo: 1,
+      scheduleEntryId: 1292,
+      businessDate: "2026-09-02",
+      roomName: "水泵直播间",
+      accountName: "小号",
+      accountId: 7,
+      startMinute: 13 * 60,
+      endMinute: 16 * 60,
+      status: "pending",
+    }],
+    records: {
+      records: {
+        "auto:executor-recovery:sheet:1186": {
+          autoSubmissionKey: "auto:executor-recovery:sheet:1186",
+          profileId: "compass_live_dashboard",
+          roomName: "水泵直播间",
+          accountName: "小号",
+          accountId: 7,
+          targetSheetId: 1186,
+          phase: "recovered_manually",
+          recoveryMode: "manual",
+          updatedAt: "2026-09-02T08:34:59.827Z",
+        },
+      },
+    },
+    now: new Date("2026-09-02T16:06:00+08:00"),
+  });
+
+  assert.equal(planned.status, "idle");
+  assert.equal(planned.latestResult.phase, "recovered_manually");
+  assert.equal(planned.latestResult.recoveryMode, "manual");
+});
 test("自动上传规划器优先最早需处理的数据单，旧记录不阻止续播段", () => {
   const executor = {
     id: "executor-1",

@@ -257,7 +257,7 @@
   function latestAutoUploadResult(records = [], scope = {}) {
     return autoUploadRecordList(records)
       .filter((record) => autoUploadRecordMatchesScope(record, scope))
-      .filter((record) => ["submitted", "protected", "failed", "waiting_snapshot"].includes(autoUploadRecordPhase(record)))
+      .filter((record) => ["submitted", "protected", "recovered_manually", "failed", "waiting_snapshot"].includes(autoUploadRecordPhase(record)))
       .sort((left, right) => autoUploadRecordTime(right) - autoUploadRecordTime(left))[0] || null;
   }
 
@@ -312,7 +312,7 @@
         const record = recordsByKey.get(key) || null;
         const attempt = attemptsByKey.get(key) || null;
         const phase = autoUploadRecordPhase(record);
-        if (["submitted", "protected"].includes(phase)) return null;
+        if (["submitted", "protected", "recovered_manually"].includes(phase)) return null;
         const endAtMs = endAt.getTime();
         const targetAtMs = endAtMs + delayMs;
         const windowEndsAtMs = targetAtMs + FINAL_SNAPSHOT_MAX_AGE_MS;

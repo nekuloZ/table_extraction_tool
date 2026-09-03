@@ -27,7 +27,12 @@ function captureEnvelope(overrides = {}) {
   };
 }
 
-function createService({ enabled = true, candidates = null, nowValue = null } = {}) {
+function createService({
+  enabled = true,
+  candidates = null,
+  nowValue = null,
+  scheduledTargetRow = undefined,
+} = {}) {
   const smoke = [];
   const now = nowValue || new Date("2026-09-01T10:20:00.000Z");
   const captures = new Map();
@@ -48,6 +53,7 @@ function createService({ enabled = true, candidates = null, nowValue = null } = 
     segment_no: 1,
     schedule_entry_id: 70,
   }] : candidates;
+  const scheduledRow = scheduledTargetRow === undefined ? rows[0] || null : scheduledTargetRow;
   const browserSessionContainerService = {
     async getAccountTargetRollout() {
       return { enabled, readiness: { ready: enabled } };
@@ -139,7 +145,12 @@ function createService({ enabled = true, candidates = null, nowValue = null } = 
     },
   };
   const service = createPluginAccountTargetService({
-    liveDataSheetRepository: { async listPluginTargetCandidates() { return rows; } },
+    liveDataSheetRepository: {
+      async listPluginTargetCandidates() { return rows; },
+      async getSheet(id) {
+        return Number(scheduledRow?.id) === Number(id) ? scheduledRow : null;
+      },
+    },
     browserSessionContainerService,
     inputVersioningService,
     inputVersionRepository: {
@@ -279,6 +290,49 @@ test("计划结束后的自动任务仍只可提交其已确定的数据单", as
   assert.equal(validated.candidate.sheetId, 11);
 });
 
+
+test("计划结束后已完成的预定数据单仍按精确身份校验，不降级到人工候选", async () => {
+  const completedSheet = {
+    id: 11,
+    revision: 3,
+    room_id: 7,
+    room_name: "吹风机直播间",
+    account_id: 41,
+    account_name: "小小号",
+    business_date: "2026-09-01",
+    start_minute: 18 * 60,
+    end_minute: 20 * 60,
+    segment_no: 1,
+    schedule_entry_id: 70,
+    status: "completed",
+  };
+  const { service } = createService({
+    candidates: [],
+    scheduledTargetRow: completedSheet,
+    nowValue: new Date("2026-09-01T12:05:00.000Z"),
+  });
+
+  const resolved = await service.resolve({
+    captureId: "77777777-7777-4777-8777-777777777777",
+    captureContext: { installationId: "install-a", connectionId: 9 },
+    capturedAt: "2026-09-01T12:01:00.000Z",
+    capture: captureEnvelope(),
+    scheduledTarget: { sheetId: 11, revision: 3, scheduleEntryId: 70 },
+  });
+
+  assert.equal(resolved.status, "auto_targeted");
+  assert.equal(resolved.target.sheetId, 11);
+  assert.equal(resolved.target.revision, 3);
+  const validated = await service.validateSubmission({
+    captureContext: { installationId: "install-a", connectionId: 9 },
+    captureId: "77777777-7777-4777-8777-777777777777",
+    capturedAt: "2026-09-01T12:01:00.000Z",
+    selectionToken: resolved.target.selectionToken,
+    sheet: { id: 11, revision: 3 },
+    input: captureEnvelope(),
+  });
+  assert.equal(validated.candidate.sheetId, 11);
+});
 test("结束后人工兜底按账号和当前或上一业务日列出候选，并在操作前续租", async () => {
   const { service, contextCalls } = createService({ nowValue: new Date("2026-09-01T12:05:00.000Z") });
   const request = {

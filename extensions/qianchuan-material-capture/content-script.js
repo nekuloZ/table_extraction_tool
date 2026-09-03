@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.54";
+const BROWSER_EXTENSION_VERSION = "0.2.55";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -2427,6 +2427,7 @@ function liveDashboardAutoUploadStatusPresentation(status = "") {
     submitting: ["正在上传", "warn"],
     submitted: ["上传成功", "good"],
     protected: ["已人工确认", "good"],
+    recovered_manually: ["已手动恢复", "good"],
     attention: ["需要人工处理", "bad"],
     failed: ["上传失败", "bad"],
     unready: ["页面尚未就绪", "bad"],
