@@ -532,7 +532,7 @@ test("同行会话任务将罗盘点击失败的顶层证据回传给终端", as
       evidenceSnapshot,
     }),
     chrome: {
-      runtime: { getManifest: () => ({ version: "0.2.53" }) },
+      runtime: { getManifest: () => ({ version: "0.2.54" }) },
       tabs: { query: async () => [] },
     },
     collectorProtocolVersion: 3,
