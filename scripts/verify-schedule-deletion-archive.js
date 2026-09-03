@@ -123,7 +123,7 @@ async function projectPair(pool, worker, businessDate) {
   return { entry, ...(await pairByLiveId(pool, result.rows[0].live_id)) };
 }
 
-async function assertNormalDeletionFreezesBeforeForeignKeyNull(pool, mutationRepository, worker) {
+async function assertNormalDeletionRemovesProjectedSheets(pool, mutationRepository, worker) {
   const pair = await projectPair(pool, worker, "2026-10-20");
   const removed = await mutationRepository.executeScheduleMutation(
     { entryIds: [pair.entry.id] },
@@ -131,11 +131,20 @@ async function assertNormalDeletionFreezesBeforeForeignKeyNull(pool, mutationRep
   );
   assert.equal(Number(removed.id), Number(pair.entry.id));
 
-  const after = await pairByLiveId(pool, pair.live_id);
-  assert.equal(after.schedule_entry_id, null);
-  assert.equal(after.live_status, "not_started");
-  assert.equal(after.live_occurrence_state, "not_started");
-  assert.equal(after.qian_status, "not_started");
+  const after = await pool.query(
+    `
+      SELECT
+        EXISTS (SELECT 1 FROM schedule_entries WHERE id = $1) AS schedule_exists,
+        EXISTS (SELECT 1 FROM live_data_sheets WHERE id = $2) AS live_exists,
+        EXISTS (SELECT 1 FROM qianchuan_data_sheets WHERE id = $3) AS qian_exists
+    `,
+    [pair.entry.id, pair.live_id, pair.qian_id]
+  );
+  assert.deepEqual(after.rows[0], {
+    schedule_exists: false,
+    live_exists: false,
+    qian_exists: false,
+  });
 }
 
 async function assertLegacyOrphanIsVisibleThenArchived(pool, worker) {
@@ -204,7 +213,7 @@ async function main() {
     await prepareRoom(pool);
     const worker = createWorker(pool);
     const mutationRepository = createScheduleMutationRepository(pool);
-    await assertNormalDeletionFreezesBeforeForeignKeyNull(pool, mutationRepository, worker);
+    await assertNormalDeletionRemovesProjectedSheets(pool, mutationRepository, worker);
     await assertLegacyOrphanIsVisibleThenArchived(pool, worker);
     await assertActualInputOrphanRemainsProtected(pool, worker);
     console.log("Schedule deletion archive PostgreSQL gate passed");

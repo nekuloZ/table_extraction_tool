@@ -258,35 +258,25 @@ function createScheduleMutationRepository(pool) {
             );
             if (!currentResult.rows[0]) return null;
 
-            const liveResult = await client.query(
+            await client.query(
               `
-                UPDATE live_data_sheets
-                SET status = 'not_started',
-                    occurrence_state = 'not_started',
-                    not_started_reason = '对应排班已删除，数据单仅保留历史核对',
-                    error_message = NULL,
-                    updated_at = NOW(),
-                    revision = revision + 1
+                DELETE FROM qianchuan_data_sheets
                 WHERE schedule_entry_id = $1
-                RETURNING id
+                   OR live_data_sheet_id IN (
+                     SELECT id
+                     FROM live_data_sheets
+                     WHERE schedule_entry_id = $1
+                   )
               `,
               [id]
             );
-            const liveSheetIds = liveResult.rows.map((sheet) => Number(sheet.id));
-            if (liveSheetIds.length) {
-              await client.query(
-                `
-                  UPDATE qianchuan_data_sheets
-                  SET status = 'not_started',
-                      error_message = NULL,
-                      updated_at = NOW(),
-                      revision = revision + 1
-                  WHERE live_data_sheet_id = ANY($1::bigint[])
-                    AND status <> 'not_started'
-                `,
-                [liveSheetIds]
-              );
-            }
+            await client.query(
+              `
+                DELETE FROM live_data_sheets
+                WHERE schedule_entry_id = $1
+              `,
+              [id]
+            );
             const result = await client.query(
               `
                 DELETE FROM schedule_entries

@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-test("普通删除在外键解除前冻结直播与千川父子数据单", () => {
+test("普通删除按千川、直播、排班顺序删除无实际输入的数据单", () => {
   const repository = fs.readFileSync(
     path.join(
       __dirname,
@@ -20,8 +20,15 @@ test("普通删除在外键解除前冻结直播与千川父子数据单", () =>
   const source = repository.slice(start, end);
 
   assert.ok(start >= 0);
-  assert.match(source, /status = 'not_started',[\s\S]*occurrence_state = 'not_started'/);
+  const qianchuanDelete = source.indexOf("DELETE FROM qianchuan_data_sheets");
+  const liveDelete = source.indexOf("DELETE FROM live_data_sheets");
+  const scheduleDelete = source.indexOf("DELETE FROM schedule_entries");
+  assert.ok(qianchuanDelete >= 0);
+  assert.ok(liveDelete >= 0);
+  assert.ok(scheduleDelete >= 0);
+  assert.match(source, /live_data_sheet_id IN \(\s*SELECT id\s*FROM live_data_sheets/);
   assert.match(source, /WHERE schedule_entry_id = \$1/);
-  assert.match(source, /WHERE live_data_sheet_id = ANY\(\$1::bigint\[\]\)/);
-  assert.ok(source.indexOf("UPDATE live_data_sheets") < source.indexOf("DELETE FROM schedule_entries"));
+  assert.doesNotMatch(source, /SET status = 'not_started'/);
+  assert.ok(qianchuanDelete < liveDelete);
+  assert.ok(liveDelete < scheduleDelete);
 });
