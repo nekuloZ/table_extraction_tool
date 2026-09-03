@@ -272,6 +272,10 @@ function createCollectionSessionRepository(pool) {  async function latestPlatfor
           && Number(existing.terminal_revision || 0) === Number(input.revision || 0)
           && Number(existing.protocol_version || 0) === Number(input.protocolVersion || 0)
         ) {
+          await client.query(
+            `UPDATE competitor_collection_sessions SET last_heartbeat_at = NOW() WHERE id = $1`,
+            [existing.id]
+          );
           return { outcome: "idempotent", session: await getSession(client, existing.id) };
         }
         let sessionId = existing?.id;

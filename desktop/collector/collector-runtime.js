@@ -58,6 +58,7 @@ const COLLECTION_DISPATCH_RECOVERIES = 1;
 const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 const COLLECTION_SESSION_VALIDATION_RETRY_MS = 15 * 60 * 1000;
 const TERMINAL_OUTBOX_RETRY_MS = 5 * 60 * 1000;
+const COLLECTION_SESSION_HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COLLECTION_SESSION_PROTOCOL_VERSION = 3;
 const BUYIN_CATEGORY_CATALOG_URL = "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
@@ -940,6 +941,28 @@ function createCollectorRuntime({
     return session;
   }
 
+  let nextTerminalSessionHeartbeatAt = 0;
+
+  async function refreshTerminalCollectionSessionHeartbeats() {
+    await ensureSessionRegistryLoaded();
+    const currentTime = now().getTime();
+    if (currentTime < nextTerminalSessionHeartbeatAt) return;
+    nextTerminalSessionHeartbeatAt = currentTime + COLLECTION_SESSION_HEARTBEAT_INTERVAL_MS;
+
+    const sessions = sessionRegistry.listExecutionSessions().filter(
+      (session) => session.remoteSessionId && ["ready", "needs_login"].includes(session.state)
+    );
+    await Promise.all(sessions.map(async (session) => {
+      await request("/api/competitors/collection/terminal/sessions/project", {
+        body: {
+          ...terminalSessionProjectionPayload(session),
+          revision: session.revision,
+        },
+      });
+      refreshTerminalCollectionSession(session.containerId);
+    }));
+  }
+
   // runtime 只装配跨模块依赖；三个 controller 不直接持有全局运行状态。
   let terminalSessionController;
   let collectionDispatcher;
@@ -1186,6 +1209,7 @@ function createCollectorRuntime({
     now,
     expireTimedOutTasks,
     flushTerminalSessionOutbox,
+    refreshTerminalCollectionSessionHeartbeats,
     flushPendingCollectionReports,
     flushPendingIdentityLookupReports,
     sources,

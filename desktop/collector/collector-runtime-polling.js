@@ -5,6 +5,7 @@ function createCollectorRuntimePolling({
   now,
   expireTimedOutTasks,
   flushTerminalSessionOutbox,
+  refreshTerminalCollectionSessionHeartbeats,
   flushPendingCollectionReports,
   flushPendingIdentityLookupReports,
   sources,
@@ -26,6 +27,7 @@ function createCollectorRuntimePolling({
     now,
     expireTimedOutTasks,
     flushTerminalSessionOutbox,
+    refreshTerminalCollectionSessionHeartbeats,
     flushPendingCollectionReports,
     flushPendingIdentityLookupReports,
     sources,
@@ -60,6 +62,7 @@ function createCollectorRuntimePolling({
         let sessionDispatchFailed = false;
         await expireTimedOutTasks();
         await flushTerminalSessionOutbox();
+        await refreshTerminalCollectionSessionHeartbeats();
         await flushPendingCollectionReports();
         await flushPendingIdentityLookupReports();
         if (!activeSessionWork.size && !activeTasks.size && v1ExecutionEnabled) {

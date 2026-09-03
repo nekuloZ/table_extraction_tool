@@ -63,6 +63,7 @@ test("runtime polling 保持恢复优先且阻止同一轮重入", async () => {
     now: () => new Date("2026-08-10T04:00:00.000Z"),
     expireTimedOutTasks: async () => { calls.push("expire"); await expireGate; },
     flushTerminalSessionOutbox: async () => { calls.push("terminal-outbox"); },
+    refreshTerminalCollectionSessionHeartbeats: async () => { calls.push("terminal-heartbeat"); },
     flushPendingCollectionReports: async () => { calls.push("collection-outbox"); },
     flushPendingIdentityLookupReports: async () => { calls.push("identity-outbox"); },
     sources: new Map(),
@@ -85,6 +86,6 @@ test("runtime polling 保持恢复优先且阻止同一轮重入", async () => {
   assert.deepEqual(calls, ["expire"]);
   releaseExpire();
   await first;
-  assert.deepEqual(calls, ["expire", "terminal-outbox", "collection-outbox", "identity-outbox", "notify"]);
+  assert.deepEqual(calls, ["expire", "terminal-outbox", "terminal-heartbeat", "collection-outbox", "identity-outbox", "notify"]);
   assert.equal(polling.getLastPollAt(), "2026-08-10T04:00:00.000Z");
 });

@@ -14,6 +14,38 @@ test("会话和目标的可领取状态由会话心跳而非设备心跳推导",
   assert.match(collectionTargetSelect(), staleHeartbeatCondition);
 });
 
+test("相同终端 revision 的幂等投影也刷新会话心跳", async () => {
+  let heartbeatRefreshed = false;
+  const fake = createFakePool((statement, params) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT pg_advisory_xact_lock")) return { rows: [] };
+    if (statement.startsWith("SELECT id, owner_device_id, status, protocol_version, terminal_revision")) {
+      return { rows: [{ id: 6, owner_device_id: "device-1", status: "ready", protocol_version: 3, terminal_revision: 4 }] };
+    }
+    if (statement.startsWith("UPDATE competitor_collection_sessions SET last_heartbeat_at = NOW()")) {
+      assert.deepEqual(params, [6]);
+      heartbeatRefreshed = true;
+      return { rows: [] };
+    }
+    if (statement.startsWith("SELECT session.")) return { rows: [{ id: 6, status: "ready" }] };
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+
+  const result = await createCompetitorCollectionRepository(fake.pool).upsertTerminalCollectionSession({
+    deviceId: "device-1",
+    containerId: "container-6",
+    label: "水泵抖店",
+    status: "ready",
+    verifiedAt: "2026-09-03T12:00:00.000Z",
+    protocolVersion: 3,
+    revision: 4,
+  });
+
+  assert.equal(result.outcome, "idempotent");
+  assert.equal(heartbeatRefreshed, true);
+  assert.equal(fake.released, true);
+});
+
 test("当前账本在 REPEATABLE READ 只读事务中一次读取目标、会话、健康与最新任务", async () => {
   const fake = createFakePool((statement, params) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };

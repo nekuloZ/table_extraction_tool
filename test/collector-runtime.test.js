@@ -954,3 +954,48 @@ test("旧终端遗留的本机 ready 会话会在启动后自动补登记到服�
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("已登记的空闲 ready 会话每五分钟投影一次心跳", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-terminal-heartbeat-"));
+  const registry = await createReadyTerminalSessionRegistry(root, [
+    { collectionSessionId: 41, containerId: "session-41", label: "水泵抖店" },
+  ]);
+  const requests = [];
+  let currentTime = new Date("2026-09-03T12:00:00.000Z");
+  const runtime = createCollectorRuntime({
+    agentRoot: root,
+    terminalSessionRegistry: registry,
+    bridgePort: 0,
+    now: () => currentTime,
+    browserLauncher: { async openContainer() {} },
+    fetchImpl: async (url, options = {}) => {
+      requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
+      if (url.includes("/terminal/sessions/project")) return jsonResponse({ id: 41 });
+      return jsonResponse(null);
+    },
+  });
+  try {
+    await runtime.poll();
+    const heartbeatRequests = () => requests.filter((item) => item.url.includes("/terminal/sessions/project"));
+    assert.equal(heartbeatRequests().length, 1);
+    assert.deepEqual(heartbeatRequests()[0].body, {
+      deviceId: "device-1",
+      deviceCredential: "credential-1",
+      containerId: "session-41",
+      label: "水泵抖店",
+      state: "ready",
+      protocolVersion: 3,
+      revision: 1,
+    });
+
+    currentTime = new Date("2026-09-03T12:04:59.000Z");
+    await runtime.poll();
+    assert.equal(heartbeatRequests().length, 1);
+
+    currentTime = new Date("2026-09-03T12:05:00.000Z");
+    await runtime.poll();
+    assert.equal(heartbeatRequests().length, 2);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
