@@ -6,6 +6,7 @@ import {
   feedbackFromError,
   feedbackMessage,
 } from "@/live-data/lib/sheetDetailModel";
+import { canDeleteActualSegment } from "@/live-data/lib/sheets";
 import {
   activateSheetOperationContext,
   beginSheetOperation,
@@ -54,6 +55,7 @@ export function SheetDetail({
   onNotStartedOpen,
   onContextOpen,
   onActualSegmentOpen,
+  onDeleteActualSegment,
   onImageOpen,
   onRefresh,
   revisionConflict,
@@ -62,6 +64,8 @@ export function SheetDetail({
   mobileActive,
   onMobileBack,
   mobileBackRef,
+  mobileBackLabel = "返回数据单列表",
+  emptyDescription = "从左侧按排班时段选择，上传对应场次的中控截图。",
   contentFlow = false,
 }) {
   const [feedback, setFeedback] = useState(null);
@@ -98,7 +102,7 @@ export function SheetDetail({
             选择一条数据单
           </strong>
           <p className="text-sm text-ed-muted">
-            从左侧按排班时段选择，上传对应场次的中控截图。
+            {emptyDescription}
           </p>
         </div>
       </section>
@@ -123,6 +127,9 @@ export function SheetDetail({
   } = detailState;
   const reviewUnavailable = Boolean(reviewError) || !review;
   const hasPlannedTime = hasPlannedTimeRange(sheet);
+  const canDeleteCurrentActualSegment = !isReadOnly
+    && canDeleteActualSegment(sheet)
+    && typeof onDeleteActualSegment === "function";
 
   const handleConfirm = async () => {
     const isCurrentOperation = beginSheetOperation(
@@ -179,7 +186,7 @@ export function SheetDetail({
           className="mb-2 inline-flex min-h-11 items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-2.5 text-sm font-medium text-ed-ink lg:hidden"
         >
           <ArrowLeft className="h-4 w-4" />
-          返回数据单列表
+          {mobileBackLabel}
         </button>
         <div className="flex min-w-0 flex-col gap-2">
           <div>
@@ -234,6 +241,7 @@ export function SheetDetail({
                 markNotStartedDisabled={notStartedDisabled}
                 onReset={handleReset}
                 resetDisabled={resetDisabled}
+                onDeleteActualSegment={canDeleteCurrentActualSegment ? () => onDeleteActualSegment(sheet) : undefined}
                 triggerClassName="h-11 w-11 md:h-10 md:w-10"
                 menuItemClassName="min-h-11 md:min-h-0"
               />
@@ -265,7 +273,7 @@ export function SheetDetail({
         onRefresh={onRefreshAfterConflict}
       />
 
-      <div className={`p-4 md:p-6 space-y-5 md:space-y-6 ${contentFlow ? "" : "flex-1 min-h-0 overflow-auto"}`}>
+      <div className={`space-y-4 p-3 md:space-y-5 md:p-4 ${contentFlow ? "" : "flex-1 min-h-0 overflow-auto"}`}>
         {reviewError ? (
           <div
             role="alert"
@@ -300,20 +308,15 @@ export function SheetDetail({
           </div>
         )}
 
-        {!reviewUnavailable ? <section>
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded bg-ed-primary text-xs font-bold text-ed-surface">
-                02
-              </span>
-              <div>
-                <h3 className="text-base font-bold text-ed-ink">
-                  核对直播指标
-                </h3>
-                <p className="text-xs text-ed-muted">
-                  接播先扣减累计值，再统一计算业绩和每小时指标。
-                </p>
-              </div>
+        {!reviewUnavailable ? <section className="border-t border-ed-border pt-3 md:pt-4">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-ed-ink">
+                核对直播指标
+              </h3>
+              <p className="text-xs text-ed-muted">
+                接播先扣减累计值，再统一计算业绩和每小时指标。
+              </p>
             </div>
             <button
               type="button"

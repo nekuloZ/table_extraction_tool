@@ -62,3 +62,24 @@ test("工作台成功和失败反馈只作为短暂 toast，周视图不显示�
     timeoutMs: 5000,
   });
 });
+
+test("日视图将排班未生成数据单集中到通知菜单，并保留排班入口", async () => {
+  const { buildWorkbenchNotices } = await import(modelUrl);
+  let opened = false;
+  const model = buildWorkbenchNotices({
+    dayIssues: [
+      { message: "吹风机大号 18:00–20:00 尚未生成数据单" },
+      { message: "水泵小号 20:00–次日 00:00 尚未生成数据单" },
+    ],
+    onOpenScheduleIssues() {
+      opened = true;
+    },
+  });
+
+  assert.equal(model.notificationCount, 2);
+  assert.deepEqual(model.actionItems.map((entry) => entry.key), ["schedule_sheet_issues"]);
+  assert.equal(model.actionItems[0].title, "2 条排班尚未生成数据单");
+  assert.equal(model.actionItems[0].detail, "吹风机大号 18:00–20:00 尚未生成数据单");
+  model.actionItems[0].onAction();
+  assert.equal(opened, true);
+});

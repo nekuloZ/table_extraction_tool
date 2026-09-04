@@ -200,13 +200,14 @@ export function SheetDetail({
         onRefresh={onRefreshAfterConflict}
       />
 
-      <div className="flex-1 overflow-auto p-4 md:p-6 space-y-5 md:space-y-6 min-h-0">
+      <div className="flex-1 min-h-0 overflow-auto space-y-4 p-3 md:space-y-5 md:p-4">
         {review ? (
           <SheetReviewPanel
             review={review}
             targetCandidateId={targetCandidateId}
             disabled={reviewLoading}
             sourceTitle="千川插件数据"
+            stackSourcePanels
             onPrepareOcr={onPrepareOcr}
             onSubmitOcr={onSubmitOcr}
             onSubmitManual={onSubmitManual}
@@ -217,20 +218,15 @@ export function SheetDetail({
           />
         ) : null}
 
-        <section>
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded bg-ed-primary text-xs font-bold text-ed-surface">
-                03
-              </span>
-              <div>
-                <h3 className="text-base font-bold text-ed-ink">
-                  核对千川指标
-                </h3>
-                <p className="text-xs text-ed-muted">
-                  录入值与系统计算分开核对。
-                </p>
-              </div>
+        <section className="border-t border-ed-border pt-3 md:pt-4">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-ed-ink">
+                核对千川指标
+              </h3>
+              <p className="text-xs text-ed-muted">
+                录入值与系统计算分开核对。
+              </p>
             </div>
             <button
               type="button"

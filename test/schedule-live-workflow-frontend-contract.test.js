@@ -73,14 +73,12 @@ test("直播数据单支持新增实际续播并独立导出实际数据", () =>
 
 test("既有数据单只从详情右上角的编辑数据单入口修改", () => {
   const view = source("views", "LiveDataView.jsx");
-  const list = source("live-data", "components", "SheetList.jsx");
   const detail = source("live-data", "components", "SheetDetail.jsx");
   const contextDialog = source("live-data", "components", "ContextDialog.jsx");
 
   assert.match(detail, /onContextOpen/);
   assert.match(detail, /编辑数据单/);
-  assert.doesNotMatch(list, /onEdit/);
-  assert.doesNotMatch(list, /Pencil/);
+  assert.doesNotMatch(view, /<SheetList/);
   assert.doesNotMatch(view, /updateSheet/);
   assert.match(view, /onActualSegmentOpen=\{\(\) => setActualSegmentOpen\(true\)\}/);
   assert.doesNotMatch(contextDialog, /直播运营/);

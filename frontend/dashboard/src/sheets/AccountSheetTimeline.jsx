@@ -79,6 +79,7 @@ export function AccountSheetTimeline({
   title = "账号直播链",
   showHeader = true,
   scrollableHeightClassName = "",
+  selectedItemRef = null,
 }) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -168,6 +169,7 @@ export function AccountSheetTimeline({
                       return (
                         <button
                           key={sheet.id}
+                          ref={selected ? selectedItemRef : null}
                           type="button"
                           aria-pressed={selected}
                           onClick={() => onSelectSheet?.(sheet)}
@@ -183,6 +185,7 @@ export function AccountSheetTimeline({
                     return (
                       <button
                         key={sheet.id}
+                        ref={selected ? selectedItemRef : null}
                         type="button"
                         aria-pressed={selected}
                         onClick={() => onSelectSheet?.(sheet)}

@@ -98,7 +98,8 @@ test("接播审计链保持中性，只有 OCR 或人工修正才使用警告底
 test("两类数据单列表只保留领域事实操作，移除通用数据单 CRUD", () => {
   const liveHook = source("live-data", "hooks", "useSheets.js");
   const qianchuanHook = source("qianchuan-data", "hooks", "useSheets.js");
-  const liveList = source("live-data", "components", "SheetList.jsx");
+  const liveDetail = source("live-data", "components", "SheetDetail.jsx");
+  const destructive = source("sheets", "SheetDestructiveActions.jsx");
   const qianchuanList = source("qianchuan-data", "components", "SheetList.jsx");
 
   for (const hook of [liveHook, qianchuanHook]) {
@@ -107,8 +108,8 @@ test("两类数据单列表只保留领域事实操作，移除通用数据单 C
     assert.doesNotMatch(hook, /deleteSheet/);
     assert.doesNotMatch(hook, /current-snapshot/);
   }
-  assert.match(liveList, /canDeleteActualSegment/);
-  assert.doesNotMatch(liveList, /新增数据单/);
+  assert.match(liveDetail, /canDeleteActualSegment/);
+  assert.match(destructive, /删除续播数据单/);
   assert.doesNotMatch(qianchuanList, /新增数据单/);
 });
 
@@ -149,7 +150,6 @@ test("直播与千川通过同一数据单域标签切换，并使用紧凑分�
   const tabs = source("sheets", "DataSheetDomainTabs.jsx");
   const liveView = source("views", "LiveDataView.jsx");
   const qianchuanView = source("views", "QianchuanDataView.jsx");
-  const liveList = source("live-data", "components", "SheetList.jsx");
   const qianchuanList = source("qianchuan-data", "components", "SheetList.jsx");
   const progressHeader = source("components", "SheetListProgressHeader.jsx");
   const sidebar = source("components", "Sidebar.jsx");
@@ -164,16 +164,12 @@ test("直播与千川通过同一数据单域标签切换，并使用紧凑分�
   assert.match(qianchuanView, /SheetWorkbenchView/);
   assert.match(liveView, /domain: "live"/);
   assert.match(qianchuanView, /domain: "qianchuan"/);
-  assert.match(liveList, /lg:w-\[280px\]/);
   assert.match(qianchuanList, /lg:w-\[280px\]/);
-  assert.match(liveList, /SheetListProgressHeader/);
   assert.match(qianchuanList, /SheetListProgressHeader/);
   assert.match(progressHeader, /当天进度/);
-  assert.match(liveList, /canDeleteActualSegment/);
-  assert.match(liveList, /activeIssue/);
+  assert.doesNotMatch(liveView, /<SheetList/);
+  assert.doesNotMatch(liveView, /SheetListProgressHeader/);
   assert.doesNotMatch(sidebar, /to: "\/qianchuan-data", label: "千川数据"/);
-  assert.doesNotMatch(liveList, /sheet\.productName/);
-  assert.doesNotMatch(liveList, /sheet\.operatorName/);
   assert.match(metrics, /buildMetricLedgerGroups/);
   assert.match(metrics, /MetricGroupAnchors/);
   // 长组在宽屏按五列排列，避免账本尾部出现大块空白。

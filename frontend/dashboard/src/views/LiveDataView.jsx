@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { Layout } from "@/components/Layout";
 import { api } from "@/api";
 import { useSheets } from "@/live-data/hooks/useSheets";
-import { SheetList } from "@/live-data/components/SheetList";
 import { SheetDetail } from "@/live-data/components/SheetDetail";
 import { ContextDialog } from "@/live-data/components/ContextDialog";
 import { ActualSegmentDialog } from "@/live-data/components/ActualSegmentDialog";
@@ -47,12 +46,11 @@ export function LiveDataView() {
   const [notStartedOpen, setNotStartedOpen] = useState(false);
   const [imageOpen, setImageOpen] = useState(false);
   const [feedback, setFeedback] = useState(null);
-  const [mobilePane, setMobilePane] = useState("list");
+  const [mobilePane, setMobilePane] = useState("timeline");
   const [actualSegmentOpen, setActualSegmentOpen] = useState(false);
   const [exportingActual, setExportingActual] = useState(false);
-  const [contextEmpty, setContextEmpty] = useState(false);
   const detailFocusRef = useRef(null);
-  const selectedItemRef = useRef(null);
+  const selectedTimelineItemRef = useRef(null);
   const deepLinkHandledRef = useRef(false);
   const contextAutoOpenedRef = useRef(false);
   const [contextSyncReady, setContextSyncReady] = useState(
@@ -118,12 +116,11 @@ export function LiveDataView() {
     : remotePending;
 
   useEffect(() => {
-    setMobilePane("list");
+    setMobilePane("timeline");
   }, [selectedDate]);
 
   const handleSheetSelect = useCallback((sheetId) => {
     setSelectedId(sheetId);
-    setContextEmpty(false);
     setMobilePane("detail");
     window.requestAnimationFrame(() => {
       detailFocusRef.current?.focus();
@@ -172,7 +169,6 @@ export function LiveDataView() {
     const resolvedSheet = day.sheets.find((sheet) => Number(sheet.id) === Number(resolved.sheetId));
     if (resolvedSheet) setSelectedAccountKey(accountKeyOf(resolvedSheet));
     if (resolved.sheetId) handleSheetSelect(resolved.sheetId);
-    setContextEmpty(resolved.match === "room_empty");
     if (resolved.match === "room_fallback") {
       setFeedback({ message: "本场暂无直播数据，已切换到当前房间第一条。", mode: "info" });
     } else if (resolved.match === "room_empty") {
@@ -223,16 +219,15 @@ export function LiveDataView() {
   const handleDayAccountSheetSelect = useCallback(
     (sheet) => {
       setSelectedAccountKey(accountKeyOf(sheet));
-      setContextEmpty(false);
       handleSheetSelect(sheet.id);
     },
     [handleSheetSelect, setSelectedAccountKey]
   );
 
   const handleMobileBack = () => {
-    setMobilePane("list");
+    setMobilePane("timeline");
     window.requestAnimationFrame(() => {
-      selectedItemRef.current?.focus();
+      selectedTimelineItemRef.current?.focus();
     });
   };
 
@@ -374,6 +369,8 @@ export function LiveDataView() {
           hasLoadedCurrentScope,
           activeRefreshing,
           refreshingScopeText: isWeekView ? "周视图" : "数据和输入",
+          dayIssues: day.issues,
+          onOpenScheduleIssues: () => navigate(`/schedule?date=${encodeURIComponent(selectedDate)}`),
         }}
         roomNavigation={{
           weekRoomTabs,
@@ -394,7 +391,8 @@ export function LiveDataView() {
             loadError={!hasLoadedCurrentDate ? error : null}
             onRetry={handleRefresh}
             showHeader={false}
-            scrollableHeightClassName="max-h-[11.25rem]"
+            scrollableHeightClassName="max-h-[14.5rem]"
+            selectedItemRef={selectedTimelineItemRef}
           />
         }
         content={{
@@ -409,23 +407,7 @@ export function LiveDataView() {
             />
           ),
           dayContent: (
-            <div className="flex min-h-[40rem] flex-1 flex-col overflow-visible rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
-              <SheetList
-                sheets={visibleDaySheets}
-                issues={day.issues}
-                selectedId={selectedId}
-                setSelectedId={handleSheetSelect}
-                initialLoading={currentInitialLoading}
-                refreshing={refreshing}
-                loadError={!hasLoadedCurrentDate ? error : null}
-                onRetry={handleRefresh}
-                mobileActive={mobilePane === "list"}
-                selectedItemRef={selectedItemRef}
-                onDelete={handleDeleteActualSegment}
-                businessDate={selectedDate}
-                emptyTitle={contextEmpty ? "本场/当天暂无直播数据" : undefined}
-                emptyDescription={contextEmpty ? "该场次所在账号当天没有可继续核对的直播数据单。" : undefined}
-              />
+            <div className="flex min-h-[40rem] flex-1 flex-col overflow-visible rounded-lg border border-ed-border bg-ed-surface md:min-h-0">
               <SheetDetail
                 sheet={sheetReview.reviewSheet}
                 navigation={navigation}
@@ -446,6 +428,7 @@ export function LiveDataView() {
                 onNotStartedOpen={() => setNotStartedOpen(true)}
                 onContextOpen={() => setContextOpen(true)}
                 onActualSegmentOpen={() => setActualSegmentOpen(true)}
+                onDeleteActualSegment={handleDeleteActualSegment}
                 onImageOpen={() => setImageOpen(true)}
                 onRefresh={handleRefresh}
                 revisionConflict={sheetReview.revisionConflict}
@@ -455,6 +438,8 @@ export function LiveDataView() {
                 contentFlow
                 onMobileBack={handleMobileBack}
                 mobileBackRef={detailFocusRef}
+                mobileBackLabel="返回直播链"
+                emptyDescription="从账号直播链选择一个场次，上传对应场次的中控截图。"
               />
             </div>
           ),

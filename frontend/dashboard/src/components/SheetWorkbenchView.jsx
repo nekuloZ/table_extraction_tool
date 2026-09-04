@@ -149,6 +149,8 @@ export function SheetWorkbenchView({
     activeError,
     hasLoadedCurrentScope,
     activeRefreshing,
+    dayIssues,
+    onOpenScheduleIssues,
   } = notices;
   const {
     weekRoomTabs = [],
@@ -176,6 +178,8 @@ export function SheetWorkbenchView({
     onRefresh,
     feedback,
     isWeekView,
+    dayIssues,
+    onOpenScheduleIssues,
   });
   return (
     <SheetWorkbenchFrame pageFlow={pageFlow}>

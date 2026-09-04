@@ -37,6 +37,22 @@ test("页面流只用于日视图，时间轴两端刻度不会再被居中裁�
   );
 });
 
+test("日视图以账号直播链替代左侧进度卡，并完整展示四个账号", () => {
+  const liveView = source("views", "LiveDataView.jsx");
+  const timeline = source("sheets", "AccountSheetTimeline.jsx");
+  const liveDetail = source("live-data", "components", "SheetDetail.jsx");
+  const destructive = source("sheets", "SheetDestructiveActions.jsx");
+
+  assert.doesNotMatch(liveView, /<SheetList/);
+  assert.ok(liveView.includes('scrollableHeightClassName="max-h-[14.5rem]"'));
+  assert.ok(liveView.includes("selectedItemRef={selectedTimelineItemRef}"));
+  assert.ok(timeline.includes("selectedItemRef = null"));
+  assert.ok(timeline.includes("ref={selected ? selectedItemRef : null}"));
+  assert.ok(liveView.includes('mobileBackLabel="返回直播链"'));
+  assert.ok(liveDetail.includes("canDeleteActualSegment(sheet)"));
+  assert.ok(destructive.includes("删除续播数据单"));
+});
+
 test("直播详情只在移动端放大导航与更多操作的触控目标", () => {
   const liveDetail = source("live-data", "components", "SheetDetail.jsx");
   const navigation = source("components", "SheetNavigationControls.jsx");
@@ -51,4 +67,19 @@ test("直播详情只在移动端放大导航与更多操作的触控目标", ()
   assert.ok(navigation.includes("h-11 md:h-8"));
   assert.ok(destructive.includes('triggerClassName = ""'));
   assert.ok(destructive.includes('menuItemClassName = ""'));
+});
+
+test("直播与千川详情都去除章节编号，并保持统一的紧凑标题布局", () => {
+  const liveDetail = source("live-data", "components", "SheetDetail.jsx");
+  const qianchuanDetail = source("qianchuan-data", "components", "SheetDetail.jsx");
+  const reviewPanel = source("sheets", "SheetReviewPanel.jsx");
+
+  assert.doesNotMatch(liveDetail, />\s*02\s*</);
+  assert.doesNotMatch(qianchuanDetail, />\s*03\s*</);
+  assert.doesNotMatch(reviewPanel, />\s*01\s*</);
+  assert.ok(qianchuanDetail.includes("stackSourcePanels"));
+  assert.ok(reviewPanel.includes("stackSourcePanels = false"));
+  for (const detail of [liveDetail, qianchuanDetail]) {
+    assert.ok(detail.includes('className="border-t border-ed-border pt-3 md:pt-4"'));
+  }
 });

@@ -18,6 +18,8 @@ export function buildWorkbenchNotices({
   onRefresh,
   feedback,
   isWeekView = false,
+  dayIssues = [],
+  onOpenScheduleIssues,
 } = {}) {
   const actionItems = [];
   if (activeRemotePending) {
@@ -50,6 +52,19 @@ export function buildWorkbenchNotices({
       "查看待归属输入",
       onToggleUnresolved,
       unresolvedCount
+    ));
+  }
+  const scheduleIssueCount = isWeekView ? 0 : dayIssues.length;
+  if (scheduleIssueCount) {
+    const firstIssue = dayIssues[0];
+    actionItems.push(item(
+      "schedule_sheet_issues",
+      "warning",
+      `${scheduleIssueCount} 条排班尚未生成数据单`,
+      firstIssue?.message || "请检查排班是否已生成对应直播数据单。",
+      "前往排班",
+      onOpenScheduleIssues,
+      scheduleIssueCount
     ));
   }
   if (activeError && hasLoadedCurrentScope) {
