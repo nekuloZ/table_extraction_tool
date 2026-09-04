@@ -10,9 +10,9 @@ import {
 } from "@/qianchuan-data/lib/sheetDetailModel";
 import { Button } from "@tremor/react";
 import { ArrowLeft, Eye } from "lucide-react";
-import { StatusPill } from "@/components/StatusPill";
 import { TransientToast } from "@/components/TransientToast";
 import { SheetNavigationControls } from "@/components/SheetNavigationControls";
+import { SheetDetailHeader } from "@/sheets/SheetDetailHeader";
 import { MetricVersionMetrics } from "@/sheets/MetricVersionMetrics";
 import { SheetReviewPanel } from "@/sheets/SheetReviewPanel";
 import { RevisionConflictRecovery } from "@/sheets/RevisionConflictRecovery";
@@ -166,30 +166,24 @@ export function SheetDetail({
           <ArrowLeft className="h-4 w-4" />
           {mobileBackLabel}
         </button>
-        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 md:gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="text-sm font-medium text-ed-primary">
-                {timeRange(sheet)}
-              </span>
-              <StatusPill tone={status.tone}>{status.label}</StatusPill>
-              {isReadOnly && (
-                <StatusPill tone="warning">{readOnlyCopy.label}</StatusPill>
-              )}
+        <SheetDetailHeader
+          timeLabel={timeRange(sheet)}
+          status={status}
+          readOnlyStatus={isReadOnly ? readOnlyCopy.label : null}
+          title={`${sheet.hostName} · ${sheet.roomName}`}
+          context={contextLine}
+          navigation={<SheetNavigationControls {...navigation} mobileTouchTargets />}
+          actions={(
+            <div className="flex justify-end">
+              <SheetDestructiveActions
+                onReset={handleReset}
+                resetDisabled={resetDisabled}
+                triggerClassName="h-11 w-11 md:h-10 md:w-10"
+                menuItemClassName="min-h-11 md:min-h-0"
+              />
             </div>
-            <h2 className="text-xl font-bold text-ed-ink md:text-2xl">
-              {sheet.hostName} · {sheet.roomName}
-            </h2>
-            <p className="mt-1 text-sm text-ed-muted">{contextLine}</p>
-          </div>
-          <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row md:items-center">
-            <SheetNavigationControls {...navigation} />
-            <SheetDestructiveActions
-              onReset={handleReset}
-              resetDisabled={resetDisabled}
-            />
-          </div>
-        </div>
+          )}
+        />
         {isReadOnly && (
           <div role="status" className="mt-4 rounded-lg border border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
             {readOnlyCopy.message}

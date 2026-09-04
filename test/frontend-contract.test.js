@@ -86,13 +86,16 @@ test("版本指标完全由服务端 registry 驱动，并明确区分缺失和�
   assert.doesNotMatch(metrics, /liveRevenue|qianchuanSpend/);
 });
 
-test("接播审计链保持中性，只有 OCR 或人工修正才使用警告底色", () => {
+test("接播审计链保持中性，缺失标红且已修正字段标黄", () => {
   const metrics = source("sheets", "MetricVersionMetrics.jsx");
 
   assert.match(metrics, /const isCorrectionAudit = audit && audit\.sourceType !== "continuation"/);
-  assert.match(metrics, /isCorrectionAudit \? "border-ed-warning\/45 border-l-4" : "border-ed-border"/);
+  assert.match(metrics, /const isMissingInput = missing && field\.acceptsInput/);
+  assert.match(metrics, /border-ed-danger\/45 bg-ed-danger-soft\/20/);
+  assert.match(metrics, /border-ed-warning\/45 bg-ed-warning-soft\/20/);
+  assert.doesNotMatch(metrics, /border-l-4/);
   assert.match(metrics, /isContinuation \? "border-ed-border text-ed-muted" : "border-ed-warning\/30 text-ed-warning"/);
-  assert.match(metrics, /isCorrectionAudit \? "text-ed-warning" : "text-ed-muted"/);
+  assert.match(metrics, /isCorrectedValue \? "text-ed-warning" : "text-ed-ink"/);
 });
 
 test("两类数据单列表只保留领域事实操作，移除通用数据单 CRUD", () => {

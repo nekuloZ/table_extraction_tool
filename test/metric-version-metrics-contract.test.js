@@ -50,6 +50,12 @@ test("版本指标从 registry 分组渲染，并将修正与接播审计收在�
   assert.doesNotMatch(component, /function AuditHistory/);
   assert.match(component, /接播扣减/);
   assert.match(component, /OCR 修正/);
+  assert.match(component, /const isMissingInput = missing && field\.acceptsInput/);
+  assert.match(component, /border-ed-danger\/45 bg-ed-danger-soft\/20/);
+  assert.match(component, /text-ed-danger">待补录/);
+  assert.match(component, /text-ed-warning">已修正/);
+  assert.match(component, /text-ed-danger line-through/);
+  assert.doesNotMatch(component, /border-l-4/);
   assert.match(metricLedgerModel, /本场累计值/);
   assert.match(metricLedgerModel, /OCR 原值/);
   assert.match(metricLedgerModel, /修正值/);

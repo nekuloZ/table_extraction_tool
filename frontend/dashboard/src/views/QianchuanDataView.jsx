@@ -293,7 +293,7 @@ export function QianchuanDataView() {
             onRetry={handleRefresh}
             title="账号千川链"
             showHeader={false}
-            scrollableHeightClassName="max-h-[14.5rem]"
+            scrollableHeightClassName="max-h-[17.5rem]"
             selectedItemRef={selectedTimelineItemRef}
           />
         }

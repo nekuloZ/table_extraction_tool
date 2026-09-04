@@ -39,7 +39,7 @@ test("直播与千川日视图均使用页面流，时间轴两端刻度不会�
   );
 });
 
-test("直播与千川日视图均以账号直播链替代左侧进度卡，并完整展示四个账号", () => {
+test("直播与千川日视图均以账号直播链替代左侧进度卡，并完整展示五个账号", () => {
   const liveView = source("views", "LiveDataView.jsx");
   const qianchuanView = source("views", "QianchuanDataView.jsx");
   const timeline = source("sheets", "AccountSheetTimeline.jsx");
@@ -48,8 +48,8 @@ test("直播与千川日视图均以账号直播链替代左侧进度卡，并�
 
   assert.doesNotMatch(liveView, /<SheetList/);
   assert.doesNotMatch(qianchuanView, /<SheetList/);
-  assert.ok(liveView.includes('scrollableHeightClassName="max-h-[14.5rem]"'));
-  assert.ok(qianchuanView.includes('scrollableHeightClassName="max-h-[14.5rem]"'));
+  assert.ok(liveView.includes('scrollableHeightClassName="max-h-[17.5rem]"'));
+  assert.ok(qianchuanView.includes('scrollableHeightClassName="max-h-[17.5rem]"'));
   assert.ok(liveView.includes("selectedItemRef={selectedTimelineItemRef}"));
   assert.ok(qianchuanView.includes("selectedItemRef={selectedTimelineItemRef}"));
   assert.ok(timeline.includes("selectedItemRef = null"));
@@ -60,16 +60,22 @@ test("直播与千川日视图均以账号直播链替代左侧进度卡，并�
   assert.ok(destructive.includes("删除续播数据单"));
 });
 
-test("直播详情只在移动端放大导航与更多操作的触控目标", () => {
+test("直播与千川详情共享 Header，并在移动端放大导航与更多操作的触控目标", () => {
   const liveDetail = source("live-data", "components", "SheetDetail.jsx");
+  const qianchuanDetail = source("qianchuan-data", "components", "SheetDetail.jsx");
+  const header = source("sheets", "SheetDetailHeader.jsx");
   const navigation = source("components", "SheetNavigationControls.jsx");
   const destructive = source("sheets", "SheetDestructiveActions.jsx");
 
-  assert.ok(
-    liveDetail.includes("<SheetNavigationControls {...navigation} mobileTouchTargets />")
-  );
-  assert.ok(liveDetail.includes('triggerClassName="h-11 w-11 md:h-10 md:w-10"'));
-  assert.ok(liveDetail.includes('menuItemClassName="min-h-11 md:min-h-0"'));
+  for (const detail of [liveDetail, qianchuanDetail]) {
+    assert.ok(detail.includes("<SheetDetailHeader"));
+    assert.ok(detail.includes("<SheetNavigationControls {...navigation} mobileTouchTargets />"));
+    assert.ok(detail.includes('triggerClassName="h-11 w-11 md:h-10 md:w-10"'));
+    assert.ok(detail.includes('menuItemClassName="min-h-11 md:min-h-0"'));
+  }
+  assert.ok(header.includes("md:flex-row md:items-start md:justify-between"));
+  assert.ok(header.includes("flex w-full flex-col gap-2 border-t"));
+  assert.ok(header.includes("md:border-0 md:pt-0"));
   assert.ok(navigation.includes("mobileTouchTargets = false"));
   assert.ok(navigation.includes("h-11 md:h-8"));
   assert.ok(destructive.includes('triggerClassName = ""'));
@@ -96,4 +102,15 @@ test("直播与千川详情都去除章节编号，并将场次上下文和来�
   for (const detail of [liveDetail, qianchuanDetail]) {
     assert.ok(detail.includes('className="border-t border-ed-border pt-3 md:pt-4"'));
   }
+});
+
+test("数据来源以紧凑摘要呈现缺项与版本数，不再铺开缺失字段清单", () => {
+  const reviewPanel = source("sheets", "SheetReviewPanel.jsx");
+
+  assert.ok(reviewPanel.includes("const completionBlockerCount"));
+  assert.ok(reviewPanel.includes("缺 {completionBlockerCount} 项"));
+  assert.ok(reviewPanel.includes("历史 {metricVersions.length} 版"));
+  assert.ok(reviewPanel.includes('aria-controls="metric-version-history"'));
+  assert.doesNotMatch(reviewPanel, /完成前仍需补录/);
+  assert.doesNotMatch(reviewPanel, /completionBlockers\.map\(\(item\) => item\.label\)\.join/);
 });

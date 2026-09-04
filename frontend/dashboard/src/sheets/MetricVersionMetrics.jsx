@@ -142,24 +142,26 @@ function sourceToneForField(review, audit) {
 function AuditTrail({ audit, field }) {
   if (!audit) return null;
   const presentation = buildMetricAuditPresentation(audit);
+  const isOcrCorrection = !presentation.isContinuation && !presentation.isManualCalculation;
+  const isCorrectedValue = !presentation.isContinuation;
 
   return (
     <details className={`mt-2 border-t pt-2 text-xs ${
       presentation.isContinuation ? "border-ed-border text-ed-muted" : "border-ed-warning/30 text-ed-warning"
     }`}>
       <summary className="cursor-pointer list-none font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus">
-        <span>{presentation.sourceLabel}</span>
+        <span className={isOcrCorrection ? "text-ed-danger line-through" : undefined}>{presentation.sourceLabel}</span>
         <span className="px-1" aria-hidden="true">→</span>
         <span>{presentation.currentLabel}</span>
-        <strong className="ml-1 font-mono tabular-nums text-ed-ink">{formatValue(presentation.currentValue, field)}</strong>
+        <strong className={`ml-1 font-mono tabular-nums ${isCorrectedValue ? "text-ed-warning" : "text-ed-ink"}`}>{formatValue(presentation.currentValue, field)}</strong>
         <span className="ml-1.5 text-ed-muted">审计明细</span>
       </summary>
       <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-current/15 pt-2 text-ed-muted">
-        <span>{presentation.sourceLabel}</span>
-        <strong className="font-mono tabular-nums text-ed-ink">{formatValue(presentation.sourceValue, field)}</strong>
+        <span className={isOcrCorrection ? "text-ed-danger" : undefined}>{presentation.sourceLabel}</span>
+        <strong className={`font-mono tabular-nums ${isOcrCorrection ? "text-ed-danger line-through" : isCorrectedValue ? "text-ed-warning" : "text-ed-ink"}`}>{formatValue(presentation.sourceValue, field)}</strong>
         {presentation.showCorrectedValue ? <>
-          <span>修正值</span>
-          <strong className="font-mono tabular-nums text-ed-ink">{formatValue(audit.correctedValue, field)}</strong>
+          <span className="text-ed-warning">修正值</span>
+          <strong className="font-mono tabular-nums text-ed-warning">{formatValue(audit.correctedValue, field)}</strong>
         </> : null}
         {presentation.hasContinuationDeduction ? <>
           <span>前序值</span>
@@ -185,6 +187,7 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
   const missing = !hasValue(value);
   const audit = field.acceptsInput ? metricAudit(review, field) : null;
   const isCorrectionAudit = audit && audit.sourceType !== "continuation";
+  const isMissingInput = missing && field.acceptsInput;
   const sourceTone = field.acceptsInput ? sourceToneForField(review, audit) : null;
   const missingDependencies = missing
     ? missingCalculationDependencies(sheet, review, field, fieldsByKey)
@@ -200,7 +203,11 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
 
   return (
     <div className={`min-w-0 rounded-xl border bg-ed-surface px-3 py-2.5 shadow-sm transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-md hover:shadow-ed-ink/10 motion-reduce:transform-none motion-reduce:transition-none ${
-      isCorrectionAudit ? "border-ed-warning/45 border-l-4" : "border-ed-border"
+      isMissingInput
+        ? "border-ed-danger/45 bg-ed-danger-soft/20"
+        : isCorrectionAudit
+          ? "border-ed-warning/45 bg-ed-warning-soft/20"
+          : "border-ed-border"
     }`}>
       <div className="flex min-w-0 items-center gap-1.5">
         {sourceTone ? <span
@@ -209,12 +216,15 @@ function MetricCell({ sheet, review, field, fieldsByKey, onCorrectField, correct
           aria-label={sourceTone === "warning" ? "人工修正来源" : "插件或 OCR 来源"}
         /> : null}
         <span className="min-w-0 flex-1 truncate text-sm text-ed-muted" title={field.label}>{field.label}</span>
-        {audit ? <span className={`shrink-0 text-[11px] font-semibold ${
-          isCorrectionAudit ? "text-ed-warning" : "text-ed-muted"
-        }`}>{auditSourceLabel(audit)}</span> : null}
+        {isMissingInput ? <span className="shrink-0 text-[11px] font-semibold text-ed-danger">待补录</span> : null}
+        {isCorrectionAudit ? <span className="shrink-0 text-[11px] font-semibold text-ed-warning">已修正</span> : null}
+        {audit && !isCorrectionAudit ? <span className="shrink-0 text-[11px] font-semibold text-ed-muted">{auditSourceLabel(audit)}</span> : null}
       </div>
       <div className="mt-1.5 flex min-w-0 items-center gap-1">
-        <strong className={missing ? "min-w-0 flex-1 text-lg font-semibold leading-5 text-ed-warning" : "min-w-0 flex-1 truncate font-mono text-lg font-semibold leading-5 tabular-nums text-ed-ink xl:text-xl"} title={missing ? undefined : String(displayValue(value))}>
+        <strong className={missing
+          ? `min-w-0 flex-1 text-lg font-semibold leading-5 ${isMissingInput ? "text-ed-danger" : "text-ed-warning"}`
+          : `min-w-0 flex-1 truncate font-mono text-lg font-semibold leading-5 tabular-nums ${isCorrectionAudit ? "text-ed-warning" : "text-ed-ink"} xl:text-xl`
+        } title={missing ? undefined : String(displayValue(value))}>
           {missing
             ? field.calculated
               ? persistedCalculationText || (missingDependencies.length

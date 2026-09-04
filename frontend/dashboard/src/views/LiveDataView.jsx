@@ -391,7 +391,7 @@ export function LiveDataView() {
             loadError={!hasLoadedCurrentDate ? error : null}
             onRetry={handleRefresh}
             showHeader={false}
-            scrollableHeightClassName="max-h-[14.5rem]"
+            scrollableHeightClassName="max-h-[17.5rem]"
             selectedItemRef={selectedTimelineItemRef}
           />
         }

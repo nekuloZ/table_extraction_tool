@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, CircleSlash, Eye, GitBranch, Loader2 } from "lucide-react";
+import { CheckCircle2, CircleSlash, Eye, GitBranch, Loader2 } from "lucide-react";
 import { FallbackCorrectionPanel } from "@/sheets/FallbackCorrectionPanel";
 
 const sourceLabel = {
@@ -126,6 +126,7 @@ export function SheetReviewPanel({
   const canRecordInput = review.workflow?.canRecordInput !== false;
   const canAdopt = review.workflow?.canAdopt !== false;
   const canRestore = review.workflow?.canRestore !== false;
+  const completionBlockerCount = review.completionBlockers?.length || 0;
 
   const runAction = async (run, close) => {
     setActionError(null);
@@ -139,12 +140,17 @@ export function SheetReviewPanel({
 
   return (
     <section aria-label="数据来源与版本" className="border-y border-ed-border bg-ed-surface">
-      <div className="flex items-center justify-between gap-3 border-b border-ed-border px-3 py-2.5 md:px-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ed-border px-3 py-2.5 md:px-4">
         <div className="flex min-w-0 items-baseline gap-2">
           <h3 className="shrink-0 text-sm font-bold text-ed-ink">数据来源</h3>
           <p className="truncate text-xs text-ed-muted">先确认采用版本，再核对指标。</p>
         </div>
-        {readOnly ? <span className="inline-flex items-center gap-1 rounded bg-ed-warning-soft px-2 py-1 text-xs font-semibold text-ed-warning"><CircleSlash className="h-3.5 w-3.5" />历史只读</span> : null}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+          <span className={`rounded px-2 py-1 text-xs font-semibold ${source.tone === "success" ? "bg-ed-success-soft text-ed-success" : "bg-ed-warning-soft text-ed-warning"}`}>{source.label}</span>
+          {completionBlockerCount ? <span role="status" aria-label={`缺 ${completionBlockerCount} 项待补录字段`} className="rounded border border-ed-danger/35 bg-ed-danger-soft px-2 py-1 text-xs font-semibold text-ed-danger">缺 {completionBlockerCount} 项</span> : null}
+          {metricVersions.length > 1 ? <button type="button" aria-controls="metric-version-history" aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => !open)} className="h-7 rounded-md border border-ed-border bg-ed-surface px-2 text-xs font-semibold text-ed-ink hover:bg-ed-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus">历史 {metricVersions.length} 版</button> : null}
+          {readOnly ? <span className="inline-flex items-center gap-1 rounded bg-ed-warning-soft px-2 py-1 text-xs font-semibold text-ed-warning"><CircleSlash className="h-3.5 w-3.5" />历史只读</span> : null}
+        </div>
       </div>
 
       <div className={stackSourcePanels ? "grid gap-2 p-2 md:p-3" : "grid gap-2 p-2 md:grid-cols-[minmax(0,1.7fr)_minmax(360px,1fr)] md:p-3"}>
@@ -154,11 +160,9 @@ export function SheetReviewPanel({
               <p className="text-sm font-bold text-ed-ink">{source.title} · 当前版本</p>
               <p className="mt-1 text-xs text-ed-muted">{review.currentVersion ? `${versionCaption(review.currentVersion, "当前版本")} · ${source.caption}` : source.caption}</p>
             </div>
-            <span className={`rounded px-2 py-1 text-xs font-semibold ${source.tone === "success" ? "bg-ed-success-soft text-ed-success" : "bg-ed-warning-soft text-ed-warning"}`}>{source.label}</span>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             <a href="#metric-ledger" className="inline-flex h-7 items-center rounded-md bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink shadow-sm ring-1 ring-ed-border hover:bg-ed-canvas">查看当前版本</a>
-            <button type="button" onClick={() => setHistoryOpen(true)} className="inline-flex h-7 items-center rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink hover:bg-ed-canvas">查看版本差异</button>
           </div>
         </article>
 
@@ -173,13 +177,6 @@ export function SheetReviewPanel({
           onSubmitManual={onSubmitManual}
         />
       </div>
-
-      {review.completionBlockers?.length ? (
-        <div role="status" className="mx-3 mb-3 border border-ed-warning/35 bg-ed-warning-soft px-3 py-2 text-sm text-ed-warning md:mx-4 md:mb-4">
-          <strong className="inline-flex items-center gap-1"><AlertTriangle className="h-4 w-4" />完成前仍需补录：</strong>{" "}
-          {review.completionBlockers.map((item) => item.label).join("、")}
-        </div>
-      ) : null}
 
       {targetCandidateId && !targetCandidate ? <p className="mx-3 mb-3 text-xs text-ed-muted md:mx-4">该待处理输入已更新，请以当前版本为准。</p> : null}
 

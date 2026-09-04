@@ -13,9 +13,9 @@ import {
 } from "@/live-data/lib/sheetOperationGuard";
 import { Button } from "@tremor/react";
 import { ArrowLeft, Eye, Edit, GitBranchPlus } from "lucide-react";
-import { StatusPill } from "@/components/StatusPill";
 import { TransientToast } from "@/components/TransientToast";
 import { SheetNavigationControls } from "@/components/SheetNavigationControls";
+import { SheetDetailHeader } from "@/sheets/SheetDetailHeader";
 import { MetricVersionMetrics } from "@/sheets/MetricVersionMetrics";
 import { SheetReviewPanel } from "@/sheets/SheetReviewPanel";
 import { RevisionConflictRecovery } from "@/sheets/RevisionConflictRecovery";
@@ -180,24 +180,14 @@ export function SheetDetail({
           <ArrowLeft className="h-4 w-4" />
           {mobileBackLabel}
         </button>
-        <div className="flex min-w-0 flex-col gap-2">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="text-sm font-medium text-ed-primary">
-                {timeRange(sheet)}
-              </span>
-              <StatusPill tone={status.tone}>{status.label}</StatusPill>
-              {isReadOnly && (
-                <StatusPill tone="warning">{isScheduleOrphaned ? "排班已删除" : "历史只读"}</StatusPill>
-              )}
-            </div>
-            <h2 className="text-xl font-bold text-ed-ink md:text-2xl">
-              {sheet.hostName} · {sheet.roomName}
-            </h2>
-            <p className="mt-1 text-sm text-ed-muted">{contextLine}</p>
-          </div>
-          <div className="flex flex-col gap-2 border-t border-ed-border pt-2.5 md:flex-row md:items-center md:justify-between">
-            <SheetNavigationControls {...navigation} mobileTouchTargets />
+        <SheetDetailHeader
+          timeLabel={timeRange(sheet)}
+          status={status}
+          readOnlyStatus={isReadOnly ? (isScheduleOrphaned ? "排班已删除" : "历史只读") : null}
+          title={`${sheet.hostName} · ${sheet.roomName}`}
+          context={contextLine}
+          navigation={<SheetNavigationControls {...navigation} mobileTouchTargets />}
+          actions={(
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 md:flex md:items-center">
               <Button
                 variant="secondary"
@@ -228,8 +218,8 @@ export function SheetDetail({
                 menuItemClassName="min-h-11 md:min-h-0"
               />
             </div>
-          </div>
-        </div>
+          )}
+        />
 
         {isReadOnly && (
           <div role="status" className="mt-4 rounded-lg border border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
