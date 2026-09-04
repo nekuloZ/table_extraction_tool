@@ -43,7 +43,7 @@ export function SheetDetail({
   onMobileBack,
   mobileBackRef,
   mobileBackLabel = "返回千川单列表",
-  emptyDescription = "从账号直播链选择一个场次，上传对应场次的千川后台截图。",
+  emptyDescription = "从账号千川链选择实际直播场次，上传对应场次的千川后台截图。",
   contentFlow = false,
 }) {
   const [feedback, setFeedback] = useState(null);

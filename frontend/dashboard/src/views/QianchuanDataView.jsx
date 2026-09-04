@@ -334,7 +334,7 @@ export function QianchuanDataView() {
                 mobileBackRef={detailFocusRef}
                 contentFlow
                 mobileBackLabel="返回千川链"
-                emptyDescription="从账号千川链选择一个场次，上传对应场次的千川后台截图。"
+                emptyDescription="从账号千川链选择实际直播场次，上传对应场次的千川后台截图。"
               />
             </div>
           ),

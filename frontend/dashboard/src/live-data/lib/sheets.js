@@ -3,7 +3,7 @@ import {
   accountLabelOf,
   buildAccountTimelineRows,
   filterAccountSheets,
-} from "@/sheets/accountTimeline";
+} from "../../sheets/accountTimeline.js";
 
 export { accountKeyOf, accountLabelOf };
 
