@@ -104,6 +104,11 @@ function normalizeSheet(source, sheet) {
     ),
     accountId: toInteger(getField(sheet, "account_id", "accountId")),
     accountName: String(getField(sheet, "account_name", "accountName") || ""),
+    accountDisplayName: String(
+      getField(sheet, "comparison_account_name", "comparisonAccountName") ||
+        getField(sheet, "account_name", "accountName") ||
+        ""
+    ),
     hostName: String(
       getField(sheet, "actual_streamer_name_snapshot", "actualStreamerNameSnapshot") ||
         getField(sheet, "host_name", "hostName") ||
@@ -149,6 +154,7 @@ function sourceSheetOutput(sheet) {
     roomName: sheet.roomName,
     accountId: sheet.accountId,
     accountName: sheet.accountName,
+    accountDisplayName: sheet.accountDisplayName,
     hostName: sheet.hostName,
     streamerId: sheet.streamerId,
     startMinute: sheet.startMinute,
@@ -481,6 +487,7 @@ function outputChain(source, topologyChain, sheets) {
     roomName: first.roomName,
     accountId: first.accountId,
     accountName: first.accountName,
+    accountDisplayName: first.accountDisplayName,
     startMinute: first.startMinute,
     endMinute: last.endMinute,
     segments: sheets.map(sourceSheetOutput),
@@ -521,7 +528,7 @@ function addChain(accountMap, chain) {
   if (!accountMap.has(accountKey)) {
     accountMap.set(accountKey, {
       accountId: chain.accountId,
-      accountName: chain.accountName,
+      accountName: chain.accountDisplayName,
       roomId: chain.roomId,
       roomName: chain.roomName,
       dates: new Map(),

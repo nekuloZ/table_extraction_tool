@@ -66,6 +66,7 @@ function createLiveDataSheetRepository(pool) {
           SELECT
             sheet.*,
             alias.account_id,
+            comparison.primary_display_name AS comparison_account_name,
             sheet.actual_streamer_id AS streamer_id,
             COALESCE(
               sheet.actual_streamer_name_snapshot,
@@ -76,6 +77,8 @@ function createLiveDataSheetRepository(pool) {
             ON alias.room_id = sheet.room_id
            AND alias.source = 'live'
            AND alias.alias_key = LOWER(BTRIM(sheet.account_name))
+          LEFT JOIN comparison_accounts AS comparison
+            ON comparison.id = alias.account_id
           WHERE sheet.business_date >= $1::date
             AND sheet.business_date <= $2::date
             AND sheet.room_id = $3::smallint

@@ -113,6 +113,10 @@ test("迁移包含快照 JSONB、来源 IP 和当天索引", () => {
   assert.match(sql, /CREATE TABLE IF NOT EXISTS comparison_accounts/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS comparison_account_aliases/i);
   assert.match(sql, /PRIMARY KEY \(room_id, source, alias_key\)/i);
+  assert.match(sql, /live_account_id BIGINT/i);
+  assert.match(sql, /merged_into_account_id BIGINT/i);
+  assert.match(sql, /live_accounts_active_normalized_name_uidx/i);
+  assert.match(sql, /comparison_accounts_active_room_live_account_uidx/i);
   assert.match(sql, /ensure_live_comparison_account_alias/i);
   assert.match(sql, /CREATE TRIGGER live_data_sheets_comparison_account_alias/i);
   assert.match(sql, /CREATE TABLE IF NOT EXISTS qianchuan_material_capture_tasks/i);

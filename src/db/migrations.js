@@ -4964,6 +4964,194 @@ const COMPARISON_ACCOUNT_MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS comparison_account_aliases_account_idx
     ON comparison_account_aliases (account_id, room_id, source)
   `,
+  `
+    ALTER TABLE comparison_accounts
+      ADD COLUMN IF NOT EXISTS live_account_id BIGINT
+        REFERENCES live_accounts(id) ON DELETE RESTRICT,
+      ADD COLUMN IF NOT EXISTS merged_into_account_id BIGINT
+        REFERENCES comparison_accounts(id) ON DELETE RESTRICT
+  `,
+  `
+    DO $block$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_constraint
+        WHERE conname = 'comparison_accounts_merged_into_account_check'
+      ) THEN
+        ALTER TABLE comparison_accounts
+          ADD CONSTRAINT comparison_accounts_merged_into_account_check
+          CHECK (
+            merged_into_account_id IS NULL
+            OR merged_into_account_id <> id
+          );
+      END IF;
+    END
+    $block$
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS live_accounts_active_normalized_name_uidx
+    ON live_accounts (normalized_name)
+    WHERE merged_into_account_id IS NULL
+  `,
+  `
+    UPDATE comparison_accounts AS comparison
+    SET live_account_id = account.id, updated_at = NOW()
+    FROM schedule_room_accounts AS room_account
+    JOIN live_accounts AS account ON account.id = room_account.account_id
+    WHERE comparison.room_id = room_account.room_id
+      AND comparison.primary_alias_key = account.normalized_name
+      AND account.status = 'confirmed'
+      AND account.merged_into_account_id IS NULL
+  `,
+  `
+    INSERT INTO comparison_accounts (
+      room_id, primary_alias_key, primary_display_name, live_account_id
+    )
+    SELECT
+      room_account.room_id,
+      account.normalized_name,
+      account.display_name,
+      account.id
+    FROM schedule_room_accounts AS room_account
+    JOIN live_accounts AS account ON account.id = room_account.account_id
+    WHERE account.status = 'confirmed'
+      AND account.merged_into_account_id IS NULL
+    ON CONFLICT (room_id, primary_alias_key)
+    DO UPDATE SET
+      live_account_id = COALESCE(
+        comparison_accounts.live_account_id,
+        EXCLUDED.live_account_id
+      ),
+      updated_at = NOW()
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS comparison_accounts_active_room_live_account_uidx
+    ON comparison_accounts (room_id, live_account_id)
+    WHERE live_account_id IS NOT NULL
+      AND merged_into_account_id IS NULL
+  `,
+  `
+    WITH identity_mapping (room_id, legacy_alias_key, live_account_id) AS (
+      VALUES
+        (1::smallint, '大号'::text, 1::bigint),
+        (1::smallint, '小号'::text, 2::bigint),
+        (1::smallint, '小小号'::text, 3::bigint),
+        (2::smallint, '大号'::text, 6::bigint),
+        (2::smallint, '小号'::text, 7::bigint),
+        (2::smallint, '小小号'::text, 8::bigint),
+        (3::smallint, '大号'::text, 1::bigint),
+        (3::smallint, '小号'::text, 2::bigint),
+        (3::smallint, '小小号'::text, 3::bigint)
+    )
+    UPDATE comparison_account_aliases AS alias
+    SET account_id = canonical.id, updated_at = NOW()
+    FROM identity_mapping AS mapping
+    JOIN comparison_accounts AS canonical
+      ON canonical.room_id = mapping.room_id
+     AND canonical.live_account_id = mapping.live_account_id
+     AND canonical.merged_into_account_id IS NULL
+    WHERE alias.room_id = mapping.room_id
+      AND alias.source = 'live'
+      AND alias.alias_key = mapping.legacy_alias_key
+      AND alias.account_id <> canonical.id
+  `,
+  `
+    WITH identity_mapping (room_id, legacy_alias_key, live_account_id) AS (
+      VALUES
+        (1::smallint, '大号'::text, 1::bigint),
+        (1::smallint, '小号'::text, 2::bigint),
+        (1::smallint, '小小号'::text, 3::bigint),
+        (2::smallint, '大号'::text, 6::bigint),
+        (2::smallint, '小号'::text, 7::bigint),
+        (2::smallint, '小小号'::text, 8::bigint),
+        (3::smallint, '大号'::text, 1::bigint),
+        (3::smallint, '小号'::text, 2::bigint),
+        (3::smallint, '小小号'::text, 3::bigint)
+    )
+    UPDATE comparison_accounts AS legacy
+    SET merged_into_account_id = canonical.id, updated_at = NOW()
+    FROM identity_mapping AS mapping
+    JOIN comparison_accounts AS canonical
+      ON canonical.room_id = mapping.room_id
+     AND canonical.live_account_id = mapping.live_account_id
+     AND canonical.merged_into_account_id IS NULL
+    WHERE legacy.room_id = mapping.room_id
+      AND legacy.primary_alias_key = mapping.legacy_alias_key
+      AND legacy.id <> canonical.id
+      AND legacy.merged_into_account_id IS NULL
+  `,
+  `
+    CREATE OR REPLACE FUNCTION ensure_live_comparison_account_alias()
+    RETURNS TRIGGER
+    LANGUAGE plpgsql
+    AS $function$
+    DECLARE
+      normalized_alias TEXT;
+      comparison_account_id BIGINT;
+      matched_live_account_id BIGINT;
+    BEGIN
+      IF NEW.room_id IS NULL OR BTRIM(COALESCE(NEW.account_name, '')) = '' THEN
+        RETURN NEW;
+      END IF;
+
+      normalized_alias := LOWER(BTRIM(NEW.account_name));
+      SELECT alias.account_id
+      INTO comparison_account_id
+      FROM comparison_account_aliases AS alias
+      JOIN comparison_accounts AS comparison
+        ON comparison.id = alias.account_id
+      WHERE alias.room_id = NEW.room_id
+        AND alias.source = 'live'
+        AND alias.alias_key = normalized_alias
+        AND comparison.merged_into_account_id IS NULL
+      LIMIT 1;
+
+      IF comparison_account_id IS NULL THEN
+        SELECT account.id
+        INTO matched_live_account_id
+        FROM schedule_room_accounts AS room_account
+        JOIN live_accounts AS account ON account.id = room_account.account_id
+        WHERE room_account.room_id = NEW.room_id
+          AND account.status = 'confirmed'
+          AND account.merged_into_account_id IS NULL
+          AND account.normalized_name = normalized_alias
+        ORDER BY account.id
+        LIMIT 1;
+
+        INSERT INTO comparison_accounts (
+          room_id, primary_alias_key, primary_display_name, live_account_id
+        ) VALUES (
+          NEW.room_id,
+          normalized_alias,
+          BTRIM(NEW.account_name),
+          matched_live_account_id
+        )
+        ON CONFLICT (room_id, primary_alias_key)
+        DO UPDATE SET
+          live_account_id = COALESCE(
+            comparison_accounts.live_account_id,
+            EXCLUDED.live_account_id
+          ),
+          updated_at = NOW()
+        RETURNING id INTO comparison_account_id;
+
+        INSERT INTO comparison_account_aliases (
+          account_id, room_id, source, alias_key, alias_display_name
+        ) VALUES (
+          comparison_account_id, NEW.room_id, 'live', normalized_alias, BTRIM(NEW.account_name)
+        )
+        ON CONFLICT (room_id, source, alias_key)
+        DO UPDATE SET
+          account_id = EXCLUDED.account_id,
+          alias_display_name = EXCLUDED.alias_display_name,
+          updated_at = NOW();
+      END IF;
+
+      RETURN NEW;
+    END
+    $function$
+  `,
 ];
 
 const MIGRATION_GROUPS = [

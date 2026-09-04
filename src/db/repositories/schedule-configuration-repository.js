@@ -1,5 +1,19 @@
 const { withTransaction } = require("./transaction");
 
+function translateLiveAccountNameConflict(error) {
+  if (
+    error?.code === "23505" &&
+    error?.constraint === "live_accounts_active_normalized_name_uidx"
+  ) {
+    const conflict = new Error("账号名称已存在，请复用现有账号");
+    conflict.status = 409;
+    conflict.expose = true;
+    conflict.code = "LIVE_ACCOUNT_NAME_CONFLICT";
+    throw conflict;
+  }
+  throw error;
+}
+
 function createScheduleConfigurationRepository(pool) {
   return {
     async resolveConfirmedRoomAccount({ roomId, accountId = null, accountName = null }) {
@@ -69,17 +83,21 @@ function createScheduleConfigurationRepository(pool) {
     },
 
     async createLiveAccount({ displayName, normalizedName, status = "confirmed" }) {
-      const result = await pool.query(
-        `
-          INSERT INTO live_accounts (
-            display_name, normalized_name, status
-          )
-          VALUES ($1, $2, $3)
-          RETURNING *
-        `,
-        [displayName, normalizedName, status]
-      );
-      return result.rows[0] || null;
+      try {
+        const result = await pool.query(
+          `
+            INSERT INTO live_accounts (
+              display_name, normalized_name, status
+            )
+            VALUES ($1, $2, $3)
+            RETURNING *
+          `,
+          [displayName, normalizedName, status]
+        );
+        return result.rows[0] || null;
+      } catch (error) {
+        translateLiveAccountNameConflict(error);
+      }
     },
 
     async updateLiveAccountStatus(id, status) {
@@ -96,21 +114,25 @@ function createScheduleConfigurationRepository(pool) {
     },
 
     async renameLiveAccount({ accountId, displayName, normalizedName }) {
-      const result = await pool.query(
-        `
-          UPDATE live_accounts
-          SET
-            display_name = $2,
-            normalized_name = $3,
-            revision = revision + 1,
-            updated_at = NOW()
-          WHERE id = $1
-            AND merged_into_account_id IS NULL
-          RETURNING *
-        `,
-        [accountId, displayName, normalizedName]
-      );
-      return result.rows[0] || null;
+      try {
+        const result = await pool.query(
+          `
+            UPDATE live_accounts
+            SET
+              display_name = $2,
+              normalized_name = $3,
+              revision = revision + 1,
+              updated_at = NOW()
+            WHERE id = $1
+              AND merged_into_account_id IS NULL
+            RETURNING *
+          `,
+          [accountId, displayName, normalizedName]
+        );
+        return result.rows[0] || null;
+      } catch (error) {
+        translateLiveAccountNameConflict(error);
+      }
     },
 
     async mergeLiveAccountInto({ sourceAccountId, targetAccountId }) {

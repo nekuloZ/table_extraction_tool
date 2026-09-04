@@ -4,6 +4,7 @@ const test = require("node:test");
 const {
   createLiveComparisonChainsService,
 } = require("../src/services/live-comparison-chains-service");
+const { buildLiveChainTree } = require("../src/services/comparison/live-chain-model");
 
 function createService({ sheets = [] } = {}) {
   const calls = [];
@@ -21,6 +22,50 @@ function createService({ sheets = [] } = {}) {
     }),
   };
 }
+
+test("比较账号按归并后的稳定 ID 分组，链路仍保留历史原始名称", () => {
+  const tree = buildLiveChainTree({
+    source: "live",
+    sheets: [
+      {
+        id: 101,
+        account_id: 535,
+        comparison_account_name: "水泵小号",
+        business_date: "2026-09-01",
+        room_id: 2,
+        room_name_snapshot: "水泵1组",
+        account_name: "小号",
+        start_minute: 600,
+        end_minute: 720,
+        occurrence_state: "recorded",
+        status: "completed",
+        final_metrics: { liveRevenue: { value: 100 } },
+      },
+      {
+        id: 102,
+        account_id: 535,
+        comparison_account_name: "水泵小号",
+        business_date: "2026-09-02",
+        room_id: 2,
+        room_name_snapshot: "水泵1组",
+        account_name: "水泵小号",
+        start_minute: 600,
+        end_minute: 720,
+        occurrence_state: "recorded",
+        status: "completed",
+        final_metrics: { liveRevenue: { value: 200 } },
+      },
+    ],
+  });
+
+  assert.equal(tree.accounts.length, 1);
+  assert.equal(tree.accounts[0].accountId, 535);
+  assert.equal(tree.accounts[0].accountName, "水泵小号");
+  assert.deepEqual(
+    tree.accounts[0].dates.flatMap((date) => date.chains).map((chain) => chain.accountName),
+    ["小号", "水泵小号"]
+  );
+});
 
 test("chains 只使用已确认的实际数据单，不再把排班伪造成缺失来源", async () => {
   const { service, calls } = createService({
