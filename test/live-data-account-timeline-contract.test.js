@@ -76,7 +76,7 @@ test("直播详情只在移动端放大导航与更多操作的触控目标", ()
   assert.ok(destructive.includes('menuItemClassName = ""'));
 });
 
-test("直播与千川详情都去除章节编号，并保持统一的紧凑标题布局", () => {
+test("直播与千川详情都去除章节编号，并将场次上下文和来源卡布局对齐", () => {
   const liveDetail = source("live-data", "components", "SheetDetail.jsx");
   const qianchuanDetail = source("qianchuan-data", "components", "SheetDetail.jsx");
   const reviewPanel = source("sheets", "SheetReviewPanel.jsx");
@@ -84,7 +84,14 @@ test("直播与千川详情都去除章节编号，并保持统一的紧凑标�
   assert.doesNotMatch(liveDetail, />\s*02\s*</);
   assert.doesNotMatch(qianchuanDetail, />\s*03\s*</);
   assert.doesNotMatch(reviewPanel, />\s*01\s*</);
-  assert.ok(qianchuanDetail.includes("stackSourcePanels"));
+  assert.ok(liveDetail.includes("const contextLine = ["));
+  assert.ok(qianchuanDetail.includes("const contextLine = ["));
+  assert.ok(liveDetail.includes("实际直播场次 #${sheet.id}"));
+  assert.ok(qianchuanDetail.includes("实际直播场次 #"));
+  assert.doesNotMatch(liveDetail, /原排班未关联/);
+  assert.doesNotMatch(liveDetail, /产品待识别/);
+  assert.doesNotMatch(qianchuanDetail, /场次信息由绑定的直播数据单同步/);
+  assert.doesNotMatch(qianchuanDetail, /stackSourcePanels/);
   assert.ok(reviewPanel.includes("stackSourcePanels = false"));
   for (const detail of [liveDetail, qianchuanDetail]) {
     assert.ok(detail.includes('className="border-t border-ed-border pt-3 md:pt-4"'));

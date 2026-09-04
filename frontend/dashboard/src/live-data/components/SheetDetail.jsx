@@ -22,19 +22,6 @@ import { RevisionConflictRecovery } from "@/sheets/RevisionConflictRecovery";
 import { isSheetRevisionConflict } from "@/sheets/revisionConflict";
 import { SheetDestructiveActions } from "@/sheets/SheetDestructiveActions";
 
-function hasPlannedTimeRange(sheet) {
-  const startMinute = sheet?.plannedStartMinute;
-  const endMinute = sheet?.plannedEndMinute;
-  return (
-    startMinute !== null &&
-    startMinute !== undefined &&
-    endMinute !== null &&
-    endMinute !== undefined &&
-    Number.isFinite(Number(startMinute)) &&
-    Number.isFinite(Number(endMinute))
-  );
-}
-
 export function SheetDetail({
   sheet,
   navigation,
@@ -126,10 +113,15 @@ export function SheetDetail({
     resetDisabled,
   } = detailState;
   const reviewUnavailable = Boolean(reviewError) || !review;
-  const hasPlannedTime = hasPlannedTimeRange(sheet);
   const canDeleteCurrentActualSegment = !isReadOnly
     && canDeleteActualSegment(sheet)
     && typeof onDeleteActualSegment === "function";
+  const contextLine = [
+    sheet.accountName,
+    sheet.operatorName || "运营未填写",
+    `实际直播场次 #${sheet.id}`,
+  ]
+    .join(" · ");
 
   const handleConfirm = async () => {
     const isCurrentOperation = beginSheetOperation(
@@ -202,17 +194,7 @@ export function SheetDetail({
             <h2 className="text-xl font-bold text-ed-ink md:text-2xl">
               {sheet.hostName} · {sheet.roomName}
             </h2>
-            <p className="text-sm text-ed-muted mt-1">
-              {sheet.accountName} · {sheet.operatorName || "运营未填写"} ·{" "}
-              {sheet.productName || "产品待识别"}
-            </p>
-            <p className="mt-1 text-xs text-ed-muted">
-              第 {sheet.segmentNo || 1} 段 · 原排班 #{sheet.scheduleEntryId || "-"}
-              {hasPlannedTime
-                ? ` · 计划 ${timeRange({ startMinute: sheet.plannedStartMinute, endMinute: sheet.plannedEndMinute })}`
-                : ""}
-              {` · 实际 ${timeRange(sheet)}`}
-            </p>
+            <p className="mt-1 text-sm text-ed-muted">{contextLine}</p>
           </div>
           <div className="flex flex-col gap-2 border-t border-ed-border pt-2.5 md:flex-row md:items-center md:justify-between">
             <SheetNavigationControls {...navigation} mobileTouchTargets />

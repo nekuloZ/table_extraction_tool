@@ -101,6 +101,13 @@ export function SheetDetail({
     confirmLabel,
     resetDisabled,
   } = detailState;
+  const contextLine = [
+    sheet.accountName,
+    sheet.operatorName || "运营未填写",
+    sheet.liveDataSheetId
+      ? `实际直播场次 #${sheet.liveDataSheetId}`
+      : "实际直播场次待关联",
+  ].join(" · ");
 
   const handleConfirm = async () => {
     const isCurrentOperation = beginSheetOperation(
@@ -170,12 +177,10 @@ export function SheetDetail({
                 <StatusPill tone="warning">{readOnlyCopy.label}</StatusPill>
               )}
             </div>
-            <h2 className="text-2xl font-bold text-ed-ink">
+            <h2 className="text-xl font-bold text-ed-ink md:text-2xl">
               {sheet.hostName} · {sheet.roomName}
             </h2>
-            <p className="text-sm text-ed-muted mt-1">
-              {sheet.accountName} · {sheet.operatorName || "运营未填写"}
-            </p>
+            <p className="mt-1 text-sm text-ed-muted">{contextLine}</p>
           </div>
           <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row md:items-center">
             <SheetNavigationControls {...navigation} />
@@ -189,11 +194,6 @@ export function SheetDetail({
           <div role="status" className="mt-4 rounded-lg border border-ed-warning/30 bg-ed-warning-soft p-3 text-sm text-ed-warning">
             {readOnlyCopy.message}
           </div>
-        )}
-        {sheet.liveDataSheetId && !isReadOnly && (
-          <p className="mt-3 text-xs text-ed-muted">
-            场次信息由绑定的直播数据单同步；千川仅独立维护其原始指标、证据和备注。
-          </p>
         )}
       </div>
 
@@ -210,7 +210,6 @@ export function SheetDetail({
             targetCandidateId={targetCandidateId}
             disabled={reviewLoading}
             sourceTitle="千川插件数据"
-            stackSourcePanels
             onPrepareOcr={onPrepareOcr}
             onSubmitOcr={onSubmitOcr}
             onSubmitManual={onSubmitManual}
