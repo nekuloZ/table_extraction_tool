@@ -138,9 +138,9 @@ test("直播数据单在版本读取失败时可重试且禁止误确认，演�
   assert.match(liveView, /onReviewRetry=\{sheetReview\.refreshReview\}/);
   assert.match(liveDetail, /当前版本读取失败，指标和补录操作尚未加载/);
   assert.match(liveDetail, /重新读取/);
-  assert.match(liveDetail, /Number\.isFinite\(Number\(startMinute\)\)/);
+  assert.match(liveDetail, /实际直播场次 #\$\{sheet\.id\}/);
   assert.match(liveDetail, /disabled=\{!canConfirm \|\| saving \|\| reviewUnavailable\}/);
-  assert.doesNotMatch(liveDetail, /plannedStartMinute !== null && sheet\.plannedEndMinute !== null/);
+  assert.doesNotMatch(liveDetail, /产品待识别/);
   assert.match(demoHandlers, /onlineViewers: "下播\/接播前在线人数"/);
   assert.doesNotMatch(demoHandlers, /viewers: "累计观看人数"/);
   assert.match(demoSheets, /onlineViewers: Math\.round\(1 \+ Math\.random\(\) \* 1200\)/);

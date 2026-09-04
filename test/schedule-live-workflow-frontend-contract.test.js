@@ -58,7 +58,7 @@ test("直播数据单支持新增实际续播并独立导出实际数据", () =>
   );
   assert.match(createSegment, /expectedRevision:\s*selectedSheet\.revision/);
   assert.match(saveActualInfo, /expectedRevision:\s*selectedSheet\.revision/);
-  assert.match(detail, /第 \{sheet\.segmentNo/);
+  assert.match(detail, /实际直播场次 #\$\{sheet\.id\}/);
   assert.match(detail, /新增续播/);
   assert.match(contextDialog, /实际直播信息/);
   assert.match(contextDialog, /编辑数据单/);
@@ -102,7 +102,7 @@ test("千川单由直播数据单自动创建，页面不提供人工重绑入�
 
   assert.doesNotMatch(detail, /关联直播数据单|调整直播关联/);
   assert.doesNotMatch(view, /LiveDataSheetLinkDialog|live-data-sheet-link/);
-  assert.match(detail, /场次信息由绑定的直播数据单同步/);
+  assert.match(detail, /实际直播场次 #/);
   assert.doesNotMatch(detail, /调整千川场次信息/);
   assert.equal(
     fs.existsSync(path.join(__dirname, "..", "frontend", "dashboard", "src", "qianchuan-data", "components", "ContextDialog.jsx")),
