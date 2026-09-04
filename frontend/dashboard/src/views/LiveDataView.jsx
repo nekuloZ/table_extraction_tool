@@ -16,11 +16,16 @@ import { useSheetWeek } from "@/hooks/useSheetWeek";
 import { replaceSheetDomainContext, sheetDeepLink } from "@/hooks/sheetDeepLink";
 import { SheetWeekGrid } from "@/components/SheetWeekGrid";
 import { SheetWorkbenchView } from "@/components/SheetWorkbenchView";
+import { AccountSheetTimeline } from "@/sheets/AccountSheetTimeline";
 import {
   buildSheetWeekRoomTabs,
 } from "@/lib/sheet-week";
 import { STATUS_META } from "@/lib/metrics";
-import { buildRoomTabs } from "@/live-data/lib/sheets";
+import {
+  accountKeyOf,
+  buildLiveDataAccountTimelineRows,
+  filterSheetsForAccount,
+} from "@/live-data/lib/sheets";
 import { resolveDomainSheetContext } from "@/sheets/sheetDomainContext";
 import { Download } from "lucide-react";
 
@@ -35,6 +40,7 @@ export function LiveDataView() {
   const navigate = useNavigate();
   const [selectedDate, setSelectedDate] = useState(() => initialDeepLink.date);
   const [viewMode, setViewMode] = useState("day");
+  const [selectedWeekRoom, setSelectedWeekRoom] = useState("");
   const [pendingWeekSelection, setPendingWeekSelection] = useState(null);
   const [unresolvedOpen, setUnresolvedOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -63,8 +69,8 @@ export function LiveDataView() {
     dictionaryError,
     rooms,
     streamers,
-    selectedRoom,
-    setSelectedRoom,
+    selectedAccountKey,
+    setSelectedAccountKey,
     selectedId,
     setSelectedId,
     selectedSheet,
@@ -95,8 +101,8 @@ export function LiveDataView() {
   const currentInitialLoading = initialLoading || (!hasLoadedCurrentDate && !error);
   const isWeekView = viewMode === "week";
   const weekRoomTabs = useMemo(
-    () => buildSheetWeekRoomTabs(sheetWeek.week.days, selectedRoom),
-    [selectedRoom, sheetWeek.week.days]
+    () => buildSheetWeekRoomTabs(sheetWeek.week.days, selectedWeekRoom),
+    [selectedWeekRoom, sheetWeek.week.days]
   );
   const activeInitialLoading = isWeekView ? sheetWeek.initialLoading : currentInitialLoading;
   const activeRefreshing = isWeekView ? sheetWeek.refreshing : refreshing;
@@ -163,7 +169,8 @@ export function LiveDataView() {
       liveSheetId: initialDeepLink.liveSheetId,
       sheetId: initialDeepLink.sheetId,
     });
-    if (resolved.room) setSelectedRoom(resolved.room);
+    const resolvedSheet = day.sheets.find((sheet) => Number(sheet.id) === Number(resolved.sheetId));
+    if (resolvedSheet) setSelectedAccountKey(accountKeyOf(resolvedSheet));
     if (resolved.sheetId) handleSheetSelect(resolved.sheetId);
     setContextEmpty(resolved.match === "room_empty");
     if (resolved.match === "room_fallback") {
@@ -174,7 +181,7 @@ export function LiveDataView() {
       setFeedback({ message: "该待处理项已处理，或不在当前数据单范围。", mode: "success" });
     }
     setContextSyncReady(true);
-  }, [day.sheets, handleSheetSelect, hasLoadedCurrentDate, initialDeepLink, selectedDate, setSelectedRoom]);
+  }, [day.sheets, handleSheetSelect, hasLoadedCurrentDate, initialDeepLink, selectedDate, setSelectedAccountKey]);
 
   useEffect(() => {
     if (
@@ -191,33 +198,35 @@ export function LiveDataView() {
     if (!hasLoadedCurrentDate || !contextSyncReady) return;
     replaceSheetDomainContext({
       date: selectedDate,
-      room: selectedRoom,
+      room: selectedSheet?.roomName || initialDeepLink.room || "",
       liveSheetId: selectedSheet?.id,
     });
-  }, [contextSyncReady, hasLoadedCurrentDate, selectedDate, selectedRoom, selectedSheet?.id]);
+  }, [contextSyncReady, hasLoadedCurrentDate, initialDeepLink.room, selectedDate, selectedSheet?.id, selectedSheet?.roomName]);
 
   useEffect(() => {
     if (!isWeekView || !weekRoomTabs.length) return;
-    setSelectedRoom((current) =>
+    setSelectedWeekRoom((current) =>
       current || weekRoomTabs[0].roomName
     );
-  }, [isWeekView, setSelectedRoom, weekRoomTabs]);
+  }, [isWeekView, weekRoomTabs]);
 
-  const visibleDaySheets = useMemo(
-    () =>
-      selectedRoom
-        ? day.sheets.filter((sheet) => sheet.roomName === selectedRoom)
-        : day.sheets,
-    [day.sheets, selectedRoom]
+  const accountTimelineRows = useMemo(
+    () => buildLiveDataAccountTimelineRows(day.sheets),
+    [day.sheets]
   );
 
-  const handleDayRoomChange = useCallback(
-    (roomName) => {
-      setSelectedRoom(roomName);
+  const visibleDaySheets = useMemo(
+    () => filterSheetsForAccount(day.sheets, selectedAccountKey),
+    [day.sheets, selectedAccountKey]
+  );
+
+  const handleDayAccountSheetSelect = useCallback(
+    (sheet) => {
+      setSelectedAccountKey(accountKeyOf(sheet));
       setContextEmpty(false);
-      setSelectedId(day.sheets.find((sheet) => sheet.roomName === roomName)?.id ?? null);
+      handleSheetSelect(sheet.id);
     },
-    [day.sheets, setSelectedId, setSelectedRoom]
+    [handleSheetSelect, setSelectedAccountKey]
   );
 
   const handleMobileBack = () => {
@@ -227,7 +236,6 @@ export function LiveDataView() {
     });
   };
 
-  const roomTabs = buildRoomTabs(day.sheets, selectedRoom);
   const navigationSheets = visibleDaySheets;
   const navigation = useSheetNavigation({
     sheets: navigationSheets,
@@ -302,10 +310,14 @@ export function LiveDataView() {
   }, [refreshDictionaries]);
 
   const handleWeekSheetSelect = useCallback((businessDate, sheetId) => {
+    const weekSheet = sheetWeek.week.days
+      .flatMap((dayItem) => dayItem.sheets || [])
+      .find((sheet) => Number(sheet.id) === Number(sheetId));
+    if (weekSheet) setSelectedAccountKey(accountKeyOf(weekSheet));
     setPendingWeekSelection({ businessDate, sheetId });
     setSelectedDate(businessDate);
     setViewMode("day");
-  }, []);
+  }, [setSelectedAccountKey, sheetWeek.week.days]);
 
   const handleDeleteActualSegment = async (sheet) => {
     if (!window.confirm(`确定删除第 ${sheet.segmentNo} 段续播数据单吗？关联的千川续播数据也会删除。`)) return;
@@ -320,6 +332,7 @@ export function LiveDataView() {
   return (
     <Layout>
       <SheetWorkbenchView
+        pageFlow={!isWeekView}
         header={{
           eyebrow: `直播模块 · ${isWeekView ? "每周数据单" : "每日数据单"}`,
           title: "直播数据",
@@ -364,13 +377,26 @@ export function LiveDataView() {
         }}
         roomNavigation={{
           weekRoomTabs,
-          selectedRoom,
+          selectedRoom: selectedWeekRoom,
           selectedSheet,
           domain: "live",
-          onWeekRoomChange: setSelectedRoom,
-          dayRoomTabs: roomTabs,
-          onDayRoomChange: handleDayRoomChange,
+          domainRoom: selectedSheet?.roomName || initialDeepLink.room || "",
+          onWeekRoomChange: setSelectedWeekRoom,
         }}
+        dayScopeNavigation={
+          <AccountSheetTimeline
+            businessDate={selectedDate}
+            rows={accountTimelineRows}
+            selectedId={selectedId}
+            onSelectSheet={handleDayAccountSheetSelect}
+            statusMeta={STATUS_META}
+            initialLoading={currentInitialLoading}
+            loadError={!hasLoadedCurrentDate ? error : null}
+            onRetry={handleRefresh}
+            showHeader={false}
+            scrollableHeightClassName="max-h-[11.25rem]"
+          />
+        }
         content={{
           weekGrid: (
             <SheetWeekGrid
@@ -378,12 +404,12 @@ export function LiveDataView() {
               title="直播数据"
               statusMeta={STATUS_META}
               initialLoading={sheetWeek.initialLoading}
-              selectedRoom={selectedRoom}
+              selectedRoom={selectedWeekRoom}
               onSelectSheet={handleWeekSheetSelect}
             />
           ),
           dayContent: (
-            <div className="flex min-h-[40rem] flex-1 flex-col overflow-hidden rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
+            <div className="flex min-h-[40rem] flex-1 flex-col overflow-visible rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
               <SheetList
                 sheets={visibleDaySheets}
                 issues={day.issues}
@@ -398,7 +424,7 @@ export function LiveDataView() {
                 onDelete={handleDeleteActualSegment}
                 businessDate={selectedDate}
                 emptyTitle={contextEmpty ? "本场/当天暂无直播数据" : undefined}
-                emptyDescription={contextEmpty ? "该房间当天没有可继续核对的直播数据单。" : undefined}
+                emptyDescription={contextEmpty ? "该场次所在账号当天没有可继续核对的直播数据单。" : undefined}
               />
               <SheetDetail
                 sheet={sheetReview.reviewSheet}
@@ -426,6 +452,7 @@ export function LiveDataView() {
                 onRefreshAfterConflict={sheetReview.refreshAfterConflict}
                 onRevisionConflict={sheetReview.reportRevisionConflict}
                 mobileActive={mobilePane === "detail"}
+                contentFlow
                 onMobileBack={handleMobileBack}
                 mobileBackRef={detailFocusRef}
               />

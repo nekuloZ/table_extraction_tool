@@ -9,8 +9,11 @@ export function SheetNavigationControls({
   goNext,
   canGoNextActionable = false,
   goNextActionable,
+  mobileTouchTargets = false,
 }) {
   if (!total || index < 0) return null;
+
+  const touchTargetClass = mobileTouchTargets ? "h-11 md:h-8" : "h-8";
 
   return (
     <div
@@ -27,7 +30,7 @@ export function SheetNavigationControls({
         title="上一条（Alt + ↑）"
         aria-label="上一条"
         aria-keyshortcuts="Alt+ArrowUp"
-        className="inline-flex h-8 items-center justify-center gap-1 rounded px-2 text-xs font-medium text-ed-ink hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted disabled:hover:bg-transparent focus:outline-none focus:ring-2 focus:ring-ed-primary/30"
+        className={`inline-flex ${touchTargetClass} items-center justify-center gap-1 rounded px-2 text-xs font-medium text-ed-ink hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted disabled:hover:bg-transparent focus:outline-none focus:ring-2 focus:ring-ed-primary/30`}
       >
         <ChevronUp className="h-4 w-4" />
         上一条
@@ -39,7 +42,7 @@ export function SheetNavigationControls({
         title="下一条（Alt + ↓）"
         aria-label="下一条"
         aria-keyshortcuts="Alt+ArrowDown"
-        className="inline-flex h-8 items-center justify-center gap-1 rounded px-2 text-xs font-medium text-ed-ink hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted disabled:hover:bg-transparent focus:outline-none focus:ring-2 focus:ring-ed-primary/30"
+        className={`inline-flex ${touchTargetClass} items-center justify-center gap-1 rounded px-2 text-xs font-medium text-ed-ink hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted disabled:hover:bg-transparent focus:outline-none focus:ring-2 focus:ring-ed-primary/30`}
       >
         <ChevronDown className="h-4 w-4" />
         下一条
@@ -50,7 +53,7 @@ export function SheetNavigationControls({
         disabled={!canGoNextActionable}
         title={canGoNextActionable ? "前往当前范围内下一条待处理数据单" : "当前范围内没有下一条待处理数据单"}
         aria-label="下一条待处理"
-        className="inline-flex h-8 items-center justify-center gap-1 rounded px-2 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted disabled:hover:bg-transparent focus:outline-none focus:ring-2 focus:ring-ed-primary/30"
+        className={`inline-flex ${touchTargetClass} items-center justify-center gap-1 rounded px-2 text-xs font-semibold text-ed-primary hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted disabled:hover:bg-transparent focus:outline-none focus:ring-2 focus:ring-ed-primary/30`}
       >
         下一条待处理
       </button>

@@ -116,6 +116,8 @@ export function SheetWorkbenchView({
   header,
   notices = {},
   roomNavigation,
+  dayScopeNavigation = null,
+  pageFlow = false,
   content,
 }) {
   const {
@@ -153,6 +155,7 @@ export function SheetWorkbenchView({
     selectedRoom,
     selectedSheet = null,
     domain,
+    domainRoom = selectedRoom,
     onWeekRoomChange,
     dayRoomTabs = [],
     onDayRoomChange,
@@ -175,7 +178,7 @@ export function SheetWorkbenchView({
     isWeekView,
   });
   return (
-    <SheetWorkbenchFrame>
+    <SheetWorkbenchFrame pageFlow={pageFlow}>
       <header className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <div>
@@ -280,7 +283,7 @@ export function SheetWorkbenchView({
 
       <DataSheetDomainTabs
         businessDate={selectedDate}
-        selectedRoom={selectedRoom}
+        selectedRoom={domainRoom}
         selectedSheet={selectedSheet}
         domain={domain}
       />
@@ -299,14 +302,18 @@ export function SheetWorkbenchView({
           <div className="flex-1 overflow-hidden">{weekGrid}</div>
         </>
       ) : (
-        <>
-          <RoomTabPills
-            tabs={dayRoomTabs}
-            selectedRoom={selectedRoom}
-            onSelect={onDayRoomChange}
-          />
-          {dayContent}
-        </>
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          {dayScopeNavigation || (
+            <RoomTabPills
+              tabs={dayRoomTabs}
+              selectedRoom={selectedRoom}
+              onSelect={onDayRoomChange}
+            />
+          )}
+          <div className={`flex min-h-[40rem] flex-col ${pageFlow ? "" : "flex-1 lg:min-h-0"}`}>
+            {dayContent}
+          </div>
+        </div>
       )}
     </SheetWorkbenchFrame>
   );

@@ -62,6 +62,7 @@ export function SheetDetail({
   mobileActive,
   onMobileBack,
   mobileBackRef,
+  contentFlow = false,
 }) {
   const [feedback, setFeedback] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -169,18 +170,18 @@ export function SheetDetail({
   };
 
   return (
-    <section className={`${mobileActive ? "flex" : "hidden"} h-full min-w-0 flex-1 flex-col overflow-hidden lg:flex`}>
-      <div className="border-b border-ed-border bg-ed-surface/60 p-4 md:p-6">
+    <section className={`${mobileActive ? "flex" : "hidden"} min-w-0 flex-1 flex-col lg:flex ${contentFlow ? "" : "h-full overflow-hidden"}`}>
+      <div className="border-b border-ed-border bg-ed-surface/60 p-3 md:p-4">
         <button
           ref={mobileBackRef}
           type="button"
           onClick={onMobileBack}
-          className="mb-3 inline-flex items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm font-medium text-ed-ink lg:hidden"
+          className="mb-2 inline-flex min-h-11 items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-2.5 text-sm font-medium text-ed-ink lg:hidden"
         >
           <ArrowLeft className="h-4 w-4" />
           返回数据单列表
         </button>
-        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 md:gap-4">
+        <div className="flex min-w-0 flex-col gap-2">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="text-sm font-medium text-ed-primary">
@@ -191,7 +192,7 @@ export function SheetDetail({
                 <StatusPill tone="warning">{isScheduleOrphaned ? "排班已删除" : "历史只读"}</StatusPill>
               )}
             </div>
-            <h2 className="text-2xl font-bold text-ed-ink">
+            <h2 className="text-xl font-bold text-ed-ink md:text-2xl">
               {sheet.hostName} · {sheet.roomName}
             </h2>
             <p className="text-sm text-ed-muted mt-1">
@@ -206,33 +207,37 @@ export function SheetDetail({
               {` · 实际 ${timeRange(sheet)}`}
             </p>
           </div>
-          <div className="flex w-full flex-col gap-2 md:w-auto md:flex-row md:items-center">
-            <SheetNavigationControls {...navigation} />
-            <Button
-              variant="secondary"
-              icon={Edit}
-              onClick={onContextOpen}
-              disabled={isReadOnly}
-              className="shrink-0 w-full md:w-auto"
-            >
-              编辑数据单
-            </Button>
-            <Button
-              variant="secondary"
-              icon={GitBranchPlus}
-              onClick={onActualSegmentOpen}
-              disabled={isReadOnly || !sheet.contextOverridden}
-              title={sheet.contextOverridden ? "新增同一排班下的续播实际数据单" : "请先保存本段实际结束时间"}
-              className="shrink-0 w-full md:w-auto"
-            >
-              新增续播
-            </Button>
-            <SheetDestructiveActions
-              onMarkNotStarted={onNotStartedOpen}
-              markNotStartedDisabled={notStartedDisabled}
-              onReset={handleReset}
-              resetDisabled={resetDisabled}
-            />
+          <div className="flex flex-col gap-2 border-t border-ed-border pt-2.5 md:flex-row md:items-center md:justify-between">
+            <SheetNavigationControls {...navigation} mobileTouchTargets />
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 md:flex md:items-center">
+              <Button
+                variant="secondary"
+                icon={Edit}
+                onClick={onContextOpen}
+                disabled={isReadOnly}
+                className="min-h-11 shrink-0 w-full md:min-h-10 md:w-auto"
+              >
+                编辑数据单
+              </Button>
+              <Button
+                variant="secondary"
+                icon={GitBranchPlus}
+                onClick={onActualSegmentOpen}
+                disabled={isReadOnly || !sheet.contextOverridden}
+                title={sheet.contextOverridden ? "新增同一排班下的续播实际数据单" : "请先保存本段实际结束时间"}
+                className="min-h-11 shrink-0 w-full md:min-h-10 md:w-auto"
+              >
+                新增续播
+              </Button>
+              <SheetDestructiveActions
+                onMarkNotStarted={onNotStartedOpen}
+                markNotStartedDisabled={notStartedDisabled}
+                onReset={handleReset}
+                resetDisabled={resetDisabled}
+                triggerClassName="h-11 w-11 md:h-10 md:w-10"
+                menuItemClassName="min-h-11 md:min-h-0"
+              />
+            </div>
           </div>
         </div>
 
@@ -260,7 +265,7 @@ export function SheetDetail({
         onRefresh={onRefreshAfterConflict}
       />
 
-      <div className="flex-1 overflow-auto p-4 md:p-6 space-y-5 md:space-y-6 min-h-0">
+      <div className={`p-4 md:p-6 space-y-5 md:space-y-6 ${contentFlow ? "" : "flex-1 min-h-0 overflow-auto"}`}>
         {reviewError ? (
           <div
             role="alert"
@@ -340,7 +345,7 @@ export function SheetDetail({
             onClick={handleConfirm}
             disabled={!canConfirm || saving || reviewUnavailable}
             loading={saving}
-            className="w-full sm:w-auto"
+            className="min-h-11 w-full sm:min-h-10 sm:w-auto"
           >
             {confirmLabel}
           </Button>

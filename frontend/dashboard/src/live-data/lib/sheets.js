@@ -41,50 +41,86 @@ export function buildDayProgress(sheets = []) {
           : `还有 ${remaining} 条数据单需要处理`,
   };
 }
-export function listSheetRooms(sheets = []) {
-  return [
-    ...new Set(
-      listVisibleLiveDataSheets(sheets)
-        .map((sheet) => sheet.roomName)
-        .filter(Boolean)
-    ),
-  ];
+
+function normalizedText(value) {
+  return String(value || "").trim();
 }
 
-export function buildRoomTabs(sheets = [], selectedRoom = "") {
-  const counts = new Map();
+function stablePositiveId(value) {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+// accountId 是当前模型的主身份。旧数据缺少 accountId 时，不能仅凭同名账号跨直播间合并，
+// 因此退回到直播间与账号名称的组合键，保留审计边界。
+export function accountKeyOf(sheet = {}) {
+  const accountId = stablePositiveId(sheet.accountId ?? sheet.account_id);
+  if (accountId !== null) return `account:${accountId}`;
+
+  const roomId = stablePositiveId(sheet.roomId ?? sheet.room_id);
+  const roomScope = roomId !== null
+    ? `room:${roomId}`
+    : `room-name:${normalizedText(sheet.roomName) || "unresolved"}`;
+  return `legacy:${roomScope}\u0000${normalizedText(sheet.accountName) || "账号未确认"}`;
+}
+
+export function accountLabelOf(sheet = {}) {
+  return normalizedText(sheet.accountName) || "账号未确认";
+}
+
+export function buildLiveDataAccountTimelineRows(sheets = []) {
+  const rows = new Map();
   for (const sheet of listVisibleLiveDataSheets(sheets)) {
-    if (!sheet.roomName) continue;
-    counts.set(sheet.roomName, (counts.get(sheet.roomName) || 0) + 1);
+    const accountKey = accountKeyOf(sheet);
+    const row = rows.get(accountKey) || {
+      accountKey,
+      accountId: stablePositiveId(sheet.accountId ?? sheet.account_id),
+      accountName: accountLabelOf(sheet),
+      sheets: [],
+    };
+    row.sheets.push(sheet);
+    rows.set(accountKey, row);
   }
-  if (selectedRoom && !counts.has(selectedRoom)) {
-    counts.set(selectedRoom, 0);
-  }
-  return [...counts.entries()].map(([roomName, count]) => ({ roomName, count }));
+
+  return [...rows.values()]
+    .map((row) => ({
+      ...row,
+      sheets: [...row.sheets].sort((left, right) => (
+        Number(left.startMinute) - Number(right.startMinute)
+        || Number(left.endMinute) - Number(right.endMinute)
+        || Number(left.id) - Number(right.id)
+      )),
+    }))
+    .sort((left, right) => (
+      left.accountName.localeCompare(right.accountName, "zh-CN")
+      || left.accountKey.localeCompare(right.accountKey)
+    ));
 }
 
-export function chooseSelectedRoom(sheets = [], previousRoom = "") {
-  const rooms = listSheetRooms(sheets);
-  if (previousRoom && rooms.includes(previousRoom)) return previousRoom;
-  return rooms[0] || "";
+export function chooseSelectedAccountKey(sheets = [], previousAccountKey = "") {
+  const rows = buildLiveDataAccountTimelineRows(sheets);
+  if (previousAccountKey && rows.some((row) => row.accountKey === previousAccountKey)) {
+    return previousAccountKey;
+  }
+  return rows[0]?.accountKey || "";
 }
 
 export function chooseSelectedSheetId(
   sheets = [],
   previousId = null,
-  { preserveSelection = true, selectedRoom = "" } = {}
+  { preserveSelection = true, selectedAccountKey = "" } = {}
 ) {
-  const scopedSheets = filterSheetsForRoom(sheets, selectedRoom);
+  const scopedSheets = filterSheetsForAccount(sheets, selectedAccountKey);
   const stillExists = scopedSheets.some((sheet) => Number(sheet.id) === Number(previousId));
   if (preserveSelection && stillExists) return previousId;
   const unfinished = scopedSheets.find((sheet) => !isProcessedSheet(sheet));
   return unfinished?.id ?? scopedSheets[0]?.id ?? null;
 }
 
-export function filterSheetsForRoom(sheets = [], selectedRoom = "") {
+export function filterSheetsForAccount(sheets = [], selectedAccountKey = "") {
   const visibleSheets = listVisibleLiveDataSheets(sheets);
-  return selectedRoom
-    ? visibleSheets.filter((sheet) => sheet.roomName === selectedRoom)
+  return selectedAccountKey
+    ? visibleSheets.filter((sheet) => accountKeyOf(sheet) === selectedAccountKey)
     : visibleSheets;
 }
 
@@ -100,9 +136,9 @@ export function listHostsForSheets(sheets = []) {
 
 export function filterSheets(
   sheets = [],
-  { selectedRoom = "", hostFilter = "", statusFilter = "" } = {}
+  { selectedAccountKey = "", hostFilter = "", statusFilter = "" } = {}
 ) {
-  return filterSheetsForRoom(sheets, selectedRoom).filter(
+  return filterSheetsForAccount(sheets, selectedAccountKey).filter(
     (sheet) =>
       (!hostFilter || sheet.hostName === hostFilter) &&
       (!statusFilter || sheet.status === statusFilter)
@@ -111,15 +147,20 @@ export function filterSheets(
 
 export function buildSheetListModel(
   sheets = [],
-  { selectedRoom = "", hostFilter = "", statusFilter = "" } = {}
+  { selectedAccountKey = "", hostFilter = "", statusFilter = "" } = {}
 ) {
-  const roomSheets = filterSheetsForRoom(sheets, selectedRoom);
+  const accountSheets = filterSheetsForAccount(sheets, selectedAccountKey);
   return {
-    progress: buildDayProgress(roomSheets),
-    rooms: listSheetRooms(sheets),
-    hosts: listHostsForSheets(roomSheets),
+    progress: buildDayProgress(accountSheets),
+    accounts: buildLiveDataAccountTimelineRows(sheets).map(({ accountKey, accountId, accountName, sheets: rowSheets }) => ({
+      accountKey,
+      accountId,
+      accountName,
+      count: rowSheets.length,
+    })),
+    hosts: listHostsForSheets(accountSheets),
     filteredSheets: filterSheets(sheets, {
-      selectedRoom,
+      selectedAccountKey,
       hostFilter,
       statusFilter,
     }),

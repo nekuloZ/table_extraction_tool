@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import {
-  chooseSelectedRoom,
+  chooseSelectedAccountKey,
   chooseSelectedSheetId,
   listVisibleLiveDataSheets,
 } from "@/live-data/lib/sheets";
@@ -24,9 +24,9 @@ export function useSheets(selectedDate) {
   const [rooms, setRooms] = useState([]);
   const [streamers, setStreamers] = useState([]);
   const [dictionaryError, setDictionaryError] = useState(null);
-  const [selectedRoom, setSelectedRoom] = useState("");
-  const selectedRoomRef = useRef(selectedRoom);
-  selectedRoomRef.current = selectedRoom;
+  const [selectedAccountKey, setSelectedAccountKey] = useState("");
+  const selectedAccountKeyRef = useRef(selectedAccountKey);
+  selectedAccountKeyRef.current = selectedAccountKey;
   const [selectedId, setSelectedId] = useState(null);
   const activeSheetContextRef = useRef({ date: selectedDate, sheetId: selectedId });
   activeSheetContextRef.current = { date: selectedDate, sheetId: selectedId };
@@ -76,13 +76,13 @@ export function useSheets(selectedDate) {
         const sheets = listVisibleLiveDataSheets(result.data.sheets || []);
         const issues = result.data.issues || [];
         const businessDate = result.data.businessDate || selectedDate;
-        const nextSelectedRoom = chooseSelectedRoom(sheets, selectedRoomRef.current);
-        setSelectedRoom(nextSelectedRoom);
+        const nextSelectedAccountKey = chooseSelectedAccountKey(sheets, selectedAccountKeyRef.current);
+        setSelectedAccountKey(nextSelectedAccountKey);
         setDay({ businessDate, sheets, issues, integrity: result.data.integrity || null });
         setSelectedId((prev) =>
           chooseSelectedSheetId(sheets, prev, {
             preserveSelection,
-            selectedRoom: nextSelectedRoom,
+            selectedAccountKey: nextSelectedAccountKey,
           })
         );
         loadedDateRef.current = selectedDate;
@@ -258,8 +258,8 @@ export function useSheets(selectedDate) {
     dictionaryError,
     rooms,
     streamers,
-    selectedRoom,
-    setSelectedRoom,
+    selectedAccountKey,
+    setSelectedAccountKey,
     selectedId,
     setSelectedId,
     selectedSheet,

@@ -5,6 +5,8 @@ export function SheetDestructiveActions({
   markNotStartedDisabled = false,
   onReset,
   resetDisabled = false,
+  triggerClassName = "",
+  menuItemClassName = "",
 }) {
   const hasMarkNotStarted = typeof onMarkNotStarted === "function";
   const hasReset = typeof onReset === "function";
@@ -15,7 +17,7 @@ export function SheetDestructiveActions({
       <summary
         title={hasMarkNotStarted ? "更多操作：标记未开播、重置清零" : "更多操作：重置清零"}
         aria-label={hasMarkNotStarted ? "更多操作：标记未开播、重置清零" : "更多操作：重置清零"}
-        className="flex h-10 w-10 cursor-pointer list-none items-center justify-center rounded-lg border border-ed-border bg-ed-surface text-ed-ink transition-colors hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus [&::-webkit-details-marker]:hidden"
+        className={`flex h-10 w-10 ${triggerClassName} cursor-pointer list-none items-center justify-center rounded-lg border border-ed-border bg-ed-surface text-ed-ink transition-colors hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus [&::-webkit-details-marker]:hidden`}
       >
         <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
       </summary>
@@ -26,7 +28,7 @@ export function SheetDestructiveActions({
             role="menuitem"
             onClick={onMarkNotStarted}
             disabled={markNotStartedDisabled}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ed-ink hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted"
+            className={`flex w-full ${menuItemClassName} items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ed-ink hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted`}
           >
             <XCircle className="h-4 w-4" aria-hidden="true" />
             标记未开播
@@ -38,7 +40,7 @@ export function SheetDestructiveActions({
             role="menuitem"
             onClick={onReset}
             disabled={resetDisabled}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ed-danger hover:bg-ed-danger-soft disabled:cursor-not-allowed disabled:text-ed-muted"
+            className={`flex w-full ${menuItemClassName} items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-ed-danger hover:bg-ed-danger-soft disabled:cursor-not-allowed disabled:text-ed-muted`}
           >
             <RotateCcw className="h-4 w-4" aria-hidden="true" />
             重置清零

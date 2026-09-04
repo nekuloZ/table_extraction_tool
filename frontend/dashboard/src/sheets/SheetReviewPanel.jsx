@@ -138,29 +138,27 @@ export function SheetReviewPanel({
 
   return (
     <section aria-label="数据来源与版本" className="border-y border-ed-border bg-ed-surface">
-      <div className="flex items-center justify-between gap-3 border-b border-ed-border px-3 py-3 md:px-4">
-        <div className="flex items-center gap-2">
-          <span className="flex h-6 w-6 items-center justify-center rounded bg-ed-surface-soft text-xs font-bold text-ed-ink">01</span>
-          <div>
-            <h3 className="text-base font-bold text-ed-ink">数据来源</h3>
-            <p className="text-xs text-ed-muted">先确认采用版本，再核对指标。</p>
-          </div>
+      <div className="flex items-center justify-between gap-3 border-b border-ed-border px-3 py-2.5 md:px-4">
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded bg-ed-surface-soft text-[10px] font-bold text-ed-ink">01</span>
+          <h3 className="shrink-0 text-sm font-bold text-ed-ink">数据来源</h3>
+          <p className="truncate text-xs text-ed-muted">先确认采用版本，再核对指标。</p>
         </div>
         {readOnly ? <span className="inline-flex items-center gap-1 rounded bg-ed-warning-soft px-2 py-1 text-xs font-semibold text-ed-warning"><CircleSlash className="h-3.5 w-3.5" />历史只读</span> : null}
       </div>
 
-      <div className="grid gap-3 p-3 md:grid-cols-[minmax(0,1.7fr)_minmax(360px,1fr)] md:p-4">
-        <article className="rounded-lg border border-ed-border bg-ed-surface-soft p-3 md:p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="grid gap-2 p-2 md:grid-cols-[minmax(0,1.7fr)_minmax(360px,1fr)] md:p-3">
+        <article className="rounded-lg border border-ed-border bg-ed-surface-soft p-3">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <p className="text-sm font-bold text-ed-ink">{source.title} · 当前版本</p>
               <p className="mt-1 text-xs text-ed-muted">{review.currentVersion ? `${versionCaption(review.currentVersion, "当前版本")} · ${source.caption}` : source.caption}</p>
             </div>
             <span className={`rounded px-2 py-1 text-xs font-semibold ${source.tone === "success" ? "bg-ed-success-soft text-ed-success" : "bg-ed-warning-soft text-ed-warning"}`}>{source.label}</span>
           </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <a href="#metric-ledger" className="inline-flex h-8 items-center rounded-md bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink shadow-sm ring-1 ring-ed-border hover:bg-ed-canvas">查看当前版本</a>
-            <button type="button" onClick={() => setHistoryOpen(true)} className="inline-flex h-8 items-center rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink hover:bg-ed-canvas">查看版本差异</button>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <a href="#metric-ledger" className="inline-flex h-7 items-center rounded-md bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink shadow-sm ring-1 ring-ed-border hover:bg-ed-canvas">查看当前版本</a>
+            <button type="button" onClick={() => setHistoryOpen(true)} className="inline-flex h-7 items-center rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink hover:bg-ed-canvas">查看版本差异</button>
           </div>
         </article>
 

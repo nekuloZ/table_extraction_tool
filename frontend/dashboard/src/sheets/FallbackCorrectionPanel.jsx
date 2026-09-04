@@ -56,14 +56,14 @@ export function FallbackCorrectionPanel({
       );
     }
     return (
-      <div className="grid min-h-full grid-cols-1 overflow-hidden rounded-lg border border-ed-border bg-ed-surface sm:grid-cols-2">
-        <button type="button" disabled={disabled} onClick={() => setMode("ocr")} className="min-h-24 border-b border-ed-border p-3 text-left transition-colors hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:opacity-50 sm:border-b-0 sm:border-r">
+      <div className="grid grid-cols-1 overflow-hidden rounded-lg border border-ed-border bg-ed-surface sm:grid-cols-2">
+        <button type="button" disabled={disabled} onClick={() => setMode("ocr")} className="border-b border-ed-border p-2.5 text-left transition-colors hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:opacity-50 sm:border-b-0 sm:border-r">
           <span className="block text-sm font-semibold text-ed-ink">OCR 辅助</span>
-          <span className="mt-1 block text-xs leading-5 text-ed-muted">已有截图但插件异常时，提取为新候选。</span>
+          <span className="mt-0.5 block text-xs leading-4 text-ed-muted">已有截图但插件异常时，提取为新候选。</span>
         </button>
-        <button type="button" disabled={disabled} onClick={() => setMode("manual")} className="min-h-24 p-3 text-left transition-colors hover:bg-ed-warning-soft/45 disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="button" disabled={disabled} onClick={() => setMode("manual")} className="p-2.5 text-left transition-colors hover:bg-ed-warning-soft/45 disabled:cursor-not-allowed disabled:opacity-50">
           <span className="block text-sm font-semibold text-ed-ink">人工补录 / 字段修正</span>
-          <span className="mt-1 block text-xs leading-5 text-ed-muted">截图缺失时补录，或只修正一个来源字段；需填写原因。</span>
+          <span className="mt-0.5 block text-xs leading-4 text-ed-muted">截图缺失时补录，或只修正一个来源字段；需填写原因。</span>
         </button>
         <p className="col-span-full border-t border-ed-info/30 bg-ed-info-soft px-3 py-2 text-xs text-ed-info">不会覆盖已采用版本；每次补录都会保留来源与版本。</p>
       </div>

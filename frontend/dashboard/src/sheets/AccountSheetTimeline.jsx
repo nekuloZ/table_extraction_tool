@@ -1,0 +1,208 @@
+import { useEffect, useMemo, useState } from "react";
+import { sheetStatusPresentation } from "@/components/SheetStatusPresentation";
+import { minuteLabel, timeRange } from "@/lib/date";
+import {
+  buildSheetTimelinePlacement,
+  currentTimelineMinute,
+  DATA_SHEET_TIMELINE_LABEL_TICKS,
+  DATA_SHEET_TIMELINE_TICKS,
+  timelinePosition,
+} from "@/sheets/accountTimeline";
+
+function TimelineLoadingState() {
+  return (
+    <div className="space-y-px border border-ed-border bg-ed-border" aria-label="正在加载账号直播链">
+      {[1, 2, 3].map((key) => (
+        <div key={key} className="grid min-w-[900px] grid-cols-[10rem_minmax(720px,1fr)] bg-ed-surface">
+          <div className="border-r border-ed-border p-3">
+            <div className="h-3 w-16 animate-pulse rounded bg-ed-surface-soft" />
+          </div>
+          <div className="relative h-14">
+            <div className="absolute left-[18%] top-2 h-9 w-40 animate-pulse rounded bg-ed-surface-soft" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TimelineLoadErrorState({ onRetry }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-3 border border-ed-danger/35 bg-ed-danger-soft px-4 py-3 text-sm text-ed-danger"
+    >
+      <div>
+        <strong className="block font-semibold">直播数据读取失败</strong>
+        <span className="mt-0.5 block text-xs text-ed-ink-soft">账号直播链暂不可用，请重新读取后再继续操作。</span>
+      </div>
+      <button
+        type="button"
+        onClick={() => void onRetry?.().catch(() => {})}
+        disabled={!onRetry}
+        className="inline-flex min-h-11 items-center justify-center rounded-md border border-ed-danger/35 bg-ed-surface px-3 text-xs font-semibold text-ed-danger hover:bg-ed-danger-soft disabled:cursor-not-allowed disabled:text-ed-muted md:min-h-8"
+      >
+        重新读取
+      </button>
+    </div>
+  );
+}
+
+function segmentClassName({ selected, tone }) {
+  const toneClass = {
+    success: "border-ed-success/55 bg-ed-success-soft text-ed-ink",
+    warning: "border-ed-warning/55 bg-ed-warning-soft text-ed-ink",
+    danger: "border-ed-danger/55 bg-ed-danger-soft text-ed-ink",
+    info: "border-ed-info/55 bg-ed-info-soft text-ed-ink",
+  }[tone] || "border-ed-border bg-ed-surface-soft text-ed-ink";
+  return `absolute top-0.5 z-10 flex h-11 min-w-11 items-center overflow-hidden rounded-md border px-2 text-left text-xs shadow-sm transition-colors hover:z-20 hover:brightness-95 focus-visible:z-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus md:top-1 md:h-10 md:min-w-10 ${toneClass} ${
+    selected ? "ring-2 ring-ed-primary ring-offset-1 ring-offset-ed-surface" : ""
+  }`;
+}
+
+function timelineTickClassName(index) {
+  const baseClassName = "absolute top-1.5 font-mono text-[11px] tabular-nums";
+  if (index === 0) return `${baseClassName} translate-x-0`;
+  if (index === DATA_SHEET_TIMELINE_LABEL_TICKS.length - 1) return `${baseClassName} -translate-x-full`;
+  return `${baseClassName} -translate-x-1/2`;
+}
+
+export function AccountSheetTimeline({
+  businessDate,
+  rows = [],
+  selectedId = null,
+  onSelectSheet,
+  statusMeta,
+  initialLoading = false,
+  loadError = null,
+  onRetry,
+  title = "账号直播链",
+  showHeader = true,
+  scrollableHeightClassName = "",
+}) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const currentMinute = useMemo(
+    () => currentTimelineMinute(businessDate, now),
+    [businessDate, now]
+  );
+  const currentPosition = timelinePosition(currentMinute);
+
+  const duplicateAccountNames = useMemo(() => {
+    const counts = rows.reduce((result, row) => result.set(row.accountName, (result.get(row.accountName) || 0) + 1), new Map());
+    return new Set([...counts].filter(([, count]) => count > 1).map(([accountName]) => accountName));
+  }, [rows]);
+  return (
+    <section className="overflow-hidden rounded-lg border border-ed-border bg-ed-surface" aria-label={title}>
+      {showHeader ? (
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-ed-border px-3 py-2.5 md:px-4">
+        <div>
+          <h2 id="live-data-account-timeline-title" className="text-sm font-semibold text-ed-ink">{title}</h2>
+          <p className="mt-0.5 text-xs text-ed-muted">按账号展示当天全部直播数据单；纵线每 15 分钟，点击场次定位数据单。</p>
+        </div>
+        {currentMinute !== null ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-ed-danger-soft px-2 py-1 font-mono text-xs font-semibold tabular-nums text-ed-danger">
+            <i className="h-2 w-2 rounded-full bg-ed-danger" aria-hidden="true" />
+            当前 {minuteLabel(currentMinute)}
+          </span>
+        ) : null}
+      </header>
+      ) : null}
+
+      <div className={`overflow-auto ${scrollableHeightClassName}`} tabIndex="0" aria-label="按账号查看直播数据单时间轴">
+        {initialLoading ? <TimelineLoadingState /> : loadError ? <TimelineLoadErrorState onRetry={onRetry} /> : rows.length === 0 ? (
+          <p className="px-4 py-6 text-center text-sm text-ed-muted">当天没有可显示的直播数据单。</p>
+        ) : (
+          <div className="min-w-[900px]">
+            <div className="sticky top-0 z-30 grid grid-cols-[10rem_minmax(720px,1fr)] border-b border-ed-border bg-ed-surface-soft text-xs font-semibold text-ed-muted">
+              <div className="sticky left-0 z-20 border-r border-ed-border bg-ed-surface-soft px-3 py-1.5">账号</div>
+              <div className="relative h-8">
+                {DATA_SHEET_TIMELINE_LABEL_TICKS.map((tick, index) => (
+                  <span
+                    key={tick}
+                    className={timelineTickClassName(index)}
+                    style={{ left: `${timelinePosition(tick)}%` }}
+                  >
+                    {minuteLabel(tick)}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {rows.map((row, rowIndex) => (
+              <div key={row.accountKey} className="grid grid-cols-[10rem_minmax(720px,1fr)] border-b border-ed-border last:border-b-0">
+                <div className="sticky left-0 z-20 flex min-h-12 flex-col justify-center border-r border-ed-border bg-ed-surface px-3 py-1.5">
+                  <strong className="truncate text-sm text-ed-ink" title={row.accountName}>{row.accountName}</strong>
+                  <span className="mt-0.5 text-xs text-ed-muted">{duplicateAccountNames.has(row.accountName) ? `${row.accountId ? `账号 #${row.accountId}` : row.sheets[0]?.roomName || "历史账号"} · ` : ""}{row.sheets.length} 场</span>
+                </div>
+                <div className="relative min-h-12 bg-ed-surface">
+                  {DATA_SHEET_TIMELINE_TICKS.map((tick) => (
+                    <i
+                      key={tick}
+                      aria-hidden="true"
+                      className={`absolute inset-y-0 z-0 border-l ${
+                        tick % 60 === 0 ? "border-ed-border" : "border-ed-border/45"
+                      }`}
+                      style={{ left: `${timelinePosition(tick)}%` }}
+                    />
+                  ))}
+                  {currentPosition !== null ? (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-y-0 z-30 w-px -translate-x-px bg-ed-danger"
+                      style={{ left: `${currentPosition}%` }}
+                    />
+                  ) : null}
+                  {row.sheets.map((sheet) => {
+                    const placement = buildSheetTimelinePlacement(sheet);
+                    const selected = Number(sheet.id) === Number(selectedId);
+                    const status = sheetStatusPresentation(sheet.status, statusMeta);
+                    const detail = [sheet.hostName || "主播未确认", timeRange(sheet), sheet.roomName]
+                      .filter(Boolean)
+                      .join(" · ");
+                    if (placement.kind !== "proportional") {
+                      return (
+                        <button
+                          key={sheet.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => onSelectSheet?.(sheet)}
+                          className={`relative z-10 m-0.5 flex min-h-11 w-[calc(100%-0.25rem)] items-center rounded-md border border-dashed border-ed-border px-2 text-left text-xs text-ed-muted hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus md:m-1 md:min-h-9 md:w-[calc(100%-0.5rem)] ${
+                            selected ? "border-ed-primary text-ed-ink" : ""
+                          }`}
+                          title={`${detail} · ${placement.label}`}
+                        >
+                          {detail} · {placement.label}
+                        </button>
+                      );
+                    }
+                    return (
+                      <button
+                        key={sheet.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => onSelectSheet?.(sheet)}
+                        className={segmentClassName({ selected, tone: status.tone })}
+                        style={{ left: `${placement.left}%`, width: `${placement.width}%` }}
+                        title={`${detail} · ${status.label}`}
+                      >
+                        <span className="truncate whitespace-nowrap">{sheet.hostName || "主播未确认"} · {timeRange(sheet)}</span>
+                      </button>
+                    );
+                  })}
+                  {rowIndex === 0 && currentMinute !== null ? (
+                    <span className="sr-only">当前时间 {minuteLabel(currentMinute)}</span>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
