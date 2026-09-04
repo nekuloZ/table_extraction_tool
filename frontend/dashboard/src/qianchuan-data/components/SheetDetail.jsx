@@ -42,6 +42,9 @@ export function SheetDetail({
   mobileActive,
   onMobileBack,
   mobileBackRef,
+  mobileBackLabel = "返回千川单列表",
+  emptyDescription = "从账号直播链选择一个场次，上传对应场次的千川后台截图。",
+  contentFlow = false,
 }) {
   const [feedback, setFeedback] = useState(null);
   const [imageOpen, setImageOpen] = useState(false);
@@ -77,7 +80,7 @@ export function SheetDetail({
             选择一条千川数据单
           </strong>
           <p className="text-sm text-ed-muted">
-            从左侧选择实际直播场次，上传对应的千川后台截图。
+            {emptyDescription}
           </p>
         </div>
       </section>
@@ -145,8 +148,8 @@ export function SheetDetail({
   };
 
   return (
-    <section className={`${mobileActive ? "flex" : "hidden"} h-full min-w-0 flex-1 flex-col overflow-hidden lg:flex`}>
-      <div className="border-b border-ed-border bg-ed-surface/60 p-4 md:p-6">
+    <section className={`${mobileActive ? "flex" : "hidden"} min-w-0 flex-1 flex-col lg:flex ${contentFlow ? "" : "h-full overflow-hidden"}`}>
+      <div className="border-b border-ed-border bg-ed-surface/60 p-3 md:p-4">
         <button
           ref={mobileBackRef}
           type="button"
@@ -154,7 +157,7 @@ export function SheetDetail({
           className="mb-3 inline-flex items-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm font-medium text-ed-ink lg:hidden"
         >
           <ArrowLeft className="h-4 w-4" />
-          返回千川单列表
+          {mobileBackLabel}
         </button>
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 md:gap-4">
           <div>
@@ -200,7 +203,7 @@ export function SheetDetail({
         onRefresh={onRefreshAfterConflict}
       />
 
-      <div className="flex-1 min-h-0 overflow-auto space-y-4 p-3 md:space-y-5 md:p-4">
+      <div className={`space-y-4 p-3 md:space-y-5 md:p-4 ${contentFlow ? "" : "flex-1 min-h-0 overflow-auto"}`}>
         {review ? (
           <SheetReviewPanel
             review={review}

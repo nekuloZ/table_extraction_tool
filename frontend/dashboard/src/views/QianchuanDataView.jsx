@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Layout } from "@/components/Layout";
 import { useQianchuanSheets } from "@/qianchuan-data/hooks/useSheets";
-import { SheetList } from "@/qianchuan-data/components/SheetList";
 import { SheetDetail } from "@/qianchuan-data/components/SheetDetail";
 import { useSheetReview } from "@/sheets/useSheetReview";
 import { useUnresolvedPluginInputs } from "@/sheets/useUnresolvedPluginInputs";
@@ -10,23 +9,29 @@ import { useSheetWeek } from "@/hooks/useSheetWeek";
 import { replaceSheetDomainContext, sheetDeepLink } from "@/hooks/sheetDeepLink";
 import { SheetWeekGrid } from "@/components/SheetWeekGrid";
 import { SheetWorkbenchView } from "@/components/SheetWorkbenchView";
+import { AccountSheetTimeline } from "@/sheets/AccountSheetTimeline";
 import {
   buildSheetWeekRoomTabs,
 } from "@/lib/sheet-week";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
 import { resolveDomainSheetContext } from "@/sheets/sheetDomainContext";
+import {
+  accountKeyOf,
+  buildAccountTimelineRows,
+  filterAccountSheets,
+} from "@/sheets/accountTimeline";
 
 export function QianchuanDataView() {
   const [initialDeepLink] = useState(sheetDeepLink);
   const [selectedDate, setSelectedDate] = useState(() => initialDeepLink.date);
   const [viewMode, setViewMode] = useState("day");
+  const [selectedAccountKey, setSelectedAccountKey] = useState("");
   const [pendingWeekSelection, setPendingWeekSelection] = useState(null);
   const [unresolvedOpen, setUnresolvedOpen] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [mobilePane, setMobilePane] = useState("list");
-  const [contextEmpty, setContextEmpty] = useState(false);
   const detailFocusRef = useRef(null);
-  const selectedItemRef = useRef(null);
+  const selectedTimelineItemRef = useRef(null);
   const deepLinkHandledRef = useRef(false);
   const [contextSyncReady, setContextSyncReady] = useState(
     () => !initialDeepLink.liveSheetId && !initialDeepLink.sheetId && !initialDeepLink.room
@@ -85,12 +90,11 @@ export function QianchuanDataView() {
     : remotePending;
 
   useEffect(() => {
-    setMobilePane("list");
+    setMobilePane("timeline");
   }, [selectedDate]);
 
   const handleSheetSelect = useCallback((sheetId) => {
     setSelectedId(sheetId);
-    setContextEmpty(false);
     setMobilePane("detail");
     window.requestAnimationFrame(() => {
       detailFocusRef.current?.focus();
@@ -128,9 +132,9 @@ export function QianchuanDataView() {
       liveSheetId: initialDeepLink.liveSheetId,
       sheetId: initialDeepLink.sheetId,
     });
-    if (resolved.room) setSelectedRoom(resolved.room);
+    const resolvedSheet = day.sheets.find((sheet) => Number(sheet.id) === Number(resolved.sheetId));
+    if (resolvedSheet) setSelectedAccountKey(accountKeyOf(resolvedSheet));
     if (resolved.sheetId) handleSheetSelect(resolved.sheetId);
-    setContextEmpty(resolved.match === "room_empty");
     if (resolved.match === "room_fallback") {
       setFeedback({ message: "本场暂无千川数据，已切换到当前房间第一条。", mode: "info" });
     } else if (resolved.match === "room_empty") {
@@ -157,31 +161,39 @@ export function QianchuanDataView() {
     );
   }, [isWeekView, setSelectedRoom, weekRoomTabs]);
 
-  const visibleDaySheets = useMemo(
-    () =>
-      selectedRoom
-        ? day.sheets.filter((sheet) => sheet.roomName === selectedRoom)
-        : day.sheets,
-    [day.sheets, selectedRoom]
+  const accountTimelineRows = useMemo(
+    () => buildAccountTimelineRows(day.sheets),
+    [day.sheets]
   );
-  const dayRoomTabs = useMemo(
-    () => buildSheetWeekRoomTabs([{ sheets: day.sheets }], selectedRoom),
-    [day.sheets, selectedRoom]
+  const visibleDaySheets = useMemo(
+    () => filterAccountSheets(day.sheets, selectedAccountKey),
+    [day.sheets, selectedAccountKey]
   );
 
-  const handleDayRoomChange = useCallback(
-    (roomName) => {
-      setSelectedRoom(roomName);
-      setContextEmpty(false);
-      setSelectedId(day.sheets.find((sheet) => sheet.roomName === roomName)?.id ?? null);
+  useEffect(() => {
+    if (!selectedSheet) {
+      setSelectedAccountKey("");
+      return;
+    }
+    setSelectedAccountKey((current) => (
+      day.sheets.some((sheet) => accountKeyOf(sheet) === current)
+        ? current
+        : accountKeyOf(selectedSheet)
+    ));
+  }, [day.sheets, selectedSheet]);
+
+  const handleDayAccountSheetSelect = useCallback(
+    (sheet) => {
+      setSelectedAccountKey(accountKeyOf(sheet));
+      handleSheetSelect(sheet.id);
     },
-    [day.sheets, setSelectedId, setSelectedRoom]
+    [handleSheetSelect]
   );
 
   const handleMobileBack = () => {
-    setMobilePane("list");
+    setMobilePane("timeline");
     window.requestAnimationFrame(() => {
-      selectedItemRef.current?.focus();
+      selectedTimelineItemRef.current?.focus();
     });
   };
 
@@ -212,10 +224,14 @@ export function QianchuanDataView() {
     }
   }, [refreshDictionaries]);
   const handleWeekSheetSelect = useCallback((businessDate, sheetId) => {
+    const weekSheet = sheetWeek.week.days
+      .flatMap((dayItem) => dayItem.sheets || [])
+      .find((sheet) => Number(sheet.id) === Number(sheetId));
+    if (weekSheet) setSelectedAccountKey(accountKeyOf(weekSheet));
     setPendingWeekSelection({ businessDate, sheetId });
     setSelectedDate(businessDate);
     setViewMode("day");
-  }, []);
+  }, [sheetWeek.week.days]);
   const navigationSheets = visibleDaySheets;
   const navigation = useSheetNavigation({
     sheets: navigationSheets,
@@ -227,6 +243,7 @@ export function QianchuanDataView() {
   return (
     <Layout>
       <SheetWorkbenchView
+        pageFlow={!isWeekView}
         header={{
           eyebrow: `运营模块 · ${isWeekView ? "每周千川数据单" : "每日千川数据单"}`,
           title: "千川数据",
@@ -263,9 +280,23 @@ export function QianchuanDataView() {
           selectedSheet,
           domain: "qianchuan",
           onWeekRoomChange: setSelectedRoom,
-          dayRoomTabs,
-          onDayRoomChange: handleDayRoomChange,
         }}
+        dayScopeNavigation={
+          <AccountSheetTimeline
+            businessDate={selectedDate}
+            rows={accountTimelineRows}
+            selectedId={selectedId}
+            onSelectSheet={handleDayAccountSheetSelect}
+            statusMeta={QIANCHUAN_STATUS_META}
+            initialLoading={currentInitialLoading}
+            loadError={!hasLoadedCurrentDate ? error : null}
+            onRetry={handleRefresh}
+            title="账号千川链"
+            showHeader={false}
+            scrollableHeightClassName="max-h-[14.5rem]"
+            selectedItemRef={selectedTimelineItemRef}
+          />
+        }
         content={{
           weekGrid: (
             <SheetWeekGrid
@@ -278,20 +309,7 @@ export function QianchuanDataView() {
             />
           ),
           dayContent: (
-            <div className="flex min-h-[40rem] flex-1 flex-col overflow-hidden rounded-lg border border-ed-border bg-ed-surface md:min-h-0 lg:flex-row">
-              <SheetList
-                sheets={visibleDaySheets}
-                selectedId={selectedId}
-                setSelectedId={handleSheetSelect}
-                initialLoading={currentInitialLoading}
-                refreshing={refreshing}
-                loadError={!hasLoadedCurrentDate ? error : null}
-                onRetry={handleRefresh}
-                mobileActive={mobilePane === "list"}
-                selectedItemRef={selectedItemRef}
-                emptyTitle={contextEmpty ? "本场/当天暂无千川数据" : undefined}
-                emptyDescription={contextEmpty ? "该房间当天没有可继续核对的千川数据单。" : undefined}
-              />
+            <div className="flex min-h-[40rem] flex-1 flex-col overflow-visible rounded-lg border border-ed-border bg-ed-surface md:min-h-0">
               <SheetDetail
                 sheet={sheetReview.reviewSheet}
                 navigation={navigation}
@@ -314,6 +332,9 @@ export function QianchuanDataView() {
                 mobileActive={mobilePane === "detail"}
                 onMobileBack={handleMobileBack}
                 mobileBackRef={detailFocusRef}
+                contentFlow
+                mobileBackLabel="返回千川链"
+                emptyDescription="从账号千川链选择一个场次，上传对应场次的千川后台截图。"
               />
             </div>
           ),

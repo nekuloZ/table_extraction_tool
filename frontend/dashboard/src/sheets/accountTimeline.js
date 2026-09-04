@@ -5,6 +5,67 @@ import {
   shanghaiMinuteOfDay,
 } from "../lib/date.js";
 
+function normalizedText(value) {
+  return String(value || "").trim();
+}
+
+function stablePositiveId(value) {
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+// accountId 是数据单的主身份。旧数据缺少 accountId 时，必须把直播间纳入
+// 退回键，避免同名账号在不同直播间被错误合并。
+export function accountKeyOf(sheet = {}) {
+  const accountId = stablePositiveId(sheet.accountId ?? sheet.account_id);
+  if (accountId !== null) return `account:${accountId}`;
+
+  const roomId = stablePositiveId(sheet.roomId ?? sheet.room_id);
+  const roomScope = roomId !== null
+    ? `room:${roomId}`
+    : `room-name:${normalizedText(sheet.roomName) || "unresolved"}`;
+  return `legacy:${roomScope}\u0000${normalizedText(sheet.accountName) || "账号未确认"}`;
+}
+
+export function accountLabelOf(sheet = {}) {
+  return normalizedText(sheet.accountName) || "账号未确认";
+}
+
+export function buildAccountTimelineRows(sheets = []) {
+  const rows = new Map();
+  for (const sheet of sheets) {
+    const accountKey = accountKeyOf(sheet);
+    const row = rows.get(accountKey) || {
+      accountKey,
+      accountId: stablePositiveId(sheet.accountId ?? sheet.account_id),
+      accountName: accountLabelOf(sheet),
+      sheets: [],
+    };
+    row.sheets.push(sheet);
+    rows.set(accountKey, row);
+  }
+
+  return [...rows.values()]
+    .map((row) => ({
+      ...row,
+      sheets: [...row.sheets].sort((left, right) => (
+        Number(left.startMinute) - Number(right.startMinute)
+        || Number(left.endMinute) - Number(right.endMinute)
+        || Number(left.id) - Number(right.id)
+      )),
+    }))
+    .sort((left, right) => (
+      left.accountName.localeCompare(right.accountName, "zh-CN")
+      || left.accountKey.localeCompare(right.accountKey)
+    ));
+}
+
+export function filterAccountSheets(sheets = [], selectedAccountKey = "") {
+  return selectedAccountKey
+    ? sheets.filter((sheet) => accountKeyOf(sheet) === selectedAccountKey)
+    : sheets;
+}
+
 export const DATA_SHEET_TIMELINE_AXIS = Object.freeze({
   startMinute: 6 * 60,
   endMinute: 26 * 60,

@@ -1,3 +1,12 @@
+import {
+  accountKeyOf,
+  accountLabelOf,
+  buildAccountTimelineRows,
+  filterAccountSheets,
+} from "@/sheets/accountTimeline";
+
+export { accountKeyOf, accountLabelOf };
+
 export const PROCESSED_SHEET_STATUSES = new Set(["completed", "not_started"]);
 
 export function isProcessedSheet(sheet) {
@@ -42,59 +51,8 @@ export function buildDayProgress(sheets = []) {
   };
 }
 
-function normalizedText(value) {
-  return String(value || "").trim();
-}
-
-function stablePositiveId(value) {
-  const id = Number(value);
-  return Number.isSafeInteger(id) && id > 0 ? id : null;
-}
-
-// accountId 是当前模型的主身份。旧数据缺少 accountId 时，不能仅凭同名账号跨直播间合并，
-// 因此退回到直播间与账号名称的组合键，保留审计边界。
-export function accountKeyOf(sheet = {}) {
-  const accountId = stablePositiveId(sheet.accountId ?? sheet.account_id);
-  if (accountId !== null) return `account:${accountId}`;
-
-  const roomId = stablePositiveId(sheet.roomId ?? sheet.room_id);
-  const roomScope = roomId !== null
-    ? `room:${roomId}`
-    : `room-name:${normalizedText(sheet.roomName) || "unresolved"}`;
-  return `legacy:${roomScope}\u0000${normalizedText(sheet.accountName) || "账号未确认"}`;
-}
-
-export function accountLabelOf(sheet = {}) {
-  return normalizedText(sheet.accountName) || "账号未确认";
-}
-
 export function buildLiveDataAccountTimelineRows(sheets = []) {
-  const rows = new Map();
-  for (const sheet of listVisibleLiveDataSheets(sheets)) {
-    const accountKey = accountKeyOf(sheet);
-    const row = rows.get(accountKey) || {
-      accountKey,
-      accountId: stablePositiveId(sheet.accountId ?? sheet.account_id),
-      accountName: accountLabelOf(sheet),
-      sheets: [],
-    };
-    row.sheets.push(sheet);
-    rows.set(accountKey, row);
-  }
-
-  return [...rows.values()]
-    .map((row) => ({
-      ...row,
-      sheets: [...row.sheets].sort((left, right) => (
-        Number(left.startMinute) - Number(right.startMinute)
-        || Number(left.endMinute) - Number(right.endMinute)
-        || Number(left.id) - Number(right.id)
-      )),
-    }))
-    .sort((left, right) => (
-      left.accountName.localeCompare(right.accountName, "zh-CN")
-      || left.accountKey.localeCompare(right.accountKey)
-    ));
+  return buildAccountTimelineRows(listVisibleLiveDataSheets(sheets));
 }
 
 export function chooseSelectedAccountKey(sheets = [], previousAccountKey = "") {
@@ -118,10 +76,7 @@ export function chooseSelectedSheetId(
 }
 
 export function filterSheetsForAccount(sheets = [], selectedAccountKey = "") {
-  const visibleSheets = listVisibleLiveDataSheets(sheets);
-  return selectedAccountKey
-    ? visibleSheets.filter((sheet) => accountKeyOf(sheet) === selectedAccountKey)
-    : visibleSheets;
+  return filterAccountSheets(listVisibleLiveDataSheets(sheets), selectedAccountKey);
 }
 
 export function listHostsForSheets(sheets = []) {
