@@ -267,6 +267,7 @@
 | GET | `/api/schedules/week?start=YYYY-MM-DD&room=直播间` | 获取周排班 |
 | GET | `/api/schedules/range?start=YYYY-MM-DD&end=YYYY-MM-DD&room=直播间` | 获取指定直播间的范围排班，最长 42 天，供月视图使用 |
 | GET | `/api/schedules/rooms` | 获取直播间稳定槽位、名称、品和可用账号关联 |
+| PUT | `/api/schedules/rooms/order` | 提交完整 `slotIndexes` 数组保存展示顺序；稳定 `slotIndex`、排班和历史数据不变 |
 | PUT | `/api/schedules/rooms/:slot` | 更新直播间名称、`productName` 和 `accountIds`；不再写入飞书群或账号名称数组 |
 | GET / POST | `/api/schedules/accounts` | 读取全局直播账号，或创建一个已确认账号 |
 | PATCH | `/api/schedules/accounts/:id` | 修改未合并账号的展示名称；稳定账号 ID、直播间关联和历史排班/数据单不变 |

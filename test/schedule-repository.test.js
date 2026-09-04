@@ -128,6 +128,39 @@ test("排班仓库复制空来源日期时不删除目标日期", async () => {
   assert.ok(fake.released);
 });
 
+test("排班仓库在同一事务内更新独立的直播间展示顺序", async () => {
+  const fake = createFakePool((statement) => {
+    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("UPDATE schedule_rooms SET display_order = display_order +")) {
+      return { rows: [] };
+    }
+    if (statement.startsWith("UPDATE schedule_rooms AS room SET display_order = ordered.display_order")) {
+      return {
+        rows: [
+          { slot_index: 3, display_order: 1 },
+          { slot_index: 1, display_order: 2 },
+        ],
+      };
+    }
+    throw new Error(`unexpected sql: ${statement}`);
+  });
+  const repository = createScheduleRepository(fake.pool);
+
+  const result = await repository.reorderRooms([3, 1]);
+
+  assert.deepEqual(result, [
+    { slot_index: 3, display_order: 1 },
+    { slot_index: 1, display_order: 2 },
+  ]);
+  const updates = fake.calls.filter((call) => call.statement.startsWith("UPDATE schedule_rooms"));
+  assert.equal(updates.length, 2);
+  assert.deepEqual(updates[0].params, [[3, 1], 2]);
+  assert.deepEqual(updates[1].params, [[3, 1]]);
+  assert.ok(fake.calls.some((call) => call.statement === "BEGIN"));
+  assert.ok(fake.calls.some((call) => call.statement === "COMMIT"));
+  assert.ok(fake.released);
+});
+
 test("排班仓库修正计划在同一事务写快照、当前记录与审计", async () => {
   const current = {
     id: 71,
@@ -201,7 +234,7 @@ test("排班仓库修正计划在同一事务写快照、当前记录与审计",
 test("直播间改名同步数据单展示名称，但不改写排班或主播归属", async () => {
   const fake = createFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
-    if (statement.startsWith("SELECT slot_index, name, lark_chat_id, account_names")) {
+    if (statement.startsWith("SELECT slot_index, display_order, name, lark_chat_id, account_names")) {
       return {
         rows: [
           {

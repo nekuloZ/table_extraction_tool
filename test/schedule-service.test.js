@@ -57,6 +57,65 @@ test("排班读取将到点锁定状态和不可编辑原因下发给前端", as
   assert.equal(entries[1].lockReason, "");
 });
 
+test("直播间标签排序只改展示顺序，不改稳定槽位 ID", async () => {
+  let rooms = [
+    { slot_index: 1, display_order: 1, name: "吹风机1组" },
+    { slot_index: 2, display_order: 2, name: "水泵1组" },
+    { slot_index: 3, display_order: 3, name: "吹风机2组" },
+  ];
+  const savedOrders = [];
+  const service = createScheduleService({
+    repository: {
+      async listRooms() {
+        return rooms;
+      },
+      async reorderRooms(slotIndexes) {
+        savedOrders.push(slotIndexes);
+        const bySlotIndex = new Map(rooms.map((room) => [room.slot_index, room]));
+        rooms = slotIndexes.map((slotIndex, index) => ({
+          ...bySlotIndex.get(slotIndex),
+          display_order: index + 1,
+        }));
+      },
+    },
+  });
+
+  const result = await service.reorderRooms({ slotIndexes: [3, 1, 2] });
+
+  assert.deepEqual(savedOrders, [[3, 1, 2]]);
+  assert.deepEqual(result.map((room) => room.slotIndex), [3, 1, 2]);
+  assert.deepEqual(result.map((room) => room.displayOrder), [1, 2, 3]);
+  assert.deepEqual(
+    result.map((room) => room.name),
+    ["吹风机2组", "吹风机1组", "水泵1组"]
+  );
+});
+
+test("直播间标签排序拒绝遗漏或重复的稳定槽位", async () => {
+  const service = createScheduleService({
+    repository: {
+      async listRooms() {
+        return [
+          { slot_index: 1, display_order: 1, name: "吹风机1组" },
+          { slot_index: 2, display_order: 2, name: "水泵1组" },
+        ];
+      },
+      async reorderRooms() {
+        throw new Error("不应写入");
+      },
+    },
+  });
+
+  await assert.rejects(
+    service.reorderRooms({ slotIndexes: [1, 1] }),
+    /无效或重复/
+  );
+  await assert.rejects(
+    service.reorderRooms({ slotIndexes: [1] }),
+    (error) => error.code === "ROOM_ORDER_STALE"
+  );
+});
+
 test("主播归档预览返回未来受影响的精确日期，但不执行归档", async () => {
   const calls = [];
   const service = createScheduleService({
@@ -1178,6 +1237,7 @@ test("直播间固定返回五列，并将品和可用账号作为独立配置",
   assert.equal(rooms.length, 5);
   assert.deepEqual(rooms[0], {
     slotIndex: 1,
+    displayOrder: 1,
     revision: 0,
     name: "直播间 1",
     productName: "吹风机",
@@ -1193,6 +1253,7 @@ test("直播间固定返回五列，并将品和可用账号作为独立配置",
   const room = await service.renameRoom(3, "华强北3号直播间");
   assert.deepEqual(room, {
     slotIndex: 3,
+    displayOrder: 3,
     revision: 0,
     name: "华强北3号直播间",
     productName: "",
@@ -1206,6 +1267,7 @@ test("直播间固定返回五列，并将品和可用账号作为独立配置",
   const roomWithProduct = await service.renameRoom(3, { productName: "水泵" });
   assert.deepEqual(roomWithProduct, {
     slotIndex: 3,
+    displayOrder: 3,
     revision: 0,
     name: "直播间 3",
     productName: "水泵",
@@ -1221,6 +1283,7 @@ test("直播间固定返回五列，并将品和可用账号作为独立配置",
   });
   assert.deepEqual(roomWithAccounts, {
     slotIndex: 3,
+    displayOrder: 3,
     revision: 0,
     name: "直播间 3",
     productName: "",

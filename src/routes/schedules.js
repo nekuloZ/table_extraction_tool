@@ -34,6 +34,16 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
     }
   });
 
+  router.put("/rooms/order", async (req, res, next) => {
+    try {
+      const data = await service.reorderRooms(req.body || {});
+      await notify(req, data, "schedule_room", "reorder", ["displayOrder"], "order");
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.put("/rooms/:slot", async (req, res, next) => {
     try {
       const data = await service.renameRoom(req.params.slot, req.body);

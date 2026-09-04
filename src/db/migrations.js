@@ -1001,6 +1001,19 @@ const SCHEDULE_CONFIGURATION_MIGRATIONS = [
       ADD COLUMN IF NOT EXISTS product_name TEXT NOT NULL DEFAULT ''
   `,
   `
+    ALTER TABLE schedule_rooms
+      ADD COLUMN IF NOT EXISTS display_order SMALLINT
+  `,
+  `
+    UPDATE schedule_rooms
+    SET display_order = slot_index
+    WHERE display_order IS NULL
+  `,
+  `
+    CREATE UNIQUE INDEX IF NOT EXISTS schedule_rooms_display_order_uidx
+    ON schedule_rooms (display_order)
+  `,
+  `
     CREATE TABLE IF NOT EXISTS live_accounts (
       id BIGSERIAL PRIMARY KEY,
       display_name TEXT NOT NULL CHECK (length(BTRIM(display_name)) BETWEEN 1 AND 30),

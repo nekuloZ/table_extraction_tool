@@ -322,6 +322,9 @@ function serializeRoom(row) {
     : normalizeAccountNames(row.account_names ?? row.accountNames);
   return {
     slotIndex: Number(row.slot_index ?? row.slotIndex),
+    displayOrder: Number(
+      row.display_order ?? row.displayOrder ?? row.slot_index ?? row.slotIndex
+    ),
     revision: Number(row.revision ?? 0),
 
     name: String(row.name || ""),
@@ -331,6 +334,33 @@ function serializeRoom(row) {
     accountIds: liveAccounts.map((account) => account.id),
     accounts: liveAccounts,
   };
+}
+
+function normalizeRoomDisplayOrder(input, rooms) {
+  const rawSlotIndexes = input?.slotIndexes ?? input?.slot_indexes;
+  if (!Array.isArray(rawSlotIndexes)) {
+    throw scheduleError("直播间排序必须包含全部直播间");
+  }
+  const slotIndexes = rawSlotIndexes.map(Number);
+  if (
+    slotIndexes.some((slotIndex) => !Number.isInteger(slotIndex) || slotIndex < 1) ||
+    new Set(slotIndexes).size !== slotIndexes.length
+  ) {
+    throw scheduleError("直播间排序包含无效或重复的直播间");
+  }
+  const currentSlotIndexes = rooms.map((room) => Number(room.slot_index ?? room.slotIndex));
+  const expected = new Set(currentSlotIndexes);
+  if (
+    slotIndexes.length !== currentSlotIndexes.length ||
+    slotIndexes.some((slotIndex) => !expected.has(slotIndex))
+  ) {
+    throw scheduleError(
+      "直播间配置已变化，请刷新后重试",
+      409,
+      "ROOM_ORDER_STALE"
+    );
+  }
+  return slotIndexes;
 }
 
 function normalizeAccountNames(value) {
@@ -1288,6 +1318,20 @@ function createScheduleService({
 
   return {
     async listRooms() {
+      return (await repository.listRooms()).map(serializeRoom);
+    },
+
+    async reorderRooms(input) {
+      if (typeof repository.reorderRooms !== "function") {
+        throw scheduleError("当前存储层不支持直播间排序", 503);
+      }
+      const rooms = await repository.listRooms();
+      const slotIndexes = normalizeRoomDisplayOrder(input, rooms);
+      const currentOrder = rooms.map((room) => Number(room.slot_index ?? room.slotIndex));
+      if (currentOrder.every((slotIndex, index) => slotIndex === slotIndexes[index])) {
+        return rooms.map(serializeRoom);
+      }
+      await repository.reorderRooms(slotIndexes);
       return (await repository.listRooms()).map(serializeRoom);
     },
 

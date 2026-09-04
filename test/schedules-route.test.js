@@ -103,6 +103,34 @@ test("排班 API 支持读取直播间，并维护名称、品和可用账号", 
     });
 });
 
+test("排班 API 在动态槽位路由之前保存直播间展示顺序", async () => {
+  const calls = [];
+  const service = {
+    async reorderRooms(input) {
+      calls.push(input);
+      return [
+        { slotIndex: 3, displayOrder: 1, name: "吹风机2组" },
+        { slotIndex: 1, displayOrder: 2, name: "吹风机1组" },
+      ];
+    },
+  };
+  const app = createApp({
+    config: { trustProxy: false },
+    scheduleRouter: createSchedulesRouter({ service }),
+  });
+
+  await request(app)
+    .put("/api/schedules/rooms/order")
+    .send({ slotIndexes: [3, 1] })
+    .expect(200)
+    .expect(({ body }) => {
+      assert.deepEqual(body.data.map((room) => room.slotIndex), [3, 1]);
+      assert.deepEqual(body.data.map((room) => room.displayOrder), [1, 2]);
+    });
+
+  assert.deepEqual(calls, [{ slotIndexes: [3, 1] }]);
+});
+
 test("排班 API 暴露账号管理和多直播间发送配置", async () => {
   const calls = [];
   const service = {

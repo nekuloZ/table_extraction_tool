@@ -164,6 +164,7 @@ function createScheduleRepository(pool) {
         `
           SELECT
             slot_index,
+            display_order,
             name,
             lark_chat_id,
             account_names,
@@ -184,7 +185,7 @@ function createScheduleRepository(pool) {
                 AND account.merged_into_account_id IS NULL
             ), '[]'::jsonb) AS live_accounts
           FROM schedule_rooms
-          ORDER BY slot_index
+          ORDER BY COALESCE(display_order, slot_index), slot_index
         `
       );
       return result.rows;
@@ -195,6 +196,7 @@ function createScheduleRepository(pool) {
         `
           SELECT
             slot_index,
+            display_order,
             name,
             lark_chat_id,
             account_names,
@@ -227,7 +229,7 @@ function createScheduleRepository(pool) {
       return withTransaction(pool, async (client) => {
         const current = await client.query(
           `
-            SELECT slot_index, name, lark_chat_id, account_names, product_name, revision
+            SELECT slot_index, display_order, name, lark_chat_id, account_names, product_name, revision
             FROM schedule_rooms
             WHERE slot_index = $1
             FOR UPDATE
@@ -335,7 +337,7 @@ function createScheduleRepository(pool) {
               product_name = $2,
               updated_at = NOW(), revision = revision + 1
             WHERE slot_index = $3
-            RETURNING slot_index, name, lark_chat_id, account_names, product_name, revision
+            RETURNING slot_index, display_order, name, lark_chat_id, account_names, product_name, revision
           `,
           [nextName, nextProductName, slotIndex]
         );
@@ -358,6 +360,33 @@ function createScheduleRepository(pool) {
 
     async renameRoom(slotIndex, name) {
       return this.updateRoom(slotIndex, { name });
+    },
+
+    async reorderRooms(slotIndexes) {
+      return withTransaction(pool, async (client) => {
+        await client.query(
+          `
+            UPDATE schedule_rooms
+            SET display_order = display_order + $2::smallint
+            WHERE slot_index = ANY($1::smallint[])
+          `,
+          [slotIndexes, slotIndexes.length]
+        );
+        const updated = await client.query(
+          `
+            UPDATE schedule_rooms AS room
+            SET
+              display_order = ordered.display_order::smallint,
+              updated_at = NOW(),
+              revision = revision + 1
+            FROM unnest($1::smallint[]) WITH ORDINALITY AS ordered(slot_index, display_order)
+            WHERE room.slot_index = ordered.slot_index
+            RETURNING room.slot_index, room.display_order
+          `,
+          [slotIndexes]
+        );
+        return updated.rows;
+      });
     },
 
     async listEntries(scheduleDate) {

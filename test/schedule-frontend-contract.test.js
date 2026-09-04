@@ -403,6 +403,14 @@ test("新增班次跟随当前直播间标签，不占用排班范围工具栏",
   assert.doesNotMatch(scheduleToolbar, /onOpenNew/);
 });
 
+test("直播间标签支持拖放保存独立展示顺序", () => {
+  assert.match(view, /draggable=\{!disabled\}/);
+  assert.match(view, /GripVertical/);
+  assert.match(view, /reorderRoomsBySlot/);
+  assert.match(useSchedules, /\/api\/schedules\/rooms\/order/);
+  assert.match(useSchedules, /reorderRooms/);
+});
+
 test("排班范围、操作工具和周范围信息各自清晰表达", () => {
   assert.match(scheduleToolbar, /aria-label="排班范围"/);
   assert.match(scheduleToolbar, /aria-label="排班工具"/);

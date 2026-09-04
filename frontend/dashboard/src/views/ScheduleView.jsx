@@ -21,6 +21,7 @@ import { TimelineGrid } from "@/schedule/components/TimelineGrid";
 import { ScheduleMonthGrid } from "@/schedule/components/ScheduleMonthGrid";
 import { ShiftEditor } from "@/schedule/components/ShiftEditor";
 import { ControlShiftEditor } from "@/schedule/components/ControlShiftEditor";
+import { reorderRoomsBySlot } from "@/schedule/lib/room-order";
 import {
   shanghaiDate,
   addDays,
@@ -28,7 +29,7 @@ import {
   minuteLabel,
 } from "@/lib/date";
 import { projectionRecovery } from "@/lib/api-recovery";
-import { AlertTriangle, Ban, ClipboardPaste, Copy, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertTriangle, Ban, ClipboardPaste, Copy, GripVertical, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 
 function accountKey(value) {
   return String(value || "").trim().toLocaleLowerCase("zh-CN");
@@ -87,6 +88,7 @@ export function ScheduleView() {
     monthDays,
     refresh,
     refreshDictionaries,
+    reorderRooms,
     saveControlShift,
     resetControlShift,
     previewLatestControlShift,
@@ -111,6 +113,9 @@ export function ScheduleView() {
   const [monthShareRecordsError, setMonthShareRecordsError] = useState(false);
   const [accountReferenceFocus, setAccountReferenceFocus] = useState(null);
   const [readinessEntryFocus, setReadinessEntryFocus] = useState(null);
+  const [draggingRoomSlot, setDraggingRoomSlot] = useState(null);
+  const [dropTargetRoomSlot, setDropTargetRoomSlot] = useState(null);
+  const [savingRoomOrder, setSavingRoomOrder] = useState(false);
   const monthRangeStart = monthDays[0] || "";
   const monthRangeEnd = monthDays.length
     ? addDays(monthDays.at(-1), 1)
@@ -176,6 +181,24 @@ export function ScheduleView() {
     currentWeekStart,
     refresh,
   });
+
+  const handleRoomDrop = async (targetSlotIndex) => {
+    if (savingRoomOrder || draggingRoomSlot === null) return;
+    const nextRooms = reorderRoomsBySlot(rooms, draggingRoomSlot, targetSlotIndex);
+    const slotIndexes = nextRooms.map((room) => Number(room.slotIndex));
+    setDraggingRoomSlot(null);
+    setDropTargetRoomSlot(null);
+    if (slotIndexes.every((slotIndex, index) => slotIndex === Number(rooms[index]?.slotIndex))) {
+      return;
+    }
+    setSavingRoomOrder(true);
+    const result = await reorderRooms(slotIndexes);
+    setSavingRoomOrder(false);
+    showOperationFeedback(
+      result.ok ? "直播间展示顺序已保存。" : result.error?.message || "直播间顺序保存失败。",
+      result.ok ? "success" : "error"
+    );
+  };
 
   useEffect(() => {
     const context = new URLSearchParams(location.search);
@@ -618,6 +641,16 @@ export function ScheduleView() {
               room={room}
               isActive={activeRoom === room.name}
               onClick={() => setActiveRoom(room.name)}
+              isDragging={draggingRoomSlot === room.slotIndex}
+              isDropTarget={dropTargetRoomSlot === room.slotIndex}
+              disabled={savingRoomOrder}
+              onDragStart={() => setDraggingRoomSlot(room.slotIndex)}
+              onDragOver={() => setDropTargetRoomSlot(room.slotIndex)}
+              onDrop={() => handleRoomDrop(room.slotIndex)}
+              onDragEnd={() => {
+                setDraggingRoomSlot(null);
+                setDropTargetRoomSlot(null);
+              }}
             />
           ))}
           <button
@@ -973,19 +1006,47 @@ export function ScheduleView() {
   );
 }
 
-function RoomTab({ room, isActive, onClick }) {
+function RoomTab({
+  room,
+  isActive,
+  onClick,
+  isDragging,
+  isDropTarget,
+  disabled,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
+}) {
   return (
     <button
       type="button"
       aria-pressed={isActive}
+      aria-label={`${room.name}，拖动调整展示顺序`}
+      draggable={!disabled}
       onClick={onClick}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = "move";
+        onDragStart();
+      }}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        onDragOver();
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        onDrop();
+      }}
+      onDragEnd={onDragEnd}
       className={`group inline-flex items-center rounded-md border text-sm font-medium transition-colors ${
         isActive
           ? "border-ed-primary bg-ed-primary text-ed-surface"
           : "border-ed-border bg-ed-surface text-ed-ink-soft hover:text-ed-ink"
-      }`}
+      } ${isDragging ? "opacity-45" : ""} ${isDropTarget && !isDragging ? "ring-2 ring-ed-primary/40" : ""}`}
     >
-      <span className="px-3 py-2">{room.name}</span>
+      <GripVertical className="ml-2 h-3.5 w-3.5 opacity-45 group-hover:opacity-100" aria-hidden="true" />
+      <span className="px-2 py-2 pr-3">{room.name}</span>
     </button>
   );
 }

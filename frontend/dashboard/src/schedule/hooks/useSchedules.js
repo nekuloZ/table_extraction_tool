@@ -213,6 +213,17 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
       loadDictionaries({ silent: true }),
     ]);
   }, [loadDictionaries, loadSchedule]);
+
+  const reorderRooms = useCallback(async (slotIndexes) => {
+    try {
+      const { data } = await api.put("/api/schedules/rooms/order", { slotIndexes });
+      const nextRooms = Array.isArray(data) ? data : [];
+      if (nextRooms.length) setRooms(nextRooms);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: scheduleRecovery(err) };
+    }
+  }, []);
   const realtime = useRealtimeRefresh({
     topics: ["schedule", "streamers"],
     refresh: refreshFromRealtime,
@@ -251,6 +262,7 @@ export function useSchedules(selectedDate, { viewMode = "week" } = {}) {
     monthDays,
     refresh: loadSchedule,
     refreshDictionaries: loadDictionaries,
+    reorderRooms,
     saveControlShift,
     resetControlShift,
     previewLatestControlShift,
