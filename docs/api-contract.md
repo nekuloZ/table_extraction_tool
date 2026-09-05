@@ -288,7 +288,7 @@
 | GET | `/api/schedules/control-shifts/:date/latest` | 仅预览指定日期当前全部排班重新计算的中控时段，忽略历史快照和人工调整，不写入任何数据 |
 | PUT | `/api/schedules/control-shifts/:date` | 保存当天中控人工调整（早/晚班人员、开始、交接、结束）；不修改主播排班或实际数据单 |
 | DELETE | `/api/schedules/control-shifts/:date` | 移除当天中控人工调整，恢复中控快照或自动计算 |
-| GET | `/api/schedules/export` | 导出 Excel 工作簿：排班总览、排班明细、计划实际对照和中控日班；未调整实际时间时按计划时段统计，显式未开播不计入实际，中控人工调整优先 |
+| GET | `/api/schedules/export` | 导出 Excel 工作簿：排班总览、实际总览、排班明细、计划实际对照和中控日班；实际总览优先已调整实际分段，未调整时按计划时段统计，显式未开播不计入实际；中控人工调整优先 |
 | POST | `/api/schedules/preview-text` | 预览文本排班 |
 | POST | `/api/schedules/preview-file` | 预览文件排班 |
 | POST | `/api/schedules/import` | 导入排班 |

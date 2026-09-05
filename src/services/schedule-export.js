@@ -225,7 +225,18 @@ function addTitle(sheet, title, subtitle, columnCount) {
   subtitleCell.alignment = { vertical: "middle", horizontal: "center" };
 }
 
-function addOverviewSheet(workbook, entries, range, generatedAt) {
+function addOverviewSheet(workbook, entries, range, generatedAt, options = {}) {
+  const {
+    sheetName = "排班总览",
+    title = "主播工时汇总",
+    tabColor = "FF1F4E79",
+    subtitleRule = "",
+    hostCountLabel = "主播人数",
+    shiftCountLabel = "排班场次",
+    durationLabel = "直播间时长",
+    allocatedHoursLabel = "主播工时合计",
+    emptyText = "当前范围暂无排班",
+  } = options;
   const dateKeys = dateRange(range.startDate, range.endDate);
   const accountNames = sortedAccountNames(entries);
   const rows = hostWorkHourRows(entries, dateKeys, accountNames);
@@ -252,9 +263,9 @@ function addOverviewSheet(workbook, entries, range, generatedAt) {
   const firstDateColumn = roomColumn + 1;
   const lastDateColumn = roomColumn + 2;
   const dailyStartColumn = lastDateColumn + 1;
-  const sheet = workbook.addWorksheet("排班总览", {
+  const sheet = workbook.addWorksheet(sheetName, {
     views: [{ state: "frozen", xSplit: 1, ySplit: 9 }],
-    properties: { tabColor: { argb: "FF1F4E79" } },
+    properties: { tabColor: { argb: tabColor } },
   });
   sheet.columns = columns;
   const totalHours = entries.reduce(
@@ -267,15 +278,15 @@ function addOverviewSheet(workbook, entries, range, generatedAt) {
   ) / 60;
   addTitle(
     sheet,
-    "主播工时汇总",
-    `范围：${range.label} ｜ 直播间：${range.roomName || "全部直播间"} ｜ 生成时间：${generatedAt}`,
+    title,
+    `范围：${range.label} ｜ 直播间：${range.roomName || "全部直播间"}${subtitleRule} ｜ 生成时间：${generatedAt}`,
     columns.length
   );
   const metrics = [
-    ["主播人数", rows.length],
-    ["排班场次", entries.length],
-    ["直播间时长", `${Math.round(totalHours * 100) / 100} 小时`],
-    ["主播工时合计", `${Math.round(allocatedHostHours * 100) / 100} 小时`],
+    [hostCountLabel, rows.length],
+    [shiftCountLabel, entries.length],
+    [durationLabel, `${Math.round(totalHours * 100) / 100} 小时`],
+    [allocatedHoursLabel, `${Math.round(allocatedHostHours * 100) / 100} 小时`],
   ];
   metrics.forEach(([label, value], index) => {
     const row = sheet.getRow(4 + index);
@@ -299,7 +310,7 @@ function addOverviewSheet(workbook, entries, range, generatedAt) {
   styleHeader(headerRow);
   if (!rows.length) {
     const emptyRow = sheet.getRow(10);
-    emptyRow.values = ["当前范围暂无排班"];
+    emptyRow.values = [emptyText];
     sheet.mergeCells(10, 1, 10, columns.length);
     styleBodyRow(emptyRow);
   } else {
@@ -477,6 +488,70 @@ function actualSegmentDuration(sheet) {
   return Math.max(0, endMinute - startMinute);
 }
 
+function sortedRecordedActualSegments(sheets) {
+  return (sheets || [])
+    .filter(actualSheetIsRecorded)
+    .sort((left, right) => {
+      const segmentDiff =
+        Number(left.segmentNo ?? left.segment_no ?? 1) -
+        Number(right.segmentNo ?? right.segment_no ?? 1);
+      if (segmentDiff) return segmentDiff;
+      return (
+        Number(left.startMinute ?? left.start_minute) -
+        Number(right.startMinute ?? right.start_minute)
+      );
+    });
+}
+
+function actualOverviewEntries(entries, actualSheets) {
+  const sheetsByScheduleEntryId = new Map();
+  for (const sheet of actualSheets || []) {
+    const scheduleEntryId = sheet.scheduleEntryId ?? sheet.schedule_entry_id;
+    if (scheduleEntryId === null || scheduleEntryId === undefined) continue;
+    const key = String(scheduleEntryId);
+    const rows = sheetsByScheduleEntryId.get(key) || [];
+    rows.push(sheet);
+    sheetsByScheduleEntryId.set(key, rows);
+  }
+
+  return entries.flatMap((entry) => {
+    const linkedSheets = sheetsByScheduleEntryId.get(String(entry.id)) || [];
+    const recordedSegments = sortedRecordedActualSegments(linkedSheets);
+    if (recordedSegments.length) {
+      return recordedSegments.map((segment) => ({
+        scheduleDate: entry.scheduleDate,
+        roomName: segment.roomName || entry.roomName,
+        startMinute: segment.startMinute,
+        endMinute: segment.endMinute,
+        hostNames: segment.hostName ? [segment.hostName] : entry.hostNames,
+        accountName: segment.accountName || entry.accountName,
+      }));
+    }
+    if (linkedSheets.some(actualSheetIsNotStarted)) return [];
+    return [entry];
+  });
+}
+
+function addActualOverviewSheet(workbook, entries, range, generatedAt, actualSheets) {
+  addOverviewSheet(
+    workbook,
+    actualOverviewEntries(entries, actualSheets),
+    range,
+    generatedAt,
+    {
+      sheetName: "实际总览",
+      title: "主播实际直播工时汇总",
+      tabColor: "FF0F766E",
+      subtitleRule: " ｜ 已调整实际分段优先；未调整按计划时段；未开播不计入",
+      hostCountLabel: "实际主播人数",
+      shiftCountLabel: "实际直播段",
+      durationLabel: "实际直播间时长",
+      allocatedHoursLabel: "主播实际工时合计",
+      emptyText: "当前范围暂无实际直播",
+    }
+  );
+}
+
 function addPlanActualComparisonSheet(workbook, entries, range, generatedAt, actualSheets) {
   const sheet = workbook.addWorksheet("计划实际对照", {
     views: [{ state: "frozen", ySplit: 4 }],
@@ -522,13 +597,7 @@ function addPlanActualComparisonSheet(workbook, entries, range, generatedAt, act
     const linkedSheets = actualSheets.filter((sheetRow) =>
       sameIdentifier(sheetRow.scheduleEntryId ?? sheetRow.schedule_entry_id, entry.id)
     );
-    const adjustedSegments = linkedSheets
-      .filter(actualSheetIsRecorded)
-      .sort((left, right) => {
-        const segmentDiff = Number(left.segmentNo ?? left.segment_no ?? 1) - Number(right.segmentNo ?? right.segment_no ?? 1);
-        if (segmentDiff) return segmentDiff;
-        return Number(left.startMinute ?? left.start_minute) - Number(right.startMinute ?? right.start_minute);
-      });
+    const adjustedSegments = sortedRecordedActualSegments(linkedSheets);
     const adjustedMinutes = adjustedSegments.reduce(
       (sum, segment) => sum + actualSegmentDuration(segment),
       0
@@ -668,6 +737,7 @@ async function buildScheduleExportWorkbook(
   workbook.properties.date1904 = false;
   const generatedText = generatedAt || new Date().toISOString();
   addOverviewSheet(workbook, entries, range, generatedText);
+  addActualOverviewSheet(workbook, entries, range, generatedText, actualSheets);
   addDetailSheet(workbook, entries, range, generatedText);
   addPlanActualComparisonSheet(workbook, entries, range, generatedText, actualSheets);
   addControlShiftSheet(workbook, range, generatedText, controlShifts);

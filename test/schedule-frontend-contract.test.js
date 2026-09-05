@@ -693,7 +693,7 @@ test("排班页支持按月份或自定义范围导出专业 Excel", () => {
   assert.match(scheduleExportHook, /\/api\/schedules\/export/);
   assert.match(scheduleExportDialog, /role="dialog"/);
   assert.match(scheduleExportDialog, /导出排班 Excel/);
-  assert.match(scheduleExportDialog, /生成包含总览和明细的企业排班表/);
+  assert.match(scheduleExportDialog, /生成包含排班总览、实际总览和明细的企业排班表/);
   assert.match(scheduleExportDialog, /指定月份/);
   assert.match(scheduleExportDialog, /自定义范围/);
   assert.match(scheduleExportDialog, /type="month"/);

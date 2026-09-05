@@ -235,11 +235,22 @@ function buildExportControlShiftReports({ range, entries, snapshots, overrides }
 function serializeActualExportSheet(row) {
   const scheduleEntryId = row.schedule_entry_id ?? row.scheduleEntryId;
   const parsedScheduleEntryId = Number(scheduleEntryId);
+  const actualStreamerName = [
+    row.actual_streamer_name_snapshot,
+    row.actualStreamerNameSnapshot,
+    row.host_name,
+    row.hostName,
+  ]
+    .map((value) => String(value ?? "").trim())
+    .find(Boolean);
   return {
     scheduleEntryId: Number.isSafeInteger(parsedScheduleEntryId) ? parsedScheduleEntryId : null,
     segmentNo: Number(row.segment_no ?? row.segmentNo ?? 1),
     startMinute: Number(row.start_minute ?? row.startMinute),
     endMinute: Number(row.end_minute ?? row.endMinute),
+    roomName: String(row.room_name ?? row.roomName ?? "").trim(),
+    hostName: actualStreamerName || "",
+    accountName: String(row.account_name ?? row.accountName ?? "").trim(),
     status: row.status || "",
     contextOverridden: row.context_overridden ?? row.contextOverridden ?? false,
   };

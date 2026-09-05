@@ -1001,6 +1001,9 @@ test("导出排班 Excel 在同一工作簿汇总实际分段和人工中控日�
             segment_no: 1,
             start_minute: 1200,
             end_minute: 1320,
+            room_name: "实际水泵直播间",
+            actual_streamer_name_snapshot: "实际主播",
+            account_name: "实际大号",
             context_overridden: true,
             status: "completed",
           },
@@ -1009,6 +1012,9 @@ test("导出排班 Excel 在同一工作簿汇总实际分段和人工中控日�
             segment_no: 2,
             start_minute: 1410,
             end_minute: 1530,
+            room_name: "实际水泵直播间",
+            actual_streamer_name_snapshot: "实际主播",
+            account_name: "实际大号",
             context_overridden: true,
             status: "completed",
           },
@@ -1033,8 +1039,14 @@ test("导出排班 Excel 在同一工作簿汇总实际分段和人工中控日�
 
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(result.buffer);
+  const actualOverview = workbook.getWorksheet("实际总览");
   const comparison = workbook.getWorksheet("计划实际对照");
   const controlShift = workbook.getWorksheet("中控日班");
+  assert.equal(actualOverview.getCell("A10").value, "实际主播");
+  assert.equal(actualOverview.getCell("B10").value, 4);
+  assert.equal(actualOverview.getCell("C10").value, 2);
+  assert.equal(actualOverview.getCell("E10").value, 4);
+  assert.equal(actualOverview.getCell("F10").value, "实际水泵直播间");
   assert.equal(comparison.getCell("I5").value, "第1段 20:00-22:00；第2段 23:30-次日01:30");
   assert.equal(comparison.getCell("J5").value, 4);
   assert.equal(comparison.getCell("K5").value, -1);

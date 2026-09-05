@@ -38,7 +38,7 @@ export function ScheduleExportDialog({
               导出排班 Excel
             </h2>
             <p className="mt-1 text-sm text-ed-muted">
-              生成包含总览和明细的企业排班表。
+              生成包含排班总览、实际总览和明细的企业排班表。
             </p>
           </div>
           <button
