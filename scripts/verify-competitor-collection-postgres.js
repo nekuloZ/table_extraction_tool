@@ -99,6 +99,21 @@ async function main() {
     assert.equal(created.outcome, "created");
     assert.equal(created.session.status, "needs_login");
 
+    const heartbeatInput = { id: created.session.id, deviceId: "gate-device", containerId: "gate-container-a" };
+    assert.equal(await repository.heartbeatCollectionSession({ ...heartbeatInput, deviceId: "wrong-device" }), null);
+    assert.equal(await repository.heartbeatCollectionSession({ ...heartbeatInput, containerId: "gate-container-b" }), null);
+    const heartbeat = await repository.heartbeatCollectionSession(heartbeatInput);
+    assert.ok(heartbeat.last_heartbeat_at);
+    const afterHeartbeat = await repository.getCollectionSession(created.session.id);
+    assert.equal(afterHeartbeat.status, "needs_login", "心跳不能伪造登录成功");
+    assert.equal(Number(afterHeartbeat.terminal_revision), 1, "心跳不能推动配置版本");
+    assert.equal(afterHeartbeat.terminal_online, true);
+    await pool.query("UPDATE competitor_collection_sessions SET status = 'disabled' WHERE id = $1", [created.session.id]);
+    assert.equal(await repository.heartbeatCollectionSession(heartbeatInput), null, "停用不能被心跳复活");
+    await pool.query("UPDATE competitor_collection_sessions SET status = 'unbound' WHERE id = $1", [created.session.id]);
+    assert.equal(await repository.heartbeatCollectionSession(heartbeatInput), null, "退役不能被心跳复活");
+    await pool.query("UPDATE competitor_collection_sessions SET status = 'needs_login' WHERE id = $1", [created.session.id]);
+
     const categoryNodes = [
       { id: "7", parentId: null, name: "智能家居", level: 1 },
       { id: "1000001142", parentId: "7", name: "五金/工具", level: 2 },
@@ -193,6 +208,8 @@ async function main() {
 
     const scheduledFor = new Date(now);
     scheduledFor.setSeconds(0, 0);
+    // 既有目标补抓不受旧登录结论和过期心跳阻断，但任务租约与幂等规则不变。
+    await pool.query("UPDATE competitor_collection_sessions SET status = 'needs_login', last_heartbeat_at = NOW() - INTERVAL '1 day' WHERE id = $1", [ready.session.id]);
     const manualCreation = await repository.createManualCollectionRun({
       watchTargetId: target.id,
       collectionSessionId: ready.session.id,
@@ -221,6 +238,7 @@ async function main() {
     });
     assert.equal(claimed?.status, "claimed");
     assert.ok(claimed?.claim_token, "the real database must issue a claim token");
+    await pool.query("UPDATE competitor_collection_sessions SET status = 'ready' WHERE id = $1", [ready.session.id]);
     const secondClaimed = await repository.claimNextCollectionRun({
       deviceId: "gate-device",
       collectionSessionId: readySecondSession.session.id,

@@ -27,7 +27,7 @@ test("采集管理消费一致性账本与按目标分页的任务历史，不�
     "/api/competitors/collection/events",
   ]) assert.match(view, new RegExp(endpoint.replace(/[/?]/g, "\\$&")));
   assert.match(view, /抖店同行采集会话/);
-  assert.match(view, /可用 \/ 已登记的独立会话/);
+  assert.match(view, /终端在线 \/ 已登记的独立会话/);
   assert.match(view, /平台类目范围由该抖店的电商罗盘确认/);
   assert.match(view, /\/api\/competitors\/collection\/sessions\/" \+ sessionId \+ "\/categories/);
   assert.doesNotMatch(view, /\/api\/browser-sessions\/connections/);
@@ -344,7 +344,26 @@ test("当前 ready 会话覆盖历史登录错误，目标可直接补抓", asyn
     targets: [{ id: 1, douyinAccountId: "creator-1", targetKind: "creator", platformCategoryPath: { leafId: "pump", nodes: [{ id: "pump", name: "泵" }] }, accessAccountId: 7, collectionSessionId: 11 }],
     runs: [{ id: 21, watchTargetId: 1, status: "login_required", finishedAt: "2026-07-22T23:33:00.000Z" }],
   });
-  assert.deepEqual(row.action, { key: "manual", label: "立即采集", reason: "上次检测到登录页，需以当前会话验证为准", priority: 2 });
+  assert.deepEqual(row.action, { key: "manual", label: "立即采集", reason: "上次检测到登录页；可补抓，登录是否恢复由本次执行确认", priority: 2 });
+});
+
+test("新连接契约区分在线与登录；在线和离线都能发布补抓，停用仍阻止", async () => {
+  const model = await import(pathToFileURL(modelFile).href);
+  const session = { id: 11, containerId: "container-a", protocolVersion: 3, status: "needs_login", canRequestCollection: true, connection: { online: true, lastReceivedAt: "2026-09-07T06:00:00Z" } };
+  const rows = () => model.buildCollectionTargetRows({ sessions: [session], targets: [{ id: 1, collectionSessionId: 11, platformCategoryPath: { leafId: "pump" } }], runs: [{ id: 21, watchTargetId: 1, status: "login_required" }] });
+  assert.equal(rows()[0].sessionHealthLabel, "终端在线");
+  assert.equal(rows()[0].sessionLastReceivedAt, session.connection.lastReceivedAt);
+  assert.equal(rows()[0].action.key, "manual");
+  session.connection.online = false;
+  assert.equal(rows()[0].sessionHealthLabel, "终端离线");
+  assert.equal(rows()[0].action.key, "manual");
+  session.canRequestCollection = false;
+  session.status = "disabled";
+  assert.equal(rows()[0].action.key, "session");
+  const view = collectionViewSource();
+  assert.match(view, /visibilitychange/);
+  assert.match(view, /addEventListener\("focus"/);
+  assert.match(view, /最近服务端确认/);
 });
 
 test("当前会话已恢复时，今日历史登录失败不再计为待处理", async () => {

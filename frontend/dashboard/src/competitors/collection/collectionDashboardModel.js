@@ -73,6 +73,11 @@ function sessionForTarget(target, sessions) {
 
 function sessionHealth(session) {
   if (!session) return { key: "session_missing", label: "会话需重新绑定", ready: false };
+  if (typeof session.canRequestCollection === "boolean") {
+    if (!session.canRequestCollection) return { key: session.status, label: collectionSessionLabel(session.status), ready: false, session };
+    const online = session.connection?.online === true;
+    return { key: online ? "ready" : "offline", label: online ? "终端在线" : "终端离线", ready: true, session };
+  }
   if (!isCollectionSessionReady(session)) return { key: session.status || "session_missing", label: collectionSessionLabel(session.status), ready: false, session };
   return { key: "ready", label: "可执行", ready: true, session };
 }
@@ -88,7 +93,7 @@ function targetAction(latestRun, session, target) {
   if (!session.ready) return { key: "session", label: "处理会话", reason: session.label, priority: 0 };
   if (!target?.platformCategoryPath?.leafId) return { key: "edit", label: "补齐品类", reason: "待补平台类目", priority: 1 };
   if (latestRun?.status === "succeeded" && latestRun?.projectionStatus === "failed") return { key: "evidence", label: "处理入库失败", reason: "资料库投影失败", priority: 2 };
-  if (["login_required", "paused_for_login"].includes(latestRun?.status)) return { key: "manual", label: "立即采集", reason: "上次检测到登录页，需以当前会话验证为准", priority: 2 };
+  if (["login_required", "paused_for_login"].includes(latestRun?.status)) return { key: "manual", label: "立即采集", reason: "上次检测到登录页；可补抓，登录是否恢复由本次执行确认", priority: 2 };
   if (["failed", "missed"].includes(latestRun?.status)) return { key: "manual", label: "立即采集", reason: collectionRunLabel(latestRun.status), priority: 2 };
   return { key: "manual", label: "发布补抓", reason: latestRun ? "可发布补抓" : "尚无采集记录", priority: 3 };
 }
@@ -114,6 +119,7 @@ export function buildCollectionTargetRows({ targets = [], runs = [], sessions = 
       sessionLabel: session.session?.label || target.collectionSessionLabel || "未绑定会话",
       sessionHealthLabel: session.label,
       sessionHealthKey: session.key,
+      sessionLastReceivedAt: session.session?.connection?.lastReceivedAt || null,
       latestRun,
       latestRunLabel: latestRun ? collectionRunLabel(latestRun.status) : "尚无任务记录",
       latestRunTone: latestRun ? collectionRunTone(latestRun.status) : "muted",

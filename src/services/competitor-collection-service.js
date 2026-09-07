@@ -489,6 +489,20 @@ function createCompetitorCollectionService({
       return dto;
     },
 
+    async heartbeatTerminalSession(input = {}) {
+      const { session, context } = await requireAuthorizedTerminalSessionContext(input);
+      const containerId = normalizeText(input.containerId);
+      if (!containerId || containerId !== rowText(session, "container_id")) {
+        throw collectionError("终端会话容器不匹配", 409, "SESSION_CONTAINER_MISMATCH");
+      }
+      // 在线事实与登录结论、配置 revision 独立；条件更新防止并发退役被复活。
+      const accepted = await repository.heartbeatCollectionSession({
+        id: session.id, deviceId: context.device.id, containerId,
+      });
+      if (!accepted) throw collectionError("会话已停用或退役", 409, "SESSION_UNAVAILABLE");
+      return { accepted: true, collectionSessionId: Number(accepted.id), containerId: accepted.container_id, receivedAt: accepted.last_heartbeat_at };
+    },
+
     // 终端专用投影：会话是唯一登录态事实；Web 只读，不能重绑或修改它。
     async projectTerminalSession(input = {}) {
       const projection = normalizeTerminalSessionProjection(input);
@@ -789,7 +803,7 @@ function createCompetitorCollectionService({
       const normalizedTargetId = positiveInteger(targetId, "同行目标 ID");
       const target = await repository.getCollectionWatchTarget(normalizedTargetId);
       if (!target || target.deleted_at) throw collectionError("同行目标不存在", 404);
-      await requireCollectionSession(target.collection_session_id, { requireReady: true });
+      await requireCollectionSession(target.collection_session_id);
       const creation = await repository.createManualCollectionRun({
         watchTargetId: normalizedTargetId,
         collectionSessionId: target.collection_session_id,

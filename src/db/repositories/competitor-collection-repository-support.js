@@ -32,6 +32,7 @@ function collectionSessionSelect(whereClause = "") {
   return `
     SELECT
       session.*,
+      (session.last_heartbeat_at >= NOW() - INTERVAL '15 minutes') AS terminal_online,
       device.label AS device_label,
       device.status AS device_status,
       device.last_seen_at AS device_last_seen_at,

@@ -102,6 +102,17 @@ function createCollectionSessionRepository(pool) {  async function latestPlatfor
   }
 
   return {
+    async heartbeatCollectionSession({ id, deviceId, containerId }) {
+      const result = await pool.query(`
+        UPDATE competitor_collection_sessions
+        SET last_heartbeat_at = NOW()
+        WHERE id = $1 AND owner_device_id = $2 AND container_id = $3
+          AND status NOT IN ('unbound', 'disabled')
+        RETURNING id, container_id, last_heartbeat_at
+      `, [id, deviceId, containerId]);
+      return result.rows[0] || null;
+    },
+
     async listCollectionAccessAccounts() {
       const result = await pool.query(
         `${collectionAccountSelect("")} ORDER BY account.status, account.name, account.id`

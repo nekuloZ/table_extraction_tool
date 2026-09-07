@@ -17,6 +17,7 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
     async failIdentityLookup(id, input) { calls.push(["identity-fail", id, input]); return { id: Number(id), status: "failed" }; },
     async getSessionCategoryCatalog(id) { calls.push(["session-categories", id]); return { catalogVersion: "buyin-test", nodes: [], supportedLeafIds: [] }; },
     async projectTerminalSession(input) { calls.push(["terminal-project", input]); return { id: 11, ...input }; },
+    async heartbeatTerminalSession(input) { calls.push(["terminal-heartbeat", input]); return { accepted: true, collectionSessionId: 11, containerId: input.containerId, receivedAt: "2026-09-07T06:00:00Z" }; },
     async retireSession(input) { calls.push(["retire", input]); return { outcome: "retired" }; },
     async reportSessionValidation(input) { calls.push(["validation", input]); return { id: 11, status: input.state }; },
     async listWatchTargets(input) { calls.push(["targets", input]); return []; },
@@ -48,6 +49,9 @@ test("同行采集 API 只保留终端会话投影、目标、补抓和任务合
   await request(app).post("/api/competitors/collection/sessions").send({}).expect(404);
   await request(app).patch("/api/competitors/collection/sessions/11").send({}).expect(404);
   await request(app).get("/api/competitors/collection/sessions").expect(200);
+  const heartbeat = await request(app).post("/api/competitors/collection/terminal/sessions/heartbeat").send({ collectionSessionId: 11, containerId: "container-a" }).expect(200);
+  assert.equal(heartbeat.body.data.accepted, true);
+  assert.deepEqual(calls.find((item) => item[0] === "terminal-heartbeat"), ["terminal-heartbeat", { collectionSessionId: 11, containerId: "container-a" }]);
   await request(app).get("/api/competitors/collection/sessions/11/categories").expect(200);
   await request(app).post("/api/competitors/collection/identity-lookups").send({ requestId: "lookup-1", accountName: "无线水泵厂商", collectionSessionId: 11 }).expect(201);
   await request(app).get("/api/competitors/collection/identity-lookups/31").expect(200);

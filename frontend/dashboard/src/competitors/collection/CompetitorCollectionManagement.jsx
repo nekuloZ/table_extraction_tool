@@ -113,9 +113,11 @@ export function CompetitorCollectionManagement() {
   const firstFieldRef = useRef(null);
   const dataRef = useRef(EMPTY_DATA);
   const loadRevisionRef = useRef(0);
+  const loadInFlightRef = useRef(0);
 
   const load = async ({ quiet = false, background = false } = {}) => {
     const revision = ++loadRevisionRef.current;
+    loadInFlightRef.current += 1;
     if (!background) {
       if (quiet) setRefreshing(true);
       else setLoading(true);
@@ -127,13 +129,16 @@ export function CompetitorCollectionManagement() {
       if (revision !== loadRevisionRef.current) return dataRef.current;
       dataRef.current = nextData;
       setData(nextData);
+      setError("");
     } catch (loadError) {
       if (revision !== loadRevisionRef.current) return dataRef.current;
       setError(loadError?.message || "同行采集当前账本读取失败，请重试。");
-    }
-    if (!background) {
-      setLoading(false);
-      setRefreshing(false);
+    } finally {
+      loadInFlightRef.current -= 1;
+      if (!background) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
     return dataRef.current;
   };
@@ -145,6 +150,25 @@ export function CompetitorCollectionManagement() {
     setTargetDraft(recoveredDraft);
     setQuickDouyinAccountId(recoveredDraft.douyinAccountId);
     setDraftRecovered(true);
+  }, []);
+
+  // 后台保留账本、选择和编辑草稿；切回页面立即读取服务端当前状态。
+  useEffect(() => {
+    let pending = false;
+    const refreshVisible = async () => {
+      if (document.visibilityState === "hidden" || pending || loadInFlightRef.current) return;
+      pending = true;
+      try { await load({ background: true }); }
+      finally { pending = false; }
+    };
+    const timer = window.setInterval(refreshVisible, 10_000);
+    window.addEventListener("focus", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
   }, []);
 
   const collectionSessions = useMemo(() => filterCollectionSessions(data.sessions), [data.sessions]);
@@ -493,7 +517,7 @@ export function CompetitorCollectionManagement() {
         </div>
         <div className="mt-5 grid divide-y divide-ed-border border-y border-ed-border sm:grid-cols-4 sm:divide-x sm:divide-y-0">
 <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">今日 {scheduleWindow.start}</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.scheduledDone} / {summary.targetCount}</p><p className="mt-1 text-xs text-ed-muted">采集完成 / 已监控目标</p></div>
-          <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">抖店采集会话</p><p className="mt-1 text-lg font-bold text-ed-ink">{compatibleSessions.length} / {collectionSessions.length}</p><p className="mt-1 text-xs text-ed-muted">可用 / 已登记的独立会话</p></div>
+          <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">抖店采集会话</p><p className="mt-1 text-lg font-bold text-ed-ink">{collectionSessions.filter((session) => session.connection ? session.connection.online && session.canRequestCollection : isCollectionSessionReady(session)).length} / {collectionSessions.length}</p><p className="mt-1 text-xs text-ed-muted">终端在线 / 已登记的独立会话</p></div>
           <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">需处理</p><p className="mt-1 text-lg font-bold text-ed-ink">{summary.needsAttention}</p><p className="mt-1 text-xs text-ed-muted">失败、需登录、超时或入库未完成</p></div>
           <div className="px-0 py-3 sm:px-3"><p className="text-xs font-semibold text-ed-muted">最近更新</p><p className="mt-1 text-sm font-semibold text-ed-ink">{summary.latestRun ? formatTime(summary.latestRun.finishedAt || summary.latestRun.createdAt || summary.latestRun.scheduledFor) : "尚无任务"}</p><p className="mt-1 text-xs text-ed-muted">每日记录不会被补抓覆盖</p></div>
         </div>

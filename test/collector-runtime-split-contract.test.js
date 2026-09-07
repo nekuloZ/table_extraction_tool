@@ -83,9 +83,9 @@ test("runtime polling 保持恢复优先且阻止同一轮重入", async () => {
 
   const first = polling.poll();
   await polling.poll();
-  assert.deepEqual(calls, ["expire"]);
+  assert.deepEqual(calls, ["terminal-heartbeat", "expire"]);
   releaseExpire();
   await first;
-  assert.deepEqual(calls, ["expire", "terminal-outbox", "terminal-heartbeat", "collection-outbox", "identity-outbox", "notify"]);
+  assert.deepEqual(calls, ["terminal-heartbeat", "expire", "terminal-outbox", "collection-outbox", "identity-outbox", "notify"]);
   assert.equal(polling.getLastPollAt(), "2026-08-10T04:00:00.000Z");
 });

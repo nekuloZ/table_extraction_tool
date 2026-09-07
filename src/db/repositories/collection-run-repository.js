@@ -502,7 +502,7 @@ function createCollectionRunRepository(pool) {
           WHERE target.id = $1
             AND target.collection_session_id = $2
             AND target.deleted_at IS NULL
-            AND session.status = 'ready'
+            AND session.status IN ('ready', 'needs_login')
           ON CONFLICT (watch_target_id, collection_session_id)
             WHERE trigger_type = 'manual'
               AND status IN ('queued', 'claimed', 'running', 'retrying')
@@ -539,7 +539,7 @@ function createCollectionRunRepository(pool) {
               WHERE run.status IN ('queued', 'retrying')
                 AND run.collection_session_id = $2
                 AND session.owner_device_id = $1
-                AND session.status = 'ready'
+                AND session.status IN ('ready', 'needs_login')
                 AND target.deleted_at IS NULL
                 AND (run.next_attempt_at IS NULL OR run.next_attempt_at <= $3::timestamptz)
                 AND (

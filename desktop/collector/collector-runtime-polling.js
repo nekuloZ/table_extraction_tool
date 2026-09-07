@@ -60,9 +60,9 @@ function createCollectorRuntimePolling({
       polling = true;
       try {
         let sessionDispatchFailed = false;
+        await refreshTerminalCollectionSessionHeartbeats();
         await expireTimedOutTasks();
         await flushTerminalSessionOutbox();
-        await refreshTerminalCollectionSessionHeartbeats();
         await flushPendingCollectionReports();
         await flushPendingIdentityLookupReports();
         if (!activeSessionWork.size && !activeTasks.size && v1ExecutionEnabled) {

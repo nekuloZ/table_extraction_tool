@@ -58,7 +58,7 @@ const COLLECTION_DISPATCH_RECOVERIES = 1;
 const COLLECTION_SESSION_VALIDATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 const COLLECTION_SESSION_VALIDATION_RETRY_MS = 15 * 60 * 1000;
 const TERMINAL_OUTBOX_RETRY_MS = 5 * 60 * 1000;
-const COLLECTION_SESSION_HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000;
+const { createCollectionHeartbeat } = require("./collection-heartbeat");
 const SUPPORTED_COLLECTOR_SOURCE_TYPES = new Set(["buyin", "compass"]);
 const COLLECTION_SESSION_PROTOCOL_VERSION = 3;
 const BUYIN_CATEGORY_CATALOG_URL = "https://buyin.jinritemai.com/dashboard/servicehall/daren-square";
@@ -611,6 +611,7 @@ function createCollectorRuntime({
   let started = false;
   let pollingController = null;
   let pollTimer = null;
+  let heartbeatTimer = null;
   let releaseProfileLock = null;
   let endpoint = null;
   let lastError = null;
@@ -769,15 +770,16 @@ function createCollectorRuntime({
       pendingTerminalSessionOutbox: registryStatus.outboxCount,
       terminalSessions: registryStatus.sessions
         .filter((session) => !["retiring", "retired"].includes(session.state))
-        .map((session) => ({ ...session, display: toTerminalSessionView(session) })),
+        .map((session) => ({ ...session, connection: collectionHeartbeat.status(session.containerId), display: toTerminalSessionView(session) })),
     };
   }
 
-  async function request(pathname, { method = "POST", body } = {}) {
+  async function request(pathname, { method = "POST", body, signal } = {}) {
     let response;
     try {
       response = await fetchImpl(normalizedApiBaseUrl + pathname, {
         method,
+        signal,
         headers: body ? { "content-type": "application/json" } : undefined,
         body: body ? JSON.stringify(body) : undefined,
       });
@@ -941,26 +943,13 @@ function createCollectorRuntime({
     return session;
   }
 
-  let nextTerminalSessionHeartbeatAt = 0;
-
+  const collectionHeartbeat = createCollectionHeartbeat({
+    listSessions: () => sessionRegistry.listExecutionSessions().map((session) => ({ ...session, protocolVersion: COLLECTION_SESSION_PROTOCOL_VERSION })),
+    request, now, notify,
+  });
   async function refreshTerminalCollectionSessionHeartbeats() {
     await ensureSessionRegistryLoaded();
-    const currentTime = now().getTime();
-    if (currentTime < nextTerminalSessionHeartbeatAt) return;
-    nextTerminalSessionHeartbeatAt = currentTime + COLLECTION_SESSION_HEARTBEAT_INTERVAL_MS;
-
-    const sessions = sessionRegistry.listExecutionSessions().filter(
-      (session) => session.remoteSessionId && ["ready", "needs_login"].includes(session.state)
-    );
-    await Promise.all(sessions.map(async (session) => {
-      await request("/api/competitors/collection/terminal/sessions/project", {
-        body: {
-          ...terminalSessionProjectionPayload(session),
-          revision: session.revision,
-        },
-      });
-      refreshTerminalCollectionSession(session.containerId);
-    }));
+    await collectionHeartbeat.poll();
   }
 
   // runtime 只装配跨模块依赖；三个 controller 不直接持有全局运行状态。
@@ -1455,6 +1444,15 @@ function createCollectorRuntime({
         for (const [key, report] of savedIdentityLookupReports) pendingIdentityLookupReports.set(key, report);
         endpoint = await bridge.listen(bridgePort);
         started = true;
+        collectionHeartbeat.reset();
+        await refreshTerminalCollectionSessionHeartbeats();
+        heartbeatTimer = setIntervalFn(() => {
+          void refreshTerminalCollectionSessionHeartbeats().catch((error) => {
+            lastError = { code: "HEARTBEAT_FAILED", message: error.message, at: now().toISOString() };
+            notify();
+          });
+        }, 5_000);
+        if (typeof heartbeatTimer?.unref === "function") heartbeatTimer.unref();
         // 启动承诺应包含首轮恢复和领取；否则 stop/临时目录清理可能与仍在运行的
         // 首轮 poll 交错，留下悬挂的本机写入或错误的“已启动”状态。
         await poll();
@@ -1466,6 +1464,8 @@ function createCollectorRuntime({
         return getStatus();
       } catch (error) {
         if (releaseProfileLock) await releaseProfileLock();
+        if (heartbeatTimer) clearIntervalFn(heartbeatTimer);
+        heartbeatTimer = null;
         releaseProfileLock = null;
         throw error;
       }
@@ -1473,6 +1473,8 @@ function createCollectorRuntime({
     async stop() {
       if (!started) return;
       if (pollTimer) clearIntervalFn(pollTimer);
+      if (heartbeatTimer) clearIntervalFn(heartbeatTimer);
+      heartbeatTimer = null;
       pollTimer = null;
       const pending = Array.from(activeTasks.values());
       for (const task of pending) {

@@ -122,7 +122,11 @@ function terminalStatusLabel(status = {}) {
     return `终端未连接：${reason}`;
   }
   const pending = Number(status.pendingTerminalSessionOutbox) || 0;
-  if (!pending) return "终端已连接 · 工作台已同步";
+  const sessions = (status.terminalSessions || []).filter((session) => session.remoteSessionId && !["retiring", "retired"].includes(session.state));
+  const connected = sessions.filter((session) => session.connection?.connected).length;
+  if (!sessions.length) return "终端运行中 · 尚无已登记会话";
+  if (connected !== sessions.length) return `工作台已确认 ${connected}/${sessions.length} 个会话 · 其余连接待重试`;
+  if (!pending) return "终端已连接 · 工作台已确认";
   const reason = String(status.lastError?.message || "等待下一次自动重试").trim();
   return `终端已连接 · 工作台同步待重试（${pending} 项）：${reason}`;
 }
@@ -185,6 +189,12 @@ function sessionRow(source) {
   meta.className = "session-meta";
   meta.textContent = sessionMetaLabel(source, view);
   content.append(title, state, meta);
+  const connection = document.createElement("p");
+  connection.className = "session-notice";
+  connection.textContent = source.connection?.connected
+    ? `工作台已确认连接 · ${formatTime(source.connection.receivedAt)}`
+    : `连接待确认：${source.connection?.error || "等待下一次心跳"}`;
+  content.append(connection);
   if (view.notice) {
     const notice = document.createElement("p");
     notice.className = "session-notice";

@@ -955,7 +955,52 @@ test("旧终端遗留的本机 ready 会话会在启动后自动补登记到服�
   }
 });
 
-test("已登记的空闲 ready 会话每五分钟投影一次心跳", async () => {
+test("领取请求悬挂时独立心跳计时器仍能获得确认，stop 清理两个计时器", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-independent-heartbeat-"));
+  const registry = await createReadyTerminalSessionRegistry(root, [{ collectionSessionId: 41, containerId: "session-41", label: "抖店" }]);
+  const ticks = [];
+  const cleared = [];
+  let time = new Date("2026-09-07T06:00:00.000Z");
+  let block = false;
+  let release;
+  let heartbeats = 0;
+  const runtime = createCollectorRuntime({ agentRoot: root, terminalSessionRegistry: registry, bridgePort: 0,
+    now: () => time, browserLauncher: { async openContainer() {} },
+    setIntervalFn: (callback) => { ticks.push(callback); return ticks.length; },
+    clearIntervalFn: (id) => cleared.push(id),
+    fetchImpl: async (url) => {
+      if (url.includes("/terminal/sessions/heartbeat")) {
+        heartbeats += 1;
+        return jsonResponse({ accepted: true, collectionSessionId: 41, containerId: "session-41", receivedAt: time.toISOString() });
+      }
+      if (block && url.includes("/identity-lookups/claim")) await new Promise((resolve) => { release = resolve; });
+      return jsonResponse(null);
+    },
+  });
+  let pending;
+  try {
+    await runtime.start();
+    assert.equal(ticks.length, 2);
+    block = true;
+    pending = runtime.poll();
+    await new Promise(setImmediate);
+    assert.equal(typeof release, "function");
+    time = new Date("2026-09-07T06:00:30.000Z");
+    ticks[0]();
+    await new Promise(setImmediate);
+    assert.equal(heartbeats, 2);
+    assert.equal(runtime.getStatus().terminalSessions[0].connection.receivedAt, time.toISOString());
+  } finally {
+    block = false;
+    release?.();
+    await pending;
+    await runtime.stop();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+  assert.deepEqual(cleared.sort(), [1, 2]);
+});
+
+test("已登记会话每三十秒发送独立心跳，收到正确 ACK 才确认连接", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-terminal-heartbeat-"));
   const registry = await createReadyTerminalSessionRegistry(root, [
     { collectionSessionId: 41, containerId: "session-41", label: "水泵抖店" },
@@ -970,29 +1015,28 @@ test("已登记的空闲 ready 会话每五分钟投影一次心跳", async () =
     browserLauncher: { async openContainer() {} },
     fetchImpl: async (url, options = {}) => {
       requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
-      if (url.includes("/terminal/sessions/project")) return jsonResponse({ id: 41 });
+      if (url.includes("/terminal/sessions/heartbeat")) return jsonResponse({ accepted: true, collectionSessionId: 41, containerId: "session-41", receivedAt: currentTime.toISOString() });
       return jsonResponse(null);
     },
   });
   try {
     await runtime.poll();
-    const heartbeatRequests = () => requests.filter((item) => item.url.includes("/terminal/sessions/project"));
+    const heartbeatRequests = () => requests.filter((item) => item.url.includes("/terminal/sessions/heartbeat"));
     assert.equal(heartbeatRequests().length, 1);
     assert.deepEqual(heartbeatRequests()[0].body, {
       deviceId: "device-1",
       deviceCredential: "credential-1",
       containerId: "session-41",
-      label: "水泵抖店",
-      state: "ready",
+      collectionSessionId: 41,
       protocolVersion: 3,
-      revision: 1,
     });
 
-    currentTime = new Date("2026-09-03T12:04:59.000Z");
+    assert.equal(runtime.getStatus().terminalSessions[0].connection.connected, true);
+    currentTime = new Date("2026-09-03T12:00:29.000Z");
     await runtime.poll();
     assert.equal(heartbeatRequests().length, 1);
 
-    currentTime = new Date("2026-09-03T12:05:00.000Z");
+    currentTime = new Date("2026-09-03T12:00:30.000Z");
     await runtime.poll();
     assert.equal(heartbeatRequests().length, 2);
   } finally {

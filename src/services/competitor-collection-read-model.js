@@ -90,6 +90,8 @@ function buildDashboard({
       deviceLabel: session.deviceLabel || "",
       containerId: session.containerId || "",
       readiness: session.readiness || null,
+      canRequestCollection: session.canRequestCollection,
+      connection: session.connection || null,
       queuedCount: queued.length,
       queued,
       eta: queued.length ? queued[queued.length - 1].estimatedFinishAt : null,

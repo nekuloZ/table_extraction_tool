@@ -638,6 +638,46 @@ test("同行目标不再依赖访问账号，手动补抓只依赖已确认可�
   assert.equal("accessAccountId" in target, false);
 });
 
+test("旧登录失败或心跳过期不挡新补抓，停用会话仍拒绝", async () => {
+  const { repository, service, session } = await setup();
+  const target = await service.createWatchTarget(targetInput(session.id));
+  const stored = repository.sessions.get(session.id);
+  stored.status = "needs_login";
+  stored.effective_status = "needs_login";
+  stored.last_error_code = "AUTH_REQUIRED";
+  stored.last_heartbeat_at = "2020-01-01T00:00:00.000Z";
+  assert.equal((await service.createManualRun(target.id)).status, "queued");
+  stored.status = "disabled";
+  stored.effective_status = "disabled";
+  await assert.rejects(service.createManualRun(target.id));
+});
+
+test("心跳验证电脑和容器归属，只返回服务端收到时间，不修改登录、revision 或历史结果", async () => {
+  const { repository, service, session } = await setup();
+  const stored = repository.sessions.get(session.id);
+  stored.status = "needs_login";
+  stored.terminal_revision = 42;
+  let writes = 0;
+  repository.heartbeatCollectionSession = async ({ id, deviceId, containerId }) => {
+    writes += 1;
+    assert.deepEqual({ id, deviceId, containerId }, { id: session.id, deviceId: DEVICE_ID, containerId: CONTAINER_A });
+    if (["disabled", "unbound"].includes(stored.status)) return null;
+    return { ...stored, last_heartbeat_at: "2026-09-07T06:00:00.000Z" };
+  };
+  const input = { ...terminalInput(), collectionSessionId: session.id, revision: 1 };
+  const reply = await service.heartbeatTerminalSession(input);
+  assert.deepEqual(reply, { accepted: true, collectionSessionId: session.id, containerId: CONTAINER_A, receivedAt: "2026-09-07T06:00:00.000Z" });
+  assert.equal(stored.status, "needs_login");
+  assert.equal(stored.terminal_revision, 42);
+  await assert.rejects(service.heartbeatTerminalSession({ ...input, containerId: CONTAINER_B }), { code: "SESSION_CONTAINER_MISMATCH" });
+  stored.owner_device_id = "another-device";
+  await assert.rejects(service.heartbeatTerminalSession(input));
+  assert.equal(writes, 1);
+  stored.owner_device_id = DEVICE_ID;
+  stored.status = "unbound";
+  await assert.rejects(service.heartbeatTerminalSession(input), { code: "SESSION_UNAVAILABLE" });
+});
+
 test("手动补抓的幂等返回不会重复写入 run_queued 事件", async () => {
   const { repository, service, session } = await setup();
   const target = await service.createWatchTarget(targetInput(session.id));

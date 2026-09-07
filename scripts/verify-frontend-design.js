@@ -1061,7 +1061,7 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
     );
     await new Promise((resolve) => setTimeout(resolve, 180));
     const tableAudit = await page.evaluate(async (currentOnly) => {
-      const scroller = document.querySelector('[aria-label="数据对比表横向滚动区域"]');
+      const scroller = document.querySelector('[data-table-scroll-area="root"]');
       if (!scroller) return { present: false };
       const table = scroller.querySelector("table");
       const headerCells = table ? [...table.querySelectorAll("thead tr:last-child th")] : [];
@@ -1137,10 +1137,23 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
       return true;
     });
     if (!historyAudit) throw new Error("could not switch to streamer session history");
-    await page.waitForSelector('tr[data-row-key]', { timeout: 8_000 });
-    const rows = await page.$$('tr[data-row-key]');
-    if (rows.length < 2) throw new Error("streamer history demo is missing direct and mixed evidence rows");
-    await rows[1].click();
+    const sessionSection = 'section[aria-labelledby*=".session."]';
+    await page.waitForSelector(`${sessionSection} tr[data-row-key]`, { timeout: 8_000 });
+    const evidenceCounts = await page.$eval(sessionSection, (section) => {
+      const headers = [...section.querySelectorAll("thead tr:last-child th")];
+      const countColumn = headers.findIndex((node) => node.textContent.trim() === "数据单");
+      if (countColumn < 0) throw new Error("streamer history data sheet count column is missing");
+      return [...section.querySelectorAll("tr[data-row-key]")].map(
+        (row) => Number.parseInt(row.cells[countColumn]?.textContent, 10)
+      );
+    });
+    const mixedIndex = evidenceCounts.findIndex((count) => count > 1);
+    if (!evidenceCounts.includes(1) || mixedIndex < 0) {
+      throw new Error("streamer history demo is missing direct and mixed evidence rows");
+    }
+    // Select by evidence count, not row order: a single-sheet row navigates directly.
+    const rows = await page.$$(`${sessionSection} tr[data-row-key]`);
+    await rows[mixedIndex].click();
     await page.waitForSelector('[role="dialog"]', { timeout: 8_000 });
     chooserAudit = await page.evaluate(() => ({
       disabledCount: document.querySelectorAll('[role="dialog"] button:disabled').length,
