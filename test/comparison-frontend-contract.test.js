@@ -10,6 +10,18 @@ function source(file) {
   return fs.readFileSync(path.join(comparisonRoot, file), "utf8");
 }
 
+test("直播对比筛选只提供全部和经营品，旧未分类入口归一到全部查询", () => {
+  const app = source("App.jsx");
+  assert.match(app, /<option value="all">全部<\/option>/);
+  assert.doesNotMatch(app, /<option value="unclassified">/);
+  const declarations = app.slice(app.indexOf("  const requestedProductId ="), app.indexOf("  const accountId ="));
+  for (const [input, expected] of [[null,"all"],["all","all"],["unclassified","all"],["901","901"]]) {
+    const result = new Function("search", declarations + "return productId;")(new URLSearchParams(input ? {productId:input} : {}));
+    assert.equal(result, expected);
+  }
+  assert.match(app, /requestedProductId === "unclassified"\) updateSearch\(\{ productId: "all" \}\)/);
+});
+
 test("直播对比只走来源隔离的 chains API，不再保留旧解释或主播详情分支", () => {
   const app = source("App.jsx");
   const api = source("chainsApi.js");

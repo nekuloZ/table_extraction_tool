@@ -90,7 +90,8 @@ export default function ComparisonApp() {
   const search = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const rangeParams = useMemo(() => buildDateRangeParams(search), [search]);
   const source = search.get("source") === "qianchuan" ? "qianchuan" : "live";
-  const productId = search.get("productId") || "all";
+  const requestedProductId = search.get("productId") || "all";
+  const productId = requestedProductId === "unclassified" ? "all" : requestedProductId;
   const accountId = search.get("accountId") || null;
   const dateRange = useMemo(() => resolveDateRange(rangeParams), [rangeParams]);
   const baselineRange = useMemo(() => resolveComparisonBaseline(dateRange), [dateRange]);
@@ -110,6 +111,10 @@ export default function ComparisonApp() {
     });
     navigate({ pathname: location.pathname, search: `?${next.toString()}` }, { replace: true });
   }, [location.pathname, location.search, navigate]);
+
+  useEffect(() => {
+    if (requestedProductId === "unclassified") updateSearch({ productId: "all" });
+  }, [requestedProductId, updateSearch]);
 
   const loadAccounts = useCallback(async () => {
     const id = ++contextRequestRef.current;
@@ -235,9 +240,9 @@ export default function ComparisonApp() {
         <label className="comparison-product-select comparison-filter-field comparison-filter-product">
           <span className="comparison-filter-label">经营品</span>
           <select value={productId} onChange={e => updateSearch({productId:e.target.value,roomId:null,room:null})}>
-            <option value="all">全部品</option><option value="unclassified">未分类</option>
+            <option value="all">全部</option>
             {(state.data?.products || []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            {!["all","unclassified"].includes(productId) && !(state.data?.products || []).some(p => String(p.id)===productId) ? <option value={productId}>经营品 #{productId}</option> : null}
+            {productId !== "all" && !(state.data?.products || []).some(p => String(p.id)===productId) ? <option value={productId}>经营品 #{productId}</option> : null}
           </select>
         </label>
         </div>
