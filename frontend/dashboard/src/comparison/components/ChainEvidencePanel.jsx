@@ -122,7 +122,7 @@ export default function ChainEvidencePanel({ chain, source }) {
               className={sheet.sourceSheetId === selectedSourceSheetId ? "is-selected" : ""}
               onClick={() => selectSheet(sheet.sourceSheetId)}
             >
-              数据单 #{sheet.sourceSheetId} · {timeRange(sheet.startMinute, sheet.endMinute)}
+              数据单 #{sheet.sourceSheetId} · {timeRange(sheet.startMinute, sheet.endMinute)}{sheet.inScope === false ? " · 前序证据（不计入本组）" : ""}
             </button>
           ))}
         </div>

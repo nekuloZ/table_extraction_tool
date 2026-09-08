@@ -44,10 +44,11 @@ import {
   updateQianchuanPlan,
 } from "./fixtures/qianchuanPlans";
 import {
-  buildDemoComparisonChains,
-  buildDemoStreamerAvailability,
-  buildDemoStreamerComparisonOverview,
-} from "./fixtures/comparisonChains";
+  DEMO_OPERATING_PRODUCTS,
+  buildDemoProductChains,
+  buildDemoProductStreamerAvailability,
+  buildDemoProductStreamerOverview,
+} from "./fixtures/productComparison";
 import {
   getCompetitorProfiles,
   getCompetitorSessions,
@@ -374,6 +375,7 @@ function handleDataSheetPendingMessages(method, pathname) {
 }
 
 function handleSchedule(method, pathname, searchParams, body) {
+  if (method === "GET" && pathname === "/api/schedules/operating-products") return ok(DEMO_OPERATING_PRODUCTS);
   if (method === "GET" && pathname === "/api/schedules/accounts") {
     return ok(getLiveAccounts());
   }
@@ -784,11 +786,13 @@ function handleQianchuanPlans(method, pathname, searchParams, body) {
 function handleComparison(method, pathname, searchParams) {
   if (method !== "GET") return null;
   const source = searchParams.get("source") === "qianchuan" ? "qianchuan" : "live";
-  const roomId = Number(searchParams.get("roomId"));
+  const productId = searchParams.get("productId");
+  const accountId = searchParams.get("accountId");
+  const groupKey = searchParams.get("groupKey");
   if (pathname === "/api/live-comparison/chains") {
-    return ok(buildDemoComparisonChains({
+    return ok(buildDemoProductChains({
       source,
-      roomId,
+      productId, accountId, groupKey,
       startDate: searchParams.get("startDate"),
       endDate: searchParams.get("endDate"),
     }));
@@ -797,9 +801,9 @@ function handleComparison(method, pathname, searchParams) {
     const streamerIds = String(searchParams.get("streamerIds") || "")
       .split(",")
       .filter(Boolean);
-    return ok(buildDemoStreamerComparisonOverview({
+    return ok(buildDemoProductStreamerOverview({
       source,
-      roomId,
+      productId, accountId, groupKey,
       mode: searchParams.get("mode") === "self" ? "self" : "inter",
       startDate: searchParams.get("startDate"),
       endDate: searchParams.get("endDate"),
@@ -808,9 +812,9 @@ function handleComparison(method, pathname, searchParams) {
       }));
   }
   if (pathname === "/api/streamer-comparison/availability") {
-    return ok(buildDemoStreamerAvailability({
+    return ok(buildDemoProductStreamerAvailability({
       source,
-      roomId,
+      productId, accountId, groupKey,
       mode: searchParams.get("mode") === "self" ? "self" : "inter",
       startDate: searchParams.get("startDate"),
       endDate: searchParams.get("endDate"),

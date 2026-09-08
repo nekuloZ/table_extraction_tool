@@ -4,7 +4,7 @@ import { formatMetric } from "../comparisonMetricSchema";
 
 function valueWithChange(metric, comparison, metricKey) {
   const change = comparison?.metrics?.[metricKey];
-  const delta = Number(change?.delta);
+  const delta = change?.delta;
   const hasDelta = Number.isFinite(delta);
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
@@ -51,15 +51,18 @@ export default function AccountComparisonTable({
   summary,
   comparison,
   selectedAccountId,
+  selectedGroupKey,
+  tableId = "",
   selectionAnnouncement = "",
   periodSummaryId,
   onSelectAccount,
   onViewPeriod,
 }) {
   const comparisonByAccount = useMemo(() => new Map(
-    (comparison?.accountTotals || []).map((account) => [account.accountId, account])
+    (comparison?.accountTotals || []).map((account) => [account.groupKey || account.accountId, account])
   ), [comparison]);
   const rows = summary?.accountTotals || [];
+  const headingId = tableId ? `${tableId}-title` : "comparison-account-table-title";
   const selectedAccount = rows.find((row) => Number(row.accountId) === Number(selectedAccountId)) || null;
   const columns = useMemo(() => [
     {
@@ -71,7 +74,7 @@ export default function AccountComparisonTable({
       mono: false,
       format: (value, row) => (
         <span className="flex min-w-0 flex-col gap-0.5">
-          <strong className="truncate">{value || "账号未确认"}</strong>
+          <strong className="truncate" title={value || "账号未确认"}>{value || "账号未确认"}</strong>
           <small className="text-ed-muted">{row.chainCount || 0} 条直播链 · {row.accountId ? `ID ${row.accountId}` : "身份待确认"}</small>
         </span>
       ),
@@ -80,10 +83,11 @@ export default function AccountComparisonTable({
       key: spec.key,
       label: spec.label,
       width: 218,
+      sortValue: (row) => row.metrics?.[spec.left[1]]?.value,
       truncate: false,
       mono: false,
       format: (_value, row) => {
-        const accountComparison = comparisonByAccount.get(row.accountId);
+        const accountComparison = comparisonByAccount.get(row.groupKey || row.accountId);
         const [leftLabel, leftKey] = spec.left;
         const [rightLabel, rightKey] = spec.right;
         return metricPair(
@@ -98,10 +102,10 @@ export default function AccountComparisonTable({
   ], [comparisonByAccount, source]);
 
   return (
-    <section className="comparison-panel" aria-labelledby="comparison-account-table-title">
+    <section className="comparison-panel" aria-labelledby={headingId}>
       <header className="comparison-panel-head">
         <div>
-          <h2 id="comparison-account-table-title">账号经营对比</h2>
+          <h2 id={headingId}>账号经营对比</h2>
           <p>一行一个账号；每格同时显示两项常用指标。选择账号后查看完整指标与场次证据。</p>
         </div>
         <div className="comparison-account-selection-actions">
@@ -122,11 +126,12 @@ export default function AccountComparisonTable({
         </div>
       </header>
       <DataTable
+        tableId={tableId}
         columns={columns}
         rows={rows}
-        getRowKey={(row) => row.accountId ?? `unresolved:${row.accountName}`}
-        onRowActivate={(row) => onSelectAccount?.(row.accountId)}
-        getRowClassName={(row) => row.accountId === selectedAccountId ? "bg-ed-surface-soft" : ""}
+        getRowKey={(row) => row.groupKey || row.accountId || `unresolved:${row.accountName}`}
+        onRowActivate={(row) => onSelectAccount?.(row.accountId, row)}
+        getRowClassName={(row) => (selectedGroupKey ? row.groupKey === selectedGroupKey : selectedAccountId != null && row.accountId === selectedAccountId) ? "bg-ed-surface-soft" : ""}
         emptyText="当前范围没有账号汇总"
       />
     </section>

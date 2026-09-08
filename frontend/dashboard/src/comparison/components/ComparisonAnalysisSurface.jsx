@@ -44,7 +44,7 @@ function PairValue({ pair, showChange = false }) {
       {[pair.left, pair.right].map((entry) => (
         <span key={entry.key}>
           <b>{formatMetric(entry.metric, entry.key)}</b>
-          {showChange ? <small className={entry.comparison?.delta >= 0 ? "is-positive" : "is-negative"}>{changeLabel(entry)}</small> : null}
+          {showChange ? <small className={!Number.isFinite(entry.comparison?.delta) ? "is-unavailable" : entry.comparison.delta >= 0 ? "is-positive" : "is-negative"}>{changeLabel(entry)}</small> : null}
         </span>
       ))}
     </span>
@@ -97,6 +97,8 @@ export default function ComparisonAnalysisSurface({
   baselineRange,
   viewState,
   onViewStateChange,
+  mode = "full",
+  showWorkspace = true,
 }) {
   const periodSummaryRef = useRef(null);
   const [selectionAnnouncement, setSelectionAnnouncement] = useState("");
@@ -142,7 +144,7 @@ export default function ComparisonAnalysisSurface({
   return (
     <div className="comparison-analysis-surface">
       <section className="comparison-summary-zone" aria-label="汇总与变化">
-        <SummaryBoard
+        {mode !== "detail" ? <SummaryBoard
           title="整体汇总"
           description={`${roomName} · ${formatDateRange(displayRange?.startDate, displayRange?.endDate)}${rangeDays ? ` · ${rangeDays} 天` : ""} · 已确认场次聚合`}
           context={formatDuration(presentation.overall.summary?.durationMinutes)}
@@ -154,8 +156,8 @@ export default function ComparisonAnalysisSurface({
               showChange={presentation.overall.scope.showChange}
             />
           )}
-        />
-        <section
+        /> : null}
+        {mode !== "overview" ? <section
           ref={periodSummaryRef}
           id={accountPeriodSummaryId}
           className="comparison-period-summary"
@@ -170,10 +172,10 @@ export default function ComparisonAnalysisSurface({
             showChange={presentation.account.scope.showChange}
             variant="account"
           />
-        </section>
+        </section> : null}
       </section>
 
-      <section className="comparison-selection-zone" aria-labelledby="comparison-selection-title">
+      {mode !== "overview" ? <section className="comparison-selection-zone" aria-labelledby="comparison-selection-title">
         <header className="comparison-zone-heading">
           <div>
             <p className="comparison-zone-label">选择与对比</p>
@@ -181,7 +183,7 @@ export default function ComparisonAnalysisSurface({
             <span>先横向比较账号，再按需展开完整字段、场次链和来源证据。</span>
           </div>
         </header>
-        <AccountComparisonTable
+        {mode !== "detail" ? <AccountComparisonTable
           summary={data.summary}
           source={data.source}
           comparison={data.comparison}
@@ -190,7 +192,7 @@ export default function ComparisonAnalysisSurface({
           periodSummaryId={accountPeriodSummaryId}
           onSelectAccount={selectAccount}
           onViewPeriod={viewAccountPeriod}
-        />
+        /> : null}
         <AccountFullMetricTable
           account={account}
           groups={presentation.accountMetricGroups}
@@ -198,8 +200,8 @@ export default function ComparisonAnalysisSurface({
           rows={presentation.accountMetricRows}
           onGroupChange={(accountMetricGroupId) => updateViewState({ accountMetricGroupId })}
         />
-        <LiveComparisonWorkspace data={data} viewState={viewState} onViewStateChange={onViewStateChange} />
-      </section>
+        {showWorkspace ? <LiveComparisonWorkspace data={data} viewState={viewState} onViewStateChange={onViewStateChange} /> : null}
+      </section> : null}
     </div>
   );
 }

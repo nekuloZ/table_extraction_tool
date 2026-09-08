@@ -1,229 +1,160 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Dialog } from "@headlessui/react";
 import { CompetitorTaskDrawer } from "@/competitors/CompetitorTaskDrawer";
+import { shanghaiDate } from "@/lib/date";
+import { accountProductApi } from "../accountProductApi";
+import { matchesAccount, periodSummary } from "../accountProductPeriodModel";
+import { AccountProductPeriodsEditor } from "./AccountProductPeriodsEditor";
+import { OperatingProductsManager } from "./OperatingProductsManager";
+import "../accountProductPeriods.css";
 
-function RoomNames({ account }) {
-  if (!account.roomNames?.length) {
-    return <span className="text-xs text-ed-muted">尚未关联直播间</span>;
-  }
-  return (
-    <span className="text-xs text-ed-muted">
-      {account.roomNames.join("、")}
-    </span>
-  );
-}
-
-export function ScheduleAccountsDrawer({
-  open,
-  accounts = [],
-  loading,
-  saving,
-  error,
-  onClose,
-  onCreate,
-  onConfirm,
-  onRename,
-  onMerge,
-}) {
-  const [newAccountName, setNewAccountName] = useState("");
-  const [mergeTargets, setMergeTargets] = useState({});
-  const [editingAccountId, setEditingAccountId] = useState(null);
+export function ScheduleAccountsDrawer({ open, accounts = [], loading, saving, error, onClose, onCreate, onRename, onRetry }) {
+  const [products, setProducts] = useState([]);
+  const [snapshots, setSnapshots] = useState({});
+  const [loadError, setLoadError] = useState("");
+  const [fetching, setFetching] = useState(false);
+  const [search, setSearch] = useState("");
+  const [product, setProduct] = useState("all");
+  const [expanded, setExpanded] = useState(null);
+  const [manager, setManager] = useState(false);
+  const [newAccount, setNewAccount] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [renaming, setRenaming] = useState(null);
   const [renameDraft, setRenameDraft] = useState("");
-  const candidates = useMemo(
-    () => accounts.filter((account) => account.status === "candidate"),
-    [accounts]
-  );
-  const confirmed = useMemo(
-    () => accounts.filter((account) => account.status === "confirmed"),
-    [accounts]
-  );
-
-  const submitNewAccount = async (event) => {
-    event.preventDefault();
-    const saved = await onCreate(newAccountName.trim());
-    if (saved) setNewAccountName("");
+  const [protection, setProtection] = useState({ dirty: false, busy: false, uncertain: false });
+  const [leaveAction, setLeaveAction] = useState(null);
+  const [feedback, setFeedback] = useState(null);
+  const [reload, setReload] = useState(0);
+  const [editEpoch, setEditEpoch] = useState(0);
+  const [today, setToday] = useState(shanghaiDate);
+  const generation = useRef(0);
+  const protectionRef = useRef(protection);
+  const continueRef = useRef(null);
+  const confirmed = useMemo(() => accounts.filter(a => a.status === "confirmed" && !a.mergedIntoAccountId), [accounts]);
+  const ids = confirmed.map(a => a.id).join(",");
+  const onProtectionChange = useCallback(value => { protectionRef.current = value; setProtection(value); }, []);
+  const resetEditing = () => {
+    setEditEpoch(value => value + 1);
+    onProtectionChange({ dirty: false, busy: false, uncertain: false });
+    setExpanded(null); setManager(false); setRenaming(null); setNewAccount(false); setNewName(""); setRenameDraft("");
   };
-
-  const startRename = (account) => {
-    setEditingAccountId(account.id);
-    setRenameDraft(account.displayName);
+  const dirty = protection.dirty || Boolean(newName.trim()) || Boolean(renaming && renameDraft !== renaming.displayName);
+  const busy = protection.busy || saving;
+  const guard = action => {
+    if (protectionRef.current.busy || saving) return;
+    if (protectionRef.current.dirty || newName.trim() || (renaming && renameDraft !== renaming.displayName)) setLeaveAction(() => action);
+    else action();
   };
+  useEffect(() => {
+    if (!open) return;
+    const timer = setInterval(() => { if (!protectionRef.current.dirty) setToday(shanghaiDate()); }, 30000);
+    return () => clearInterval(timer);
+  }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const token = ++generation.current;
+    setFetching(true); setLoadError("");
+    // 每条账号单独保留错误，失败的配置不能被当作“未配置”。
+    Promise.all([accountProductApi.products(), Promise.all(ids.split(",").filter(Boolean).map(async id => {
+      try { return [id, { data: await accountProductApi.read(id) }]; }
+      catch { return [id, { error: true }]; }
+    }))]).then(([dictionary, entries]) => {
+      if (generation.current !== token) return;
+      setProducts(dictionary); setSnapshots(Object.fromEntries(entries));
+    }).catch(() => {
+      if (generation.current === token) setLoadError("经营品读取失败，当前信息可能已过期。请重试。");
+    }).finally(() => { if (generation.current === token) setFetching(false); });
+    return () => { generation.current++; };
+  }, [open, ids, reload]);
+  useEffect(() => {
+    if (!open || !dirty) return;
+    const prevent = event => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", prevent);
+    return () => window.removeEventListener("beforeunload", prevent);
+  }, [open, dirty]);
 
-  const cancelRename = () => {
-    if (saving) return;
-    setEditingAccountId(null);
-    setRenameDraft("");
-  };
-
-  const submitRename = async (event, account) => {
-    event.preventDefault();
-    const displayName = renameDraft.trim();
-    if (!displayName || displayName === account.displayName) {
-      cancelRename();
-      return;
-    }
-    const saved = await onRename(account.id, displayName);
-    if (saved) {
-      setEditingAccountId(null);
-      setRenameDraft("");
-    }
-  };
-
-  return (
-    <CompetitorTaskDrawer
-      open={open}
-      onClose={onClose}
-      title="账号管理"
-      description="先确认旧配置迁入的候选账号；同名账号是否共用由你手动决定，系统不会自动合并。"
-      panelId="schedule-accounts-drawer"
-    >
-      <form className="flex gap-2" onSubmit={submitNewAccount}>
-        <label className="min-w-0 flex-1 text-sm font-medium text-ed-ink">
-          新建已确认账号
-          <input
-            value={newAccountName}
-            onChange={(event) => setNewAccountName(event.target.value)}
-            placeholder="例如：小小号"
-            className="mt-2 w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={saving || !newAccountName.trim()}
-          className="mt-7 h-10 rounded-md bg-ed-primary px-4 text-sm font-semibold text-ed-surface disabled:opacity-50"
-        >
-          新增
-        </button>
-      </form>
-
-      {error && (
-        <p role="alert" className="mt-4 rounded-md border border-ed-danger/35 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
-          {error}
-        </p>
-      )}
-
-      <section className="mt-6">
-        <div className="flex items-baseline justify-between gap-3">
-          <h3 className="text-sm font-semibold text-ed-ink">待确认 / 阻止切流</h3>
-          <span className="text-xs text-ed-muted">{candidates.length} 个</span>
+  const visible = confirmed.filter(a => matchesAccount(a, snapshots[a.id]?.data, search, product, today));
+  const failedCount = Object.values(snapshots).filter(s => s.error).length;
+  function focusAccount(id) {
+    requestAnimationFrame(() => document.getElementById(`account-product-toggle-${id}`)?.focus());
+  }
+  function saved(account, snapshot) {
+    setSnapshots(current => ({ ...current, [account.id]: { data: snapshot } }));
+    const removed = !matchesAccount(account, snapshot, search, product, today);
+    setFeedback({ account, removed });
+    if (removed) { setExpanded(null); requestAnimationFrame(() => document.getElementById("account-product-view-saved")?.focus()); }
+  }
+  return <>
+    <CompetitorTaskDrawer open={open} wide onClose={() => guard(() => { resetEditing(); onClose(); })}
+      title="账号管理" description="维护账号与经营品生效时间段；关联直播间仅作参考，不决定经营品归属。" panelId="schedule-accounts-drawer">
+      <div className="account-products">
+        <div className="ap-toolbar">
+          <label className="ap-grow">账号搜索<input type="search" placeholder="名称或 ID" value={search} disabled={busy}
+            onChange={e => { const value = e.target.value; guard(() => { resetEditing(); setSearch(value); }); }} /></label>
+          <label>当前经营品<select value={product} disabled={busy || fetching || Boolean(loadError)}
+            onChange={e => { const value = e.target.value; guard(() => { resetEditing(); setProduct(value); }); }}>
+            <option value="all">全部经营品</option><option value="unconfigured">未配置</option>
+            {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select></label>
+          <button className="ap-button" disabled={busy} onClick={() => guard(() => { resetEditing(); setManager(!manager); })}>管理经营品</button>
+          <button className="ap-button ap-primary" disabled={busy} onClick={() => guard(() => { resetEditing(); setNewAccount(true); })}>新增账号</button>
+          <button className="ap-button" disabled={busy || fetching || loading} onClick={() => guard(() => { resetEditing(); setReload(n => n + 1); onRetry?.(); })}>刷新</button>
         </div>
-        <p className="mt-1 text-xs leading-5 text-ed-muted">
-          这些账号来自旧房间配置。确认独立账号不会改写历史排班或数据单；合并只迁移房间可用账号关联。
-        </p>
-        <div className="mt-3 divide-y divide-ed-border rounded-md border border-ed-border">
-          {loading ? (
-            <p className="px-3 py-4 text-sm text-ed-muted">正在读取账号…</p>
-          ) : candidates.length === 0 ? (
-            <p className="px-3 py-4 text-sm text-ed-muted">没有待确认账号。</p>
-          ) : candidates.map((account) => (
-            <div key={account.id} className="space-y-2 px-3 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-sm font-semibold text-ed-ink">{account.displayName}</p>
-                  <RoomNames account={account} />
+        {feedback && <div role="status" className="ap-feedback">已保存。{feedback.removed ? "该账号已不符合当前筛选。" : "当前配置已重新读取。"}
+          <button id="account-product-view-saved" className="ap-link" onClick={() => guard(() => {
+            resetEditing(); setSearch(String(feedback.account.id)); setProduct("all"); setExpanded(feedback.account.id); focusAccount(feedback.account.id);
+          })}>查看该账号</button></div>}
+        {(error || loadError) && <p role="alert" className="ap-error">{error || loadError} 请使用上方“刷新”重试。</p>}
+        {failedCount > 0 && <p role="alert" className="ap-error">{failedCount} 个账号经营品读取失败，不计入经营品筛选；请刷新重试。</p>}
+        {newAccount && <form className="ap-toolbar ap-editor" onSubmit={async e => {
+          e.preventDefault(); if (await onCreate(newName.trim())) { setNewName(""); setNewAccount(false); }
+        }}><label className="ap-grow">新增账号名称<input autoFocus required maxLength={30} disabled={saving} value={newName} onChange={e => setNewName(e.target.value)} /></label>
+          <button className="ap-button ap-primary" disabled={saving || !newName.trim()}>保存账号</button>
+          <button className="ap-button" type="button" onClick={() => guard(resetEditing)}>取消</button></form>}
+        {manager && !fetching && !loadError && <OperatingProductsManager key={editEpoch} products={products} onChange={setProducts} onProtectionChange={onProtectionChange} />}
+        <div className="ap-section-heading"><h3>账号名单 <span className="ap-note">{visible.length} / {confirmed.length}</span></h3>
+          <span className="ap-note">当前日期 {today} · 上海时区{fetching ? " · 正在读取…" : ""}</span></div>
+        <div className="ap-account-head" aria-hidden="true"><span>账号 / ID</span><span>当前经营品</span><span>当前段日期</span><span>下一次换品</span><span>关联直播间</span><span>操作</span></div>
+        {(loading || fetching) && !Object.keys(snapshots).length ? <div role="status" className="ap-skeleton">正在读取账号与经营品…</div> : !visible.length ?
+          <div className="ap-skeleton">{confirmed.length ? <>没有符合筛选的账号。<button className="ap-link" onClick={() => guard(() => { resetEditing(); setSearch(""); setProduct("all"); })}>清除筛选</button></> : "暂无正式账号，请新增账号。"}</div> :
+          visible.map(account => {
+            const record = snapshots[account.id];
+            const summary = record?.data ? periodSummary(record.data.periods, today) : {};
+            const name = id => products.find(p => String(p.id) === String(id))?.name || `经营品 #${id}`;
+            return <article className={`ap-account ${expanded === account.id ? "is-expanded" : ""}`} key={account.id}>
+              <div className="ap-account-row">
+                <div><strong>{account.displayName}</strong><small>ID {account.id}</small></div>
+                <div><span className="ap-mobile-label">当前品</span>{!record ? "读取中…" : record.error ? "读取失败" : summary.current ? name(summary.current.productId) : "未配置"}</div>
+                <div className="ap-secondary"><span className="ap-mobile-label">当前段</span>{summary.current ? <>{summary.current.startDate}<br />至 {summary.current.endDate || "持续生效"}</> : "—"}</div>
+                <div className="ap-secondary"><span className="ap-mobile-label">下次换品</span>{summary.next ? <>{name(summary.next.productId)}<small>{summary.next.startDate} 生效</small></> : "—"}</div>
+                <div className="ap-secondary ap-rooms"><span className="ap-mobile-label">关联直播间</span>{account.roomNames?.join("、") || "尚未关联直播间"}</div>
+                <div className="ap-actions">
+                  <button id={`account-product-toggle-${account.id}`} className="ap-button" disabled={busy || !record?.data || Boolean(loadError)} aria-expanded={expanded === account.id} aria-controls={`account-product-editor-${account.id}`}
+                    onClick={() => guard(() => { resetEditing(); setExpanded(expanded === account.id ? null : account.id); })}>{expanded === account.id ? "收起" : "经营品"}</button>
+                  <button className="ap-link" disabled={busy} aria-label={`修改 ${account.displayName} 的账号名称`} onClick={() => guard(() => { resetEditing(); setRenaming(account); setRenameDraft(account.displayName); })}>改名</button>
                 </div>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => onConfirm(account.id)}
-                  className="rounded-md border border-ed-border px-3 py-1.5 text-xs font-semibold text-ed-ink hover:border-ed-primary hover:text-ed-primary disabled:opacity-50"
-                >
-                  确认独立账号
-                </button>
               </div>
-              {confirmed.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  <select
-                    value={mergeTargets[account.id] || ""}
-                    onChange={(event) => setMergeTargets((current) => ({
-                      ...current,
-                      [account.id]: event.target.value,
-                    }))}
-                    aria-label={`选择 ${account.displayName} 的合并目标`}
-                    className="min-w-48 rounded-md border border-ed-border bg-ed-surface px-2 py-1.5 text-xs text-ed-ink outline-none focus:border-ed-primary"
-                  >
-                    <option value="">选择已确认账号合并</option>
-                    {confirmed.map((target) => (
-                      <option key={target.id} value={target.id}>{target.displayName}</option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    disabled={saving || !mergeTargets[account.id]}
-                    onClick={() => onMerge(account.id, Number(mergeTargets[account.id]))}
-                    className="rounded-md border border-ed-border px-3 py-1.5 text-xs font-semibold text-ed-ink hover:border-ed-primary hover:text-ed-primary disabled:opacity-50"
-                  >
-                    合并为所选账号
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="mt-6">
-        <div className="flex items-baseline justify-between gap-3">
-          <h3 className="text-sm font-semibold text-ed-ink">已确认账号</h3>
-          <span className="text-xs text-ed-muted">{confirmed.length} 个</span>
-        </div>
-        <p className="mt-1 text-xs leading-5 text-ed-muted">
-          改名只更新账号展示名称和后续可选项，不改写历史排班或数据单，也不会自动合并同名账号。
-        </p>
-        <div className="mt-3 divide-y divide-ed-border rounded-md border border-ed-border">
-          {confirmed.length === 0 ? (
-            <p className="px-3 py-4 text-sm text-ed-muted">确认账号后会显示在这里。</p>
-          ) : confirmed.map((account) => (
-            <div key={account.id} className="px-3 py-3">
-              {editingAccountId === account.id ? (
-                <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => submitRename(event, account)}>
-                  <label className="min-w-48 flex-1 text-xs font-medium text-ed-muted">
-                    账号名称
-                    <input
-                      autoFocus
-                      value={renameDraft}
-                      onChange={(event) => setRenameDraft(event.target.value)}
-                      maxLength={30}
-                      aria-label={`修改 ${account.displayName} 的账号名称`}
-                      className="mt-1 w-full rounded-md border border-ed-border bg-ed-surface px-2 py-1.5 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={saving || !renameDraft.trim()}
-                    className="rounded-md bg-ed-primary px-3 py-1.5 text-xs font-semibold text-ed-surface disabled:opacity-50"
-                  >
-                    保存
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={cancelRename}
-                    className="rounded-md border border-ed-border px-3 py-1.5 text-xs font-semibold text-ed-ink hover:border-ed-primary hover:text-ed-primary disabled:opacity-50"
-                  >
-                    取消
-                  </button>
-                </form>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-semibold text-ed-ink">{account.displayName}</p>
-                    <RoomNames account={account} />
-                  </div>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={() => startRename(account)}
-                    aria-label={`修改 ${account.displayName} 的账号名称`}
-                    className="rounded-md border border-ed-border px-3 py-1.5 text-xs font-semibold text-ed-ink hover:border-ed-primary hover:text-ed-primary disabled:opacity-50"
-                  >
-                    编辑
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
+              {renaming?.id === account.id && <form className="ap-toolbar ap-editor" onSubmit={async e => {
+                e.preventDefault(); if (await onRename(account.id, renameDraft.trim())) setRenaming(null);
+              }}><label className="ap-grow">账号名称<input autoFocus required maxLength={30} disabled={saving} value={renameDraft} onChange={e => setRenameDraft(e.target.value)} /></label>
+                <button className="ap-button ap-primary" disabled={saving || !renameDraft.trim()}>保存名称</button>
+                <button className="ap-button" type="button" onClick={() => guard(resetEditing)}>取消</button>
+                <p className="ap-note w-full">改名只更新账号展示名称，名称不能重复；不修改历史数据单。</p></form>}
+              {expanded === account.id && record?.data && <div id={`account-product-editor-${account.id}`}>
+                <AccountProductPeriodsEditor key={account.id + ":" + editEpoch} account={account} snapshot={record.data} products={products} today={today} onSaved={saved} onProtectionChange={onProtectionChange} />
+              </div>}
+            </article>;
+          })}
+      </div>
     </CompetitorTaskDrawer>
-  );
+    <Dialog open={Boolean(leaveAction)} onClose={() => setLeaveAction(null)} initialFocus={continueRef} className="relative z-[60]">
+      <div className="fixed inset-0 bg-ed-ink/35" aria-hidden="true" />
+      <div className="fixed inset-0 flex items-center justify-center p-4"><Dialog.Panel className="account-products w-full max-w-md rounded-lg border border-ed-border bg-ed-surface p-6 shadow-xl">
+        <Dialog.Title className="text-base font-bold">有未保存的修改</Dialog.Title>
+        <Dialog.Description className="ap-note mt-3">{protection.uncertain ? "原操作结果仍待核对。离开不会撤销可能已提交的配置，建议继续编辑并确认原操作结果。" : "离开将丢弃当前输入，不会自动保存。"}</Dialog.Description>
+        <div className="ap-actions mt-4"><button ref={continueRef} className="ap-button ap-primary" onClick={() => setLeaveAction(null)}>继续编辑</button>
+          <button className="ap-button" onClick={() => { const action = leaveAction; setLeaveAction(null); resetEditing(); action(); }}>放弃修改并离开</button></div>
+      </Dialog.Panel></div>
+    </Dialog>
+  </>;
 }

@@ -53,7 +53,7 @@ export function flattenComparisonChains(data) {
         ...chain,
         accountId: account.accountId ?? chain.accountId ?? null,
         accountName: account.accountName || chain.accountName || "账号未确认",
-        roomName: account.roomName || chain.roomName || "直播间未确认",
+        roomName: chain.roomName || account.roomName || "直播间未确认",
         businessDate: date.businessDate || chain.businessDate || "",
       }))
     ))

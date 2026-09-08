@@ -14,6 +14,14 @@ const data = {
   }],
 };
 
+test("product/account request contexts isolate the same formal account under different products", async () => {
+  const {comparisonViewContextKey} = await import(moduleUrl);
+  const scope = {source:"live",startDate:"2026-09-10",endDate:"2026-09-10",accountId:42};
+  const keys = ["all","unclassified",1,2].map(productId=>comparisonViewContextKey({...scope,productId}));
+  assert.equal(new Set(keys).size,4);
+  assert.notEqual(keys[2],comparisonViewContextKey({...scope,productId:1,accountId:43}));
+});
+
 test("comparison view state 只恢复当前响应中存在的账号和链，并让焦点回退到最新选择", async () => {
   const { restoreComparisonViewState } = await import(moduleUrl);
   const restored = restoreComparisonViewState({

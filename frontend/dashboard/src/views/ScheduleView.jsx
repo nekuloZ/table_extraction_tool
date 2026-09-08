@@ -975,6 +975,7 @@ export function ScheduleView() {
 
       <ScheduleAccountsDrawer
         open={accountsOpen}
+        onRetry={refreshConfiguration}
         accounts={liveAccounts}
         loading={configurationLoading}
         saving={savingConfiguration}

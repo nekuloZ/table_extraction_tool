@@ -29,6 +29,7 @@ test("主播对比 overview 接收范围、模式、可选账号和 stable strea
   assert.deepEqual(calls, [{
     source: "live", startDate: "2026-08-01", endDate: "2026-08-03", roomId: "2",
     accountName: "小号", focusStreamerId: "8", streamerIds: "8", mode: "self",
+    productId: undefined, accountId: undefined,
   }]);
 });
 
@@ -56,5 +57,6 @@ test("主播可用性接口只透传范围、来源和模式", async () => {
   assert.deepEqual(calls, [{
     source: "qianchuan", startDate: "2026-08-01", endDate: "2026-08-03", roomId: "2",
     accountName: undefined, mode: "self",
+    productId: undefined, accountId: undefined,
   }]);
 });

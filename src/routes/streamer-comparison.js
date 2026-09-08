@@ -15,6 +15,8 @@ function createStreamerComparisonRouter({ service } = {}) {
         roomId: req.query.roomId,
         accountName: req.query.accountName,
         focusStreamerId: req.query.focusStreamerId,
+        productId: req.query.productId,
+        accountId: req.query.accountId,
         streamerIds: req.query.streamerIds,
         mode: req.query.mode,
       });
@@ -30,6 +32,8 @@ function createStreamerComparisonRouter({ service } = {}) {
         return res.status(503).json({ error: "streamer comparison 服务未配置" });
       }
       const data = await service.getAvailability({
+        productId: req.query.productId,
+        accountId: req.query.accountId,
         source: req.query.source,
         startDate: req.query.startDate,
         endDate: req.query.endDate,

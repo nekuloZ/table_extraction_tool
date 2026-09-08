@@ -133,7 +133,10 @@ test("视觉审计定位首个有效内容，并忽略 demo 已知的占位资�
   );
   assert.equal(runner.allowHttpFailure("http://127.0.0.1/api/snapshots/10002"), false);
   assert.match(source, /exerciseDataSheetWorkbench/);
-  assert.match(source, /default account period before row activation/);
+  assert.match(source, /product overview must not preselect account details/);
+  assert.match(source, /product account activation did not focus the full account analysis/);
+  assert.match(source, /streamer-comparison\?productId=901/);
+  assert.doesNotMatch(source, /streamer-comparison\?roomId=/);
   assert.match(source, /account and chain metric tabs are not isolated/);
   assert.match(source, /could not switch data sheet to week view/);
   assert.match(source, /mobile week view did not render seven vertical day sections/);

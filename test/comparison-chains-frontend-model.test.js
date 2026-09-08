@@ -76,6 +76,9 @@ test("chains 前端模型只保留服务端返回的来源指标，不在浏览�
   assert.equal(result.accounts[0].dates[0].chains[0].topologyStatus, "confirmed");
   assert.equal(result.accounts[0].dates[0].chains[0].timeEvidenceStatus, "verified");
   assert.deepEqual(result.accounts[0].dates[0].chains[0].segments[0], {
+    groupKey: "",
+    productId: null,
+    inScope: true,
     source: "",
     sourceSheetId: 100,
     scheduleEntryId: null,

@@ -60,12 +60,42 @@ function createLiveDataSheetRepository(pool) {
       return result.rows;
     },
 
-    async listComparisonRange({ startDate, endDate, roomId, accountName = null }) {
+    // 保留选中业务日的全部记录，以及同真实账号/房间连续相接的前序证据。
+    // UNION 去重使循环数据也能终止；统计集合仍由业务日和经营品单独限定。
+    async listComparisonEvidenceIds({ startDate, endDate, roomId = null, accountName = null }) {
+      const result = await pool.query(`
+        WITH RECURSIVE nodes AS NOT MATERIALIZED (
+          SELECT s.id, s.business_date, s.room_id, s.account_name,
+            s.business_date + s.start_minute * INTERVAL '1 minute' AS start_at,
+            s.business_date + s.end_minute * INTERVAL '1 minute' AS end_at,
+            CASE WHEN COALESCE(s.account_id, c.live_account_id) IS NOT NULL
+              THEN 'account:' || COALESCE(s.account_id, c.live_account_id)::text
+              WHEN a.account_id IS NOT NULL THEN 'legacy:' || a.account_id::text
+              ELSE 'name:' || COALESCE(s.account_name, '') END AS identity_key
+          FROM live_data_sheets s
+          LEFT JOIN comparison_account_aliases a ON a.room_id = s.room_id
+            AND a.source = 'live' AND a.alias_key = LOWER(BTRIM(s.account_name))
+          LEFT JOIN comparison_accounts c ON c.id = a.account_id
+          WHERE s.occurrence_state = 'recorded'
+        ), evidence(id) AS (
+          SELECT id FROM nodes WHERE business_date BETWEEN $1::date AND $2::date
+            AND ($3::smallint IS NULL OR room_id = $3::smallint)
+            AND ($4::text IS NULL OR account_name = $4::text)
+          UNION
+          SELECT p.id FROM evidence e JOIN nodes n ON n.id = e.id
+            JOIN nodes p ON p.room_id = n.room_id AND p.identity_key = n.identity_key
+              AND p.end_at = n.start_at AND p.start_at < p.end_at AND n.start_at < n.end_at
+        ) SELECT id FROM evidence ORDER BY id`, [startDate, endDate, roomId, accountName]);
+      return result.rows.map(row => row.id);
+    },
+    async listComparisonRange({ startDate, endDate, roomId = null, accountName = null, evidenceIds }) {
       const result = await pool.query(
         `
           SELECT
             sheet.*,
-            alias.account_id,
+            alias.account_id AS comparison_account_id,
+            comparison.live_account_id AS mapped_live_account_id,
+            live_account.display_name AS live_account_name,
             comparison.primary_display_name AS comparison_account_name,
             sheet.actual_streamer_id AS streamer_id,
             COALESCE(
@@ -79,14 +109,18 @@ function createLiveDataSheetRepository(pool) {
            AND alias.alias_key = LOWER(BTRIM(sheet.account_name))
           LEFT JOIN comparison_accounts AS comparison
             ON comparison.id = alias.account_id
-          WHERE sheet.business_date >= $1::date
+          LEFT JOIN live_accounts AS live_account
+            ON live_account.id = COALESCE(sheet.account_id, comparison.live_account_id)
+          WHERE ${evidenceIds ? `sheet.id = ANY($5::bigint[])
+            AND ($1::date IS NULL OR TRUE) AND ($2::date IS NULL OR TRUE)
+            AND ($3::smallint IS NULL OR TRUE) AND ($4::text IS NULL OR TRUE)` : `sheet.business_date >= $1::date
             AND sheet.business_date <= $2::date
-            AND sheet.room_id = $3::smallint
-            AND ($4::text IS NULL OR sheet.account_name = $4::text)
+            AND ($3::smallint IS NULL OR sheet.room_id = $3::smallint)
+            AND ($4::text IS NULL OR sheet.account_name = $4::text)`}
             AND sheet.occurrence_state = 'recorded'
           ORDER BY sheet.business_date, sheet.start_minute, sheet.end_minute, sheet.id
         `,
-        [startDate, endDate, roomId, accountName]
+        evidenceIds ? [startDate, endDate, roomId, accountName, evidenceIds] : [startDate, endDate, roomId, accountName]
       );
       return result.rows;
     },

@@ -10,6 +10,7 @@ export function CompetitorTaskDrawer({
   title = "同行采集任务",
   description = "导入、插件状态、定时计划和批量采集都在这里执行；关闭面板不会中断任务。",
   panelId = "competitor-task-drawer",
+  wide = false,
 }) {
   const closeButtonRef = useRef(null);
 
@@ -47,7 +48,7 @@ export function CompetitorTaskDrawer({
               >
                 <Dialog.Panel
                   id={panelId}
-                  className="pointer-events-auto flex h-full w-screen max-w-2xl flex-col border-l border-ed-border bg-ed-background shadow-2xl sm:rounded-l-lg"
+                  className={`pointer-events-auto flex h-full w-screen ${wide ? "max-w-[1320px]" : "max-w-2xl"} flex-col border-l border-ed-border bg-ed-background shadow-2xl sm:rounded-l-lg`}
                 >
                   <div className="flex shrink-0 items-start justify-between gap-3 border-b border-ed-border bg-ed-surface px-4 py-3 sm:px-5">
                     <div>

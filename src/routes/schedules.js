@@ -7,7 +7,7 @@ function contentDisposition(filename) {
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
 
-function createSchedulesRouter({ service, controlShiftService = null, collaboration = null }) {
+function createSchedulesRouter({ service, controlShiftService = null, collaboration = null, accountProductPeriodService = null }) {
   const router = express.Router();
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -25,6 +25,28 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
       changedFields,
       resourceId,
     });
+  }
+  if (accountProductPeriodService) {
+    const products = accountProductPeriodService;
+    const respond = (work, status = 200, mutation = null) => async (req, res, next) => {
+      try {
+        const data = await work(req); // service resolves only after COMMIT (including receipt recovery).
+        if (mutation) await notifyMutation({
+          collaboration, request: req, data,
+          resourceType: mutation.resourceType, operation: mutation.operation,
+          resourceId: data?.accountId ?? data?.id ?? req.params.id,
+          topics: ["account-products", "schedule", "comparison"],
+          changedFields: mutation.changedFields,
+        });
+        res.status(status).json({ data });
+      } catch (error) { next(error); }
+    };
+    router.get("/operating-products", respond(() => products.listProducts()));
+    router.post("/operating-products", respond(req => products.createProduct(req.body), 201, { resourceType: "operating-product", operation: "create", changedFields: ["name"] }));
+    router.patch("/operating-products/:id", respond(req => products.renameProduct(req.params.id, req.body), 200, { resourceType: "operating-product", operation: "rename", changedFields: ["name"] }));
+    router.get("/accounts/:id/product-periods", respond(req => products.getPeriods(req.params.id)));
+    router.post("/accounts/:id/product-periods/preview", respond(req => products.preview(req.params.id, req.body)));
+    router.post("/accounts/:id/product-periods/apply", respond(req => products.apply(req.params.id, req.body), 200, { resourceType: "account-product-period", operation: "apply", changedFields: ["periods", "productPeriodRevision"] }));
   }
   router.get("/rooms", async (req, res, next) => {
     try {

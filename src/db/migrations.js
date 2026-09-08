@@ -5167,6 +5167,51 @@ const COMPARISON_ACCOUNT_MIGRATIONS = [
   `,
 ];
 
+const ACCOUNT_PRODUCT_PERIOD_MIGRATIONS = [
+  `
+    CREATE TABLE IF NOT EXISTS operating_products (
+      id BIGSERIAL PRIMARY KEY,
+      name TEXT NOT NULL CHECK (
+        char_length(name) BETWEEN 1 AND 30 AND name !~ '^[[:space:]]|[[:space:]]$'
+      ),
+      normalized_name TEXT GENERATED ALWAYS AS (LOWER(BTRIM(name))) STORED,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT operating_products_name_unique UNIQUE (normalized_name)
+    )
+  `,
+  `
+    ALTER TABLE live_accounts ADD COLUMN IF NOT EXISTS product_period_revision
+      BIGINT NOT NULL DEFAULT 0 CHECK (product_period_revision >= 0)
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS account_product_periods (
+      account_id BIGINT NOT NULL REFERENCES live_accounts(id) ON DELETE RESTRICT,
+      product_id BIGINT NOT NULL REFERENCES operating_products(id) ON DELETE RESTRICT,
+      start_date DATE NOT NULL CHECK (start_date BETWEEN DATE '0001-01-01' AND DATE '9999-12-31'),
+      end_date DATE CHECK (end_date BETWEEN DATE '0001-01-01' AND DATE '9999-12-31'),
+      PRIMARY KEY (account_id, start_date),
+      CONSTRAINT account_product_period_dates_check CHECK (end_date IS NULL OR end_date >= start_date),
+      CONSTRAINT account_product_period_no_overlap EXCLUDE USING gist
+        (account_id WITH =, daterange(start_date, end_date, '[]') WITH &&)
+    )
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS account_product_period_changes (
+      operation_id UUID PRIMARY KEY,
+      account_id BIGINT NOT NULL REFERENCES live_accounts(id) ON DELETE RESTRICT,
+      request_payload JSONB NOT NULL CHECK (jsonb_typeof(request_payload) = 'object'),
+      before_revision BIGINT NOT NULL CHECK (before_revision >= 0),
+      after_revision BIGINT NOT NULL CHECK (after_revision = before_revision + 1),
+      before_periods JSONB NOT NULL CHECK (jsonb_typeof(before_periods) = 'array'),
+      after_periods JSONB NOT NULL CHECK (jsonb_typeof(after_periods) = 'array'),
+      result JSONB NOT NULL CHECK (jsonb_typeof(result) = 'object'),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (account_id, after_revision)
+    )
+  `,
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
@@ -5189,6 +5234,7 @@ const MIGRATION_GROUPS = [
   { name: "actual_data_sheet_foundation", migrations: ACTUAL_DATA_SHEET_FOUNDATION_MIGRATIONS },
   { name: "sheet_day_projection", migrations: SHEET_DAY_PROJECTION_MIGRATIONS },
   { name: "comparison_accounts", migrations: COMPARISON_ACCOUNT_MIGRATIONS },
+  { name: "account_product_periods", migrations: ACCOUNT_PRODUCT_PERIOD_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);

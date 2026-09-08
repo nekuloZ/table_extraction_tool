@@ -1,0 +1,8 @@
+.streamer-product-scope { min-width: 0; }
+.streamer-product-scope section { min-width: 0; }
+.streamer-product-scope button, .streamer-product-scope select { min-height: 44px; }
+.streamer-product-scope [aria-labelledby="streamer-roster-heading"] li { overflow-wrap: anywhere; }
+@media (max-width: 480px) {
+  .streamer-product-scope [role="radiogroup"] { max-width: 100%; flex-wrap: wrap; }
+  .streamer-product-scope [role="alert"] { flex-wrap: wrap; overflow-wrap: anywhere; }
+}

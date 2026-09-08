@@ -4,6 +4,7 @@ const { createDatabase } = require("./src/db");
 const path = require("node:path");
 const { createTencentOcr } = require("./src/ocr/tencent");
 const { createSchedulesRouter } = require("./src/routes/schedules");
+const { createAccountProductPeriodService } = require("./src/services/account-product-period-service");
 const { createScheduleSharesRouter } = require("./src/routes/schedule-shares");
 const {
   createLiveDataSheetsRouter,
@@ -241,6 +242,10 @@ async function start() {
   });
   const scheduleRouter = createSchedulesRouter({
     service: scheduleService,
+    accountProductPeriodService: createAccountProductPeriodService({
+      pool: database.pool,
+      repository: database.accountProductPeriodRepository,
+    }),
     controlShiftService,
     collaboration: collaborationNotifier,
   });
@@ -311,6 +316,8 @@ async function start() {
     service: browserSessionContainerService,
   });
   const liveComparisonChainsService = createLiveComparisonChainsService({
+    pool: database.pool,
+    productRepository: database.accountProductPeriodRepository,
     liveRepository: database.liveDataSheetRepository,
     qianchuanRepository: database.qianchuanDataSheetRepository,
     scheduleRepository: database.scheduleRepository,

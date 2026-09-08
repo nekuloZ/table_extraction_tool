@@ -177,10 +177,16 @@ export function accountMetricRows(source, account, comparison, groupId) {
  */
 export function createComparisonPresentation(data, viewState = {}, fallbackBaselineRange = null) {
   const source = data?.source === "qianchuan" ? "qianchuan" : "live";
-  const accountSelection = resolveEffectiveAccount(data, viewState.accountId);
+  const groupedAccount = viewState.groupKey
+    ? data?.summary?.accountTotals?.find(row => row.groupKey === viewState.groupKey) : null;
+  const accountSelection = viewState.groupKey
+    ? {account: groupedAccount || null, accountId: groupedAccount?.accountId ?? null, didFallback:false}
+    : resolveEffectiveAccount(data, viewState.accountId);
   const accountId = accountSelection.accountId;
   const accountGroups = metricGroupsForSource(source);
-  const accountComparison = accountId === null ? null : accountComparisonOf(data, accountId);
+  const accountComparison = viewState.groupKey
+    ? data?.comparison?.accountTotals?.find(row => row.groupKey === viewState.groupKey) || null
+    : accountId === null ? null : accountComparisonOf(data, accountId);
   const accountMetricGroupId = resolveAccountMetricGroupId(source, viewState.accountMetricGroupId);
   const overallAvailability = data?.comparisonAvailability?.status || "unavailable";
   const accountAvailability = accountComparison?.availability === "available"

@@ -48,12 +48,12 @@ const MODULE_CASES = [
   },
   {
     id: "streamer-comparison",
-    route: "/streamer-comparison?roomId=3&mode=inter&streamerIds=1%2C2&focusStreamerId=1",
+    route: "/streamer-comparison?productId=901&mode=inter&streamerIds=1%2C2&focusStreamerId=1",
     target: "streamer-comparison",
   },
   {
     id: "streamer-comparison-self",
-    route: "/streamer-comparison?roomId=3&mode=self&streamerIds=1&focusStreamerId=1",
+    route: "/streamer-comparison?productId=901&mode=self&streamerIds=1&focusStreamerId=1",
     target: "streamer-comparison",
   },
   { id: "competitors", route: "/competitors", target: "competitors" },
@@ -184,7 +184,7 @@ function buildComparisonCustomPeriodCases() {
   const customPeriodCase = {
     ...comparisonCase,
     id: "live-comparison-custom-period",
-    route: "/live-comparison?roomId=1&dateRangeType=custom&startDate=2026-08-16&endDate=2026-08-22",
+    route: "/live-comparison?productId=901&dateRangeType=custom&startDate=2026-08-16&endDate=2026-08-22",
   };
   return THEMES.flatMap((theme) =>
     Object.keys(VIEWPORTS).map((viewport) =>
@@ -787,72 +787,25 @@ async function exerciseComparisonWorkspace(page, item) {
     return null;
   }
 
-  await page.waitForSelector('tr[data-row-key]', { timeout: 8_000 });
-  const initialAccount = await page.evaluate(() => ({
-    periodVisible: Boolean(document.querySelector(".comparison-period-summary .comparison-summary-card")),
-    fullMetricsVisible: Boolean(document.querySelector(".comparison-full-metrics")),
-    defaultAccountName: document.querySelector(".comparison-period-summary .comparison-summary-card-head > :first-child")?.textContent?.trim() || "",
-    announcement: document.querySelector(".comparison-account-selection-status")?.textContent?.trim() || "",
+  await page.waitForSelector(".product-toggle", { timeout: 8_000 });
+  const initiallyCollapsed = await page.evaluate(() =>
+    !document.querySelector(".product-account-section")
+    && !document.querySelector(".product-account-detail .comparison-period-summary"));
+  if (!initiallyCollapsed) throw new Error("product overview must not preselect account details");
+  await page.click(".product-toggle");
+  await page.waitForSelector(".product-account-section tr[data-row-key]", { timeout: 8_000 });
+  await page.$eval(".product-account-section tr[data-row-key]", row => row.click());
+  await page.waitForSelector(".product-account-detail .comparison-period-summary .comparison-summary-card", { timeout: 8_000 });
+  const detailAudit = await page.evaluate(() => ({
+    focused: document.activeElement?.classList.contains("product-account-detail"),
+    fullMetricsVisible: Boolean(document.querySelector(".product-account-detail .comparison-full-metrics")),
     matrixPrimaryCount: document.querySelectorAll(".comparison-period-summary .comparison-summary-primary-metric").length,
     legacyPrimaryCount: document.querySelectorAll(".comparison-period-summary .comparison-summary-primary").length,
     matrixMetricCount: document.querySelectorAll(".comparison-period-summary .comparison-summary-metric-tile").length,
   }));
-  if (!initialAccount.periodVisible || !initialAccount.fullMetricsVisible || !initialAccount.defaultAccountName || initialAccount.announcement
-    || initialAccount.matrixPrimaryCount !== 1 || initialAccount.legacyPrimaryCount !== 0 || initialAccount.matrixMetricCount < 7) {
-    throw new Error("comparison did not show the default account period before row activation");
-  }
-  const beforeAccountActivation = await page.evaluate(() => {
-    const panel = document.querySelector(".comparison-panel");
-    panel?.scrollIntoView({ block: "start", behavior: "instant" });
-    return document.querySelector(".comparison-period-summary")?.getBoundingClientRect().top ?? null;
-  });
-  const activatedAccount = await page.evaluate(() => {
-    const row = document.querySelector('tr[data-row-key]');
-    if (!row) return false;
-    row.click();
-    return true;
-  });
-  if (!activatedAccount) throw new Error("could not activate comparison account row");
-  await page.waitForFunction(
-    () => document.body.textContent?.includes("完整指标")
-      && document.querySelector(".comparison-account-selection-status")?.textContent?.includes("周期表现已更新"),
-    { timeout: 8_000 }
-  );
-  const afterAccountActivation = await page.evaluate(() => ({
-    periodTop: document.querySelector(".comparison-period-summary")?.getBoundingClientRect().top ?? null,
-    announcement: document.querySelector(".comparison-account-selection-status")?.textContent?.trim() || "",
-  }));
-  if (beforeAccountActivation === null || afterAccountActivation.periodTop === null
-    || Math.abs(afterAccountActivation.periodTop - beforeAccountActivation) > 2) {
-    throw new Error("comparison account activation changed page scroll before explicit period action");
-  }
-  const viewedPeriod = await page.evaluate(() => {
-    const button = [...document.querySelectorAll("button")].find(
-      (node) => node.textContent?.trim() === "查看周期表现"
-    );
-    if (!button || button.disabled) return false;
-    button.click();
-    return true;
-  });
-  if (!viewedPeriod) throw new Error("could not activate comparison period action");
-  await page.waitForFunction(
-    () => document.activeElement?.id === "comparison-period-summary",
-    { timeout: 8_000 }
-  );
-  await page.waitForFunction(
-    () => {
-      const target = document.querySelector("#comparison-period-summary");
-      const top = target?.getBoundingClientRect().top;
-      return document.activeElement === target && Number.isFinite(top) && top >= 0 && top <= 96;
-    },
-    { timeout: 8_000 }
-  );
-  const periodAction = await page.evaluate(() => ({
-    periodTop: document.querySelector("#comparison-period-summary")?.getBoundingClientRect().top ?? null,
-    focusedPeriod: document.activeElement?.id === "comparison-period-summary",
-  }));
-  if (!periodAction.focusedPeriod || periodAction.periodTop === null || periodAction.periodTop > 96) {
-    throw new Error("comparison period action did not scroll and focus the period summary");
+  if (!detailAudit.focused || !detailAudit.fullMetricsVisible || detailAudit.matrixPrimaryCount !== 1
+    || detailAudit.legacyPrimaryCount !== 0 || detailAudit.matrixMetricCount < 7) {
+    throw new Error("product account activation did not focus the full account analysis");
   }
 
   if (item.kind === "comparison-custom-period") {
@@ -884,10 +837,10 @@ async function exerciseComparisonWorkspace(page, item) {
       document.querySelector(".comparison-page")?.scrollIntoView({ block: "start", behavior: "instant" });
       return {
       kind: "chains-empty",
-      defaultAccountVisible: true,
+      accountDetailVisible: true,
       accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
-      accountActivationPreservedScroll: true,
-      periodActionFocused: true,
+      productInitiallyCollapsed: true,
+      accountActivationFocusedDetail: true,
       chainEmptyVisible: Boolean(document.querySelector(".comparison-account-empty")),
       chainListboxCount: document.querySelectorAll('[role="listbox"]').length,
       chainDetailsVisible: document.body.textContent?.includes("单场数据")
@@ -953,7 +906,7 @@ async function exerciseComparisonWorkspace(page, item) {
   await page.waitForSelector('[aria-label="按日期和账号排列的连续直播链矩阵"]', { timeout: 8_000 });
 
   const audit = await page.evaluate(() => ({
-    defaultAccountVisible: Boolean(document.querySelector(".comparison-period-summary .comparison-summary-card")),
+    accountDetailVisible: Boolean(document.querySelector(".comparison-period-summary .comparison-summary-card")),
     accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
     matrixVisible: Boolean(document.querySelector('[aria-label="按日期和账号排列的连续直播链矩阵"]')),
     metricTabsRemainIsolated: [...document.querySelectorAll(".comparison-account-metric-tabs button")].some(
@@ -964,8 +917,8 @@ async function exerciseComparisonWorkspace(page, item) {
   return {
     ...audit,
     selectedChainCount,
-    accountActivationPreservedScroll: true,
-    periodActionFocused: true,
+    productInitiallyCollapsed: true,
+    accountActivationFocusedDetail: true,
   };
 }
 
@@ -987,7 +940,7 @@ async function exerciseStreamerAvailability(page, item) {
     const audit = await page.evaluate(() => ({
       qianchuanActive: [...document.querySelectorAll('[role="radiogroup"][aria-label="数据来源"] [role="radio"]')]
         .some((node) => node.textContent?.trim() === "千川数据" && node.getAttribute("aria-checked") === "true"),
-      unavailableVisible: document.body.textContent?.includes("证据待补录：missing_source") || false,
+      unavailableVisible: document.body.textContent?.includes("待补录（缺本来源）") || false,
     }));
     const requests = await demoStreamerRequests(page);
     const availabilityRequests = requests.filter((request) => request.path.includes("/api/streamer-comparison/availability"));
@@ -1020,8 +973,8 @@ async function exerciseStreamerComparison(page, item, outputDir, overviewRequest
   if (item.mode !== "success" && !currentOnly) return null;
   await page.waitForSelector('section[aria-label="分析维度"]', { timeout: 8_000 });
   const availabilitySuccessText = currentOnly
-    ? "上期暂无已确认场次（可查看当前）"
-    : item.id.includes("self") ? "当前 2 场 · 上期 2 场" : "已确认 2 场";
+    ? "上期：无数据"
+    : item.id.includes("self") ? "当前：已确认 2 场 · 上期：已确认 2 场" : "已确认 2 场";
   await page.waitForFunction((expected) => document.body.textContent?.includes(expected), { timeout: 8_000 }, availabilitySuccessText);
   if (currentOnly) {
     await page.waitForFunction(() => document.body.textContent?.includes("以下仅展示当前范围数据。"), { timeout: 8_000 });
@@ -1720,14 +1673,14 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
       if (runtime.comparison && !runtime.comparison.accountSummaryVisible) {
         runtime.workbenchFailures.push("comparison account summary did not appear after row activation");
       }
-      if (runtime.comparison && !runtime.comparison.accountActivationPreservedScroll) {
-        runtime.workbenchFailures.push("comparison account activation changed page scroll before explicit period action");
+      if (runtime.comparison && !runtime.comparison.productInitiallyCollapsed) {
+        runtime.workbenchFailures.push("comparison product overview did not start collapsed");
       }
-      if (runtime.comparison && !runtime.comparison.periodActionFocused) {
-        runtime.workbenchFailures.push("comparison period action did not focus the period summary");
+      if (runtime.comparison && !runtime.comparison.accountActivationFocusedDetail) {
+        runtime.workbenchFailures.push("comparison account activation did not focus its detail");
       }
-      if (runtime.comparison && !runtime.comparison.defaultAccountVisible) {
-        runtime.workbenchFailures.push("comparison default account period did not appear before row activation");
+      if (runtime.comparison && !runtime.comparison.accountDetailVisible) {
+        runtime.workbenchFailures.push("comparison account detail did not appear after row activation");
       }
       if (
         runtime.streamerComparison

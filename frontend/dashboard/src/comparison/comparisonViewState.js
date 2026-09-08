@@ -1,7 +1,11 @@
+import { accountProductScopeKey } from "../lib/accountProductScope.js";
+
 export const MAX_COMPARISON_VIEW_CONTEXTS = 20;
 
-export function comparisonViewContextKey({ source, roomId, startDate, endDate } = {}) {
-  return [source || "live", roomId || "", startDate || "", endDate || ""].join("|");
+export function comparisonViewContextKey({ source, roomId, startDate, endDate, productId, accountId, baselineStartDate, baselineEndDate } = {}) {
+  const legacy = [source || "live", roomId || "", startDate || "", endDate || ""];
+  return productId !== undefined || accountId !== undefined
+    ? accountProductScopeKey({ source, productId, accountId, startDate, endDate, baselineStartDate, baselineEndDate }) : legacy.join("|");
 }
 
 export function createComparisonViewState(value = {}) {

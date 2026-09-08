@@ -3,6 +3,8 @@ const {
   assertSource,
   readFinalSourceMetrics,
 } = require("../../domain/comparison/source-metric-contracts");
+const { toShanghaiDate } = require("../../db/time");
+const { resolveComparisonAccountIdentity } = require("../../domain/comparison-account-identity");
 
 function getField(sheet, snake, camel = snake) {
   return sheet?.[snake] ?? sheet?.[camel];
@@ -10,7 +12,8 @@ function getField(sheet, snake, camel = snake) {
 
 function normalizeDate(value) {
   if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? "" : value.toISOString().slice(0, 10);
+    // PostgreSQL DATE 的上海零点可能落在前一 UTC 日，不能按 ISO 截日。
+    return Number.isNaN(value.getTime()) ? "" : toShanghaiDate(value);
   }
   return String(value || "").slice(0, 10);
 }
@@ -71,6 +74,7 @@ function timeEvidenceForChain(sheets) {
 }
 
 function normalizeSheet(source, sheet) {
+  const accountIdentity = resolveComparisonAccountIdentity(sheet);
   const businessDate = normalizeDate(getField(sheet, "business_date", "businessDate"));
   const startMinute = Number(getField(sheet, "start_minute", "startMinute"));
   const endMinute = Number(getField(sheet, "end_minute", "endMinute"));
@@ -102,10 +106,12 @@ function normalizeSheet(source, sheet) {
         getField(sheet, "room_name", "roomName") ||
         ""
     ),
-    accountId: toInteger(getField(sheet, "account_id", "accountId")),
+    ...accountIdentity,
     accountName: String(getField(sheet, "account_name", "accountName") || ""),
     accountDisplayName: String(
-      getField(sheet, "comparison_account_name", "comparisonAccountName") ||
+      (accountIdentity.accountId !== null && getField(sheet, "live_account_name", "liveAccountName")) ||
+        (accountIdentity.accountId !== null && accountIdentity.accountIdentityStatus !== "mapping_conflict" &&
+          getField(sheet, "comparison_account_name", "comparisonAccountName")) ||
         getField(sheet, "account_name", "accountName") ||
         ""
     ),
@@ -153,6 +159,9 @@ function sourceSheetOutput(sheet) {
     roomId: sheet.roomId,
     roomName: sheet.roomName,
     accountId: sheet.accountId,
+    comparisonAccountId: sheet.comparisonAccountId,
+    mappedLiveAccountId: sheet.mappedLiveAccountId,
+    accountIdentityStatus: sheet.accountIdentityStatus,
     accountName: sheet.accountName,
     accountDisplayName: sheet.accountDisplayName,
     hostName: sheet.hostName,
@@ -181,7 +190,11 @@ function timelineSort(left, right) {
 
 function contextKey(sheet) {
   const room = sheet.roomId === null ? `name:${sheet.roomName}` : `id:${sheet.roomId}`;
-  return `${room}\u0000${sheet.accountName}`;
+  const identity = sheet.accountId !== null ? `account:${sheet.accountId}`
+    : sheet.comparisonAccountId != null ? `legacy:${sheet.comparisonAccountId}`
+      : `name:${sheet.accountName}`;
+  // 无正式身份的名称只用于房间内保留旧证据，不生成正式账号映射。
+  return `${room}\u0000${identity}`;
 }
 
 function hostIdentityKey(sheet) {
@@ -486,6 +499,7 @@ function outputChain(source, topologyChain, sheets) {
     roomId: first.roomId,
     roomName: first.roomName,
     accountId: first.accountId,
+    comparisonAccountId: first.comparisonAccountId,
     accountName: first.accountName,
     accountDisplayName: first.accountDisplayName,
     startMinute: first.startMinute,
@@ -523,7 +537,7 @@ function buildChainsForContext(source, topologySheets, sourceSheets) {
 
 function addChain(accountMap, chain) {
   const accountKey = chain.accountId === null
-    ? `${chain.roomId ?? `name:${chain.roomName}`}\u0000name:${chain.accountName}`
+    ? contextKey(chain)
     : `id:${chain.accountId}`;
   if (!accountMap.has(accountKey)) {
     accountMap.set(accountKey, {

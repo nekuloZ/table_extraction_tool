@@ -36,12 +36,15 @@ function createQianchuanDataSheetRepository(pool) {
       return result.rows;
     },
 
-    async listComparisonRange({ startDate, endDate, roomId, accountName = null }) {
+    async listComparisonRange({ startDate, endDate, roomId = null, accountName = null, evidenceIds }) {
       const result = await pool.query(
         `
           SELECT
             sheet.*,
-            alias.account_id,
+            source.account_id AS account_id,
+            alias.account_id AS comparison_account_id,
+            comparison.live_account_id AS mapped_live_account_id,
+            live_account.display_name AS live_account_name,
             comparison.primary_display_name AS comparison_account_name,
             source.id AS live_data_sheet_id,
             source.business_date,
@@ -66,14 +69,18 @@ function createQianchuanDataSheetRepository(pool) {
            AND alias.alias_key = LOWER(BTRIM(source.account_name))
           LEFT JOIN comparison_accounts AS comparison
             ON comparison.id = alias.account_id
-          WHERE source.business_date >= $1::date
+          LEFT JOIN live_accounts AS live_account
+            ON live_account.id = COALESCE(source.account_id, comparison.live_account_id)
+          WHERE ${evidenceIds ? `source.id = ANY($5::bigint[])
+            AND ($1::date IS NULL OR TRUE) AND ($2::date IS NULL OR TRUE)
+            AND ($3::smallint IS NULL OR TRUE) AND ($4::text IS NULL OR TRUE)` : `source.business_date >= $1::date
             AND source.business_date <= $2::date
-            AND source.room_id = $3::smallint
-            AND ($4::text IS NULL OR source.account_name = $4::text)
+            AND ($3::smallint IS NULL OR source.room_id = $3::smallint)
+            AND ($4::text IS NULL OR source.account_name = $4::text)`}
             AND source.occurrence_state = 'recorded'
           ORDER BY source.business_date, source.start_minute, source.end_minute, sheet.id
         `,
-        [startDate, endDate, roomId, accountName]
+        evidenceIds ? [startDate, endDate, roomId, accountName, evidenceIds] : [startDate, endDate, roomId, accountName]
       );
       return result.rows;
     },

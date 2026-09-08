@@ -1,0 +1,31 @@
+.comparison-controls .comparison-product-select { display:flex; flex-direction:column; gap:4px; min-width:150px; max-width:260px; }
+.comparison-product-select > span { font-size:12px; color:rgb(var(--ed-muted)); }
+.comparison-product-select select { min-height:44px; width:100%; border:1px solid rgb(var(--ed-border)); border-radius:6px; background:rgb(var(--ed-surface)); color:rgb(var(--ed-ink)); padding:6px 10px; }
+.product-comparison { display:grid; gap:16px; min-width:0; }
+.product-period-values { display:flex; flex-direction:column; gap:4px; font-variant-numeric:tabular-nums; }
+.product-period-values small { color:rgb(var(--ed-muted)); }
+.product-toggle { min-height:44px; padding:6px; text-align:left; font-weight:700; white-space:normal; overflow-wrap:anywhere; }
+.product-account-section { border:1px solid rgb(var(--ed-border)); padding:12px; min-width:0; background:rgb(var(--ed-surface)); }
+.product-account-section > h2,.product-account-detail > h2 { font-size:17px; font-weight:700; margin-bottom:10px; overflow-wrap:anywhere; }
+.product-account-section > p,.product-account-detail > p { color:rgb(var(--ed-muted)); font-size:13px; padding:8px 0; }
+.product-account-detail { min-width:0; scroll-margin-top:12px; }
+.product-account-detail:empty { display:none; }
+.product-account-detail .comparison-summary-zone { display:block; }
+.product-comparison button:focus-visible,.product-comparison [tabindex]:focus-visible { outline:2px solid rgb(var(--ed-primary)); outline-offset:3px; }
+@media(max-width:640px) {
+  .comparison-controls .comparison-product-select { flex:1 1 140px; max-width:none; min-width:0; }
+  .product-account-section { padding:8px; }
+}
+.comparison-page .comparison-controls { grid-template-columns:auto minmax(320px,1fr) minmax(140px,200px) minmax(140px,200px); }
+@media(max-width:1100px) { .comparison-page .comparison-controls { grid-template-columns:1fr 1fr; } .comparison-page .comparison-range-filter { grid-column:1 / -1; } }
+@media(max-width:480px) { .comparison-page .comparison-controls { grid-template-columns:1fr; } }
+.product-comparison .comparison-metric-pair-value .is-unavailable { color:rgb(var(--ed-muted)); }
+.product-chain-workspace { min-width:0; display:grid; gap:8px; }
+.product-chain-heading { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px 16px; }
+.product-chain-heading h2 { font-size:18px; font-weight:700; }
+.product-chain-heading p,.product-chain-notice,.comparison-chain-scope-hint { font-size:12px; color:rgb(var(--ed-muted)); }
+.product-chain-accounts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+.product-chain-accounts legend { font-size:12px; color:rgb(var(--ed-muted)); margin-bottom:4px; }
+.product-chain-accounts label { display:flex; align-items:center; gap:8px; min-height:44px; padding:8px 12px; border:1px solid rgb(var(--ed-border)); border-radius:6px; cursor:pointer; }
+.product-chain-accounts label:has(input:checked) { background:rgb(var(--ed-surface-soft)); border-color:rgb(var(--ed-ink)); }
+.product-chain-accounts input { accent-color:rgb(var(--ed-ink)); }

@@ -31,12 +31,20 @@ function normalizeCoverage(coverage = {}) {
 
 function normalizeSummaryItem(item = {}) {
   return {
+    groupKey: item.groupKey || "",
+    productId: item.productId ?? null,
+    productName: item.productName || "",
+    productStatus: item.productStatus || "",
+    accountCount: numberOrNull(item.accountCount),
+    chainIds: item.chainIds || [],
+    sourceSheetIds: item.sourceSheetIds || [],
+    topologyIds: item.topologyIds || [],
     accountId: numberOrNull(item.accountId),
     accountName: item.accountName || "",
     roomId: numberOrNull(item.roomId),
     roomName: item.roomName || "",
-    chainCount: numberOrNull(item.chainCount) || 0,
-    durationMinutes: numberOrNull(item.durationMinutes) || 0,
+    chainCount: numberOrNull(item.chainCount) ?? item.chainIds?.length ?? 0,
+    durationMinutes: numberOrNull(item.durationMinutes),
     coverage: normalizeCoverage(item.coverage),
     metrics: copyMetricMap(item.metrics),
   };
@@ -44,6 +52,9 @@ function normalizeSummaryItem(item = {}) {
 
 function normalizeSheet(sheet = {}) {
   return {
+    groupKey: sheet.groupKey || "",
+    productId: sheet.productId ?? null,
+    inScope: sheet.inScope !== false,
     source: sheet.source || "",
     sourceSheetId: numberOrNull(sheet.sourceSheetId),
     scheduleEntryId: numberOrNull(sheet.scheduleEntryId),
@@ -121,12 +132,17 @@ function normalizeAccounts(accounts = []) {
 
 function normalizeScope(payload = {}, source) {
   return {
+    productId: payload.productId ?? null,
+    accountId: numberOrNull(payload.accountId),
+    products: payload.products || [],
     source,
     startDate: payload.startDate || "",
     endDate: payload.endDate || "",
     roomId: numberOrNull(payload.roomId),
     coverage: normalizeCoverage(payload.coverage),
     summary: {
+      rangeTotal: payload.summary?.rangeTotal ? normalizeSummaryItem(payload.summary.rangeTotal) : null,
+      productTotals: (payload.summary?.productTotals || []).map(normalizeSummaryItem),
       roomTotal: normalizeSummaryItem(payload.summary?.roomTotal),
       accountTotals: (payload.summary?.accountTotals || []).map(normalizeSummaryItem),
     },
@@ -146,6 +162,8 @@ function normalizeMetricComparison(metric = {}) {
 function normalizeComparison(comparison = null) {
   if (!comparison) return null;
   return {
+    rangeTotal: comparison.rangeTotal ? normalizeComparisonItem(comparison.rangeTotal) : null,
+    productTotals: (comparison.productTotals || []).map(normalizeComparisonItem),
     roomTotal: {
       metrics: Object.fromEntries(Object.entries(comparison.roomTotal?.metrics || {}).map(([key, metric]) => [
         key,
@@ -153,14 +171,28 @@ function normalizeComparison(comparison = null) {
       ])),
     },
     accountTotals: (comparison.accountTotals || []).map((account) => ({
+      ...normalizeComparisonItem(account),
       accountId: numberOrNull(account.accountId),
       accountName: account.accountName || "",
-      availability: account.availability === "available" ? "available" : "missing_baseline",
+      availability: account.availability || "missing_baseline",
       metrics: Object.fromEntries(Object.entries(account.metrics || {}).map(([key, metric]) => [
         key,
         normalizeMetricComparison(metric),
       ])),
     })),
+  };
+}
+
+function normalizeComparisonItem(item = {}) {
+  return {
+    groupKey: item.groupKey || "", productId: item.productId ?? null,
+    availability: item.availability || "available",
+    compositionChanged: Boolean(item.compositionChanged),
+    currentAccountCount: numberOrNull(item.currentAccountCount),
+    baselineAccountCount: numberOrNull(item.baselineAccountCount),
+    currentDurationMinutes: numberOrNull(item.currentDurationMinutes),
+    baselineDurationMinutes: numberOrNull(item.baselineDurationMinutes),
+    metrics: Object.fromEntries(Object.entries(item.metrics || {}).map(([key,value]) => [key,normalizeMetricComparison(value)])),
   };
 }
 
@@ -185,4 +217,29 @@ export function normalizeComparisonChains(payload = {}) {
 
 export function metricValue(metrics, key) {
   return numberOrNull(metrics?.[key]?.value);
+}
+
+// 总计直接使用服务端结果；展开与场次选择不参与金额运算。
+export function productComparisonRows(data) {
+  const current = new Map((data?.summary?.productTotals || []).map(p => [p.productId,p]));
+  const baseline = new Map((data?.baseline?.summary?.productTotals || []).map(p => [p.productId,p]));
+  const names = new Map((data?.products || []).map(p => [Number(p.id),p.name]));
+  return [...new Set([...current.keys(),...baseline.keys()])].map(productId => ({
+    productId, productName: names.get(productId) || "未分类",
+    current: current.get(productId) || null, baseline: baseline.get(productId) || null,
+    comparison: data?.comparison?.productTotals?.find(p => p.productId === productId) || null,
+    accounts: (data?.summary?.accountTotals || []).filter(a => a.productId === productId),
+  }));
+}
+
+export function rangePresentationData(data) {
+  return {...data, summary:{...data.summary,roomTotal:{...data.summary.rangeTotal,roomName:"当前品与账号范围"}},
+    comparison:data.comparison ? {...data.comparison,roomTotal:data.comparison.rangeTotal} : null};
+}
+
+// Only restrict the chain picker. Server-derived summaries and chain metrics stay untouched.
+export function filterChainAccounts(data, accountIds = null) {
+  if (!data || accountIds === null) return data;
+  const selected = new Set(accountIds.map(String));
+  return {...data, accounts:(data.accounts || []).filter(account => selected.has(String(account.accountId)))};
 }

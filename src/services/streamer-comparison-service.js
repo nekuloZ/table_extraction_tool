@@ -29,6 +29,7 @@ function normalizeStreamerIds(value) {
 }
 
 function durationMinutes(session) {
+  if (Object.hasOwn(session || {}, "durationMinutes")) return session.durationMinutes;
   const start = Number(session?.startMinute);
   const end = Number(session?.endMinute);
   return Number.isFinite(start) && Number.isFinite(end) && end > start
@@ -68,14 +69,15 @@ function flattenHostSessions(accounts = []) {
     (account.dates || []).flatMap((date) =>
       (date.chains || []).flatMap((chain) =>
         (chain.hostSessions || []).map((session) => {
-          const identity = accountIdentity(account);
+          const identity = accountIdentity({ ...account, roomId: chain.roomId, roomName: chain.roomName });
+          if (session.productId !== undefined) identity.accountKey = session.sheets[0]?.groupKey || identity.accountKey;
           return {
             ...session,
             ...identity,
             accountName: account.accountName,
-            roomId: account.roomId,
-            roomName: account.roomName,
-            businessDate: date.businessDate,
+            roomId: chain.roomId,
+            roomName: chain.roomName,
+            businessDate: session.businessDate || date.businessDate,
             chain: {
               chainId: chain.chainId,
               topologyStatus: chain.topologyStatus,
@@ -362,6 +364,7 @@ function historyItem(session, period = "current") {
     evidenceSegments,
     metrics: session.metrics,
     chain: session.chain,
+    contextEvidenceSegments: (session.evidenceSheets || session.sheets || []).map(evidenceSegment),
     sheets: session.sheets,
   };
 }
@@ -614,6 +617,8 @@ function scopeSummary(scope) {
     endDate: scope.data.endDate,
     roomId: scope.data.roomId,
     accountName: scope.data.accountName,
+    productId: scope.data.productId,
+    accountId: scope.data.accountId,
   };
 }
 
@@ -637,13 +642,22 @@ function availabilityScope({ source, mode, scope, currentRange, baselineRange = 
     roomId: scope.data.roomId,
     source,
     mode,
+    productId: scope.data.productId,
+    accountId: scope.data.accountId,
     currentRange,
     baselineRange,
   };
 }
 
+function assertSingleProduct(productId, roomId) {
+  // 旧单房间调用暂保留；新范围不混全部经营品。
+  if (productId === "all" || (productId === undefined && (roomId == null || roomId === ""))) {
+    throw comparisonError("主播对比必须选择单一经营品");
+  }
+}
+
 function createStreamerComparisonService({ chainsService } = {}) {
-  if (!chainsService?.loadScope) {
+  if (!chainsService?.loadScope || !chainsService?.loadScopes) {
     throw new Error("streamer comparison chainsService 未配置");
   }
 
@@ -653,6 +667,8 @@ function createStreamerComparisonService({ chainsService } = {}) {
     endDate,
     roomId,
     accountName = null,
+    productId,
+    accountId,
     focusStreamerId = null,
     streamerIds = [],
     mode = "inter",
@@ -661,6 +677,7 @@ function createStreamerComparisonService({ chainsService } = {}) {
       throw comparisonError(`未知对比数据来源: ${source}`);
     }
     assertSource(source);
+    assertSingleProduct(productId, roomId);
     const comparisonMode = normalizeComparisonMode(mode);
     const requestedFocusId = normalizeStreamerId(focusStreamerId);
     const requestedIds = normalizeStreamerIds(streamerIds);
@@ -674,18 +691,11 @@ function createStreamerComparisonService({ chainsService } = {}) {
       startDate,
       endDate,
       roomId,
-      accountName,
+      accountName, productId, accountId,
     };
     if (comparisonMode === "self") {
       const ranges = equalPreviousCalendarRange({ startDate, endDate, maxDays: 31 });
-      const [currentScope, baselineScope] = await Promise.all([
-        chainsService.loadScope(scopeParams),
-        chainsService.loadScope({
-          ...scopeParams,
-          startDate: ranges.baselineRange.startDate,
-          endDate: ranges.baselineRange.endDate,
-        }),
-      ]);
+      const [currentScope, baselineScope] = await chainsService.loadScopes(scopeParams, [ranges.currentRange, ranges.baselineRange]);
       const currentProfiles = buildGroups({
         source,
         accounts: currentScope.data.accounts,
@@ -856,25 +866,21 @@ function createStreamerComparisonService({ chainsService } = {}) {
     endDate,
     roomId,
     accountName = null,
+    productId,
+    accountId,
     mode = "inter",
   } = {}) {
     if (source !== "live" && source !== "qianchuan") {
       throw comparisonError(`未知对比数据来源: ${source}`);
     }
     assertSource(source);
+    assertSingleProduct(productId, roomId);
     const comparisonMode = normalizeComparisonMode(mode);
-    const scopeParams = { source, startDate, endDate, roomId, accountName };
+    const scopeParams = { source, startDate, endDate, roomId, accountName, productId, accountId };
 
     if (comparisonMode === "self") {
       const ranges = equalPreviousCalendarRange({ startDate, endDate, maxDays: 31 });
-      const [currentScope, baselineScope] = await Promise.all([
-        chainsService.loadScope(scopeParams),
-        chainsService.loadScope({
-          ...scopeParams,
-          startDate: ranges.baselineRange.startDate,
-          endDate: ranges.baselineRange.endDate,
-        }),
-      ]);
+      const [currentScope, baselineScope] = await chainsService.loadScopes(scopeParams, [ranges.currentRange, ranges.baselineRange]);
       const currentByStreamerId = observedAvailability(currentScope.data.accounts);
       const baselineByStreamerId = observedAvailability(baselineScope.data.accounts);
       const streamerIds = new Set([

@@ -7,7 +7,7 @@ const {
   aggregateSourceMetrics,
   readFinalSourceMetrics,
 } = require("../src/domain/comparison/source-metric-contracts");
-const { buildLiveChainTree } = require("../src/services/comparison/live-chain-model");
+const { buildLiveChainTree, normalizeSheet } = require("../src/services/comparison/live-chain-model");
 
 function sheet(overrides = {}) {
   return {
@@ -270,6 +270,87 @@ test("PostgreSQL DATE 返回 Date 实例时仍保留场次链", () => {
   assert.equal(tree.accounts[0].dates[0].businessDate, "2026-08-18");
   assert.equal(tree.accounts[0].dates[0].chains[0].chainId, "live-chain:51");
 });
+
+for (const source of ["live", "qianchuan"]) {
+  for (const [instant, expectedDate] of [
+    ["2026-09-09T15:59:59.999Z", "2026-09-09"],
+    ["2026-09-09T16:00:00.000Z", "2026-09-10"],
+    ["2026-09-10T00:00:00.000Z", "2026-09-10"],
+    ["2026-09-30T16:00:00.000Z", "2026-10-01"],
+    ["2026-12-31T16:00:00.000Z", "2027-01-01"],
+    ["2028-02-28T16:00:00.000Z", "2028-02-29"],
+    ["2028-02-29T16:00:00.000Z", "2028-03-01"],
+  ]) {
+    test(`${source} Date 与日期字符串按上海业务日等价：${instant}`, () => {
+      const inputDate = new Date(instant);
+      const raw = sheet({ business_date: inputDate, start_minute: 1320, end_minute: 1560 });
+      const { rawSheet, ...actual } = normalizeSheet(source, raw);
+      const { rawSheet: ignored, ...expected } = normalizeSheet(
+        source, { ...raw, business_date: expectedDate }
+      );
+      assert.equal(actual.businessDate, expectedDate);
+      assert.deepEqual(actual, expected);
+      assert.equal(actual.endAtMinute - actual.startAtMinute, 240);
+      assert.equal(rawSheet, raw);
+      assert.equal(inputDate.toISOString(), instant);
+      assert.equal(normalizeSheet(source, {
+        ...raw, business_date: undefined, businessDate: inputDate,
+      }).businessDate, expectedDate);
+    });
+  }
+
+  test(`${source} 空或无效 Date 保留不可用时间，不抛异常或补今天`, () => {
+    for (const business_date of [null, undefined, "", new Date(NaN)]) {
+      const normalized = normalizeSheet(source, sheet({ business_date }));
+      assert.equal(normalized.businessDate, "");
+      assert.equal(normalized.startAtMinute, null);
+      assert.equal(normalized.endAtMinute, null);
+      assert.equal(normalized.timeEvidenceStatus, "unavailable");
+    }
+  });
+
+  for (const [instant, businessDate] of [
+    ["2026-09-09T16:00:00.000Z", "2026-09-10"],
+    ["2026-09-30T16:00:00.000Z", "2026-10-01"],
+    ["2026-12-31T16:00:00.000Z", "2027-01-01"],
+  ]) {
+    test(`${source} Date/字符串混合跨夜接播不拆链或改变来源金额：${businessDate}`, () => {
+      const topologySheets = [
+        sheet({ id: 81, business_date: new Date(instant), start_minute: 1320, end_minute: 1440,
+          final_metrics: metrics({ liveRevenue: 100 }) }),
+        sheet({ id: 82, business_date: businessDate, start_minute: 1440, end_minute: 1560,
+          final_metrics: metrics({ liveRevenue: 200 }) }),
+      ];
+      const sourceSheets = source === "live" ? topologySheets : topologySheets.map((row, i) => ({
+        ...row, id: 181 + i, live_data_sheet_id: row.id,
+        final_metrics: metrics({ qianchuanGmv: (i + 1) * 10, liveRevenue: 9999 }),
+      }));
+      const before = structuredClone({ topologySheets, sourceSheets });
+      const tree = buildLiveChainTree({ source, topologySheets, sheets: sourceSheets });
+      const stringTree = buildLiveChainTree({ source,
+        topologySheets: topologySheets.map(row => ({ ...row, business_date: businessDate })),
+        sheets: sourceSheets.map(row => ({ ...row, business_date: businessDate })),
+      });
+      assert.deepEqual(tree, stringTree);
+      assert.equal(tree.accounts.length, 1);
+      assert.equal(tree.accounts[0].dates.length, 1);
+      const date = tree.accounts[0].dates[0];
+      assert.equal(date.businessDate, businessDate);
+      assert.equal(date.chains.length, 1);
+      const [chain] = date.chains;
+      assert.equal(chain.topologyStatus, "confirmed");
+      assert.equal(chain.startMinute, 1320);
+      assert.equal(chain.endMinute, 1560);
+      assert.equal(chain.hostSessions.length, 1);
+      assert.deepEqual(chain.segments.map(row => row.topologyLiveSheetId), [81, 82]);
+      assert.deepEqual(chain.segments.map(row => row.predecessorLiveSheetId), [null, 81]);
+      assert.deepEqual(chain.segments.map(row => row.sourceSheetId), source === "live" ? [81, 82] : [181, 182]);
+      assert.equal(chain.metrics[source === "live" ? "liveRevenue" : "qianchuanGmv"].value, source === "live" ? 300 : 30);
+      assert.equal(chain.metrics[source === "live" ? "qianchuanGmv" : "liveRevenue"], undefined);
+      assert.deepEqual({ topologySheets, sourceSheets }, before);
+    });
+  }
+}
 
 test("身份未确认场次保留证据，不与同名主播自动合并", () => {
   const tree = buildLiveChainTree({

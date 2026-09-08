@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { buildTimelinePlacement, CHAIN_MAP_AXIS } from "../timelinePlacement";
 import {
   displayDateWithWeekday,
@@ -186,15 +186,16 @@ export default function ChainSelectionPanel({
   viewMode,
   onViewModeChange,
 }) {
+  const titleId = useId();
   const selected = useMemo(() => selectedChainsById(chains, selectedIds), [chains, selectedIds]);
   const dateCount = useMemo(() => new Set(chains.map((chain) => chain.businessDate).filter(Boolean)).size, [chains]);
   const resolvedView = resolveChainViewMode(viewMode, dateCount);
 
   return (
-    <section className="comparison-panel comparison-account-details" aria-labelledby="comparison-account-details-title">
+    <section className="comparison-panel comparison-account-details" aria-labelledby={titleId}>
       <header className="comparison-panel-head">
         <div>
-          <h2 id="comparison-account-details-title">连续直播链</h2>
+          <h2 id={titleId}>连续直播链</h2>
           <p>{resolvedView === "timeline" ? "范围不超过 3 天时优先按真实时段展示；时段未核验时只显示文字状态。" : "按日期和账号对比连续直播链；点击任一链查看完整单场与链内主播时段。"}</p>
         </div>
         <div className="comparison-picker-actions">

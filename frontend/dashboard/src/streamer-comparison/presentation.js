@@ -99,8 +99,8 @@ function selfMetricValue(row, key, kind) {
   const current = row.metrics?.[key];
   const baseline = row.baselineMetrics?.[key];
   const comparison = row.comparisonMetrics?.[key];
-  const currentText = Number.isFinite(current?.value) ? formatMetric(current, key) : "无场次";
-  const baselineText = Number.isFinite(baseline?.value) ? formatMetric(baseline, key) : "无场次";
+  const currentText = Number.isFinite(current?.value) ? formatMetric(current, key) : row.sessionCount > 0 ? "待补录" : "无场次";
+  const baselineText = Number.isFinite(baseline?.value) ? formatMetric(baseline, key) : row.baselineSessionCount > 0 ? "待补录" : "无场次";
   if (!Number.isFinite(current?.value) || !Number.isFinite(baseline?.value)) {
     return {
       type: "comparison",
@@ -455,7 +455,7 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
         ? "当前范围与紧邻的等长上一周期并列；所有差值均由服务端依据同口径数据返回。"
         : currentOnly
           ? "上一周期暂无已确认场次；以下只展示当前范围的效率与规模。"
-          : "同一直播间、同一周期下比较主播的效率与规模。",
+          : "同一经营品、同一周期及所选账号范围内比较主播的效率与规模。",
       rows,
       columns: summaryColumns(mode, source),
       filters: tableFilters(rows, { dimension, mode }),
@@ -472,7 +472,7 @@ export function comparisonTable({ mode, dimension, source, data, candidates, sel
         ? "优先按账号 ID 对齐；身份不完整或冲突的账号不会强行合并。"
         : currentOnly
           ? "当前范围按账号拆分；上期缺失时不补造对比值。"
-          : "账号作为拆分维度，不会提前筛除其他主播的数据。",
+          : "按当前经营品与已应用账号范围拆分，不挪用品外数据。",
       rows,
       columns: accountColumns(mode, source),
       filters: tableFilters(rows, { dimension, mode }),

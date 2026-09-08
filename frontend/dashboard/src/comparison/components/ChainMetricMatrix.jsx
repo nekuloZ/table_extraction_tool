@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { METRICS, METRIC_META, formatMetric } from "../comparisonMetricSchema";
 import { displayDate, selectionLabel, timeRange } from "../workspaceModel";
 
@@ -31,6 +31,7 @@ function selectedChainsForMode({ mode, chains, chain }) {
 }
 
 export default function ChainMetricMatrix({ mode, chains, chain, source, group, onGroupChange }) {
+  const instanceId = useId();
   const selected = useMemo(
     () => selectedChainsForMode({ mode, chains, chain }),
     [mode, chains, chain]
@@ -40,7 +41,7 @@ export default function ChainMetricMatrix({ mode, chains, chain, source, group, 
   const fields = useMemo(() => metricsForGroup(activeGroup), [activeGroup]);
   const isHostComparison = mode === "host-sessions";
   const isSingleChain = mode === "single";
-  const titleId = isHostComparison ? "comparison-host-matrix-title" : (isSingleChain ? "comparison-single-matrix-title" : "comparison-matrix-title");
+  const titleId = `${instanceId}-${mode}-matrix-title`;
 
   if (!selected.length || (isHostComparison && selected.length < 2)) return null;
 

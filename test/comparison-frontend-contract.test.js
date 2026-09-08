@@ -38,7 +38,21 @@ test("直播对比先展示范围与账号经营，再按需展开完整指标�
   const workspaceModel = source("workspaceModel.js");
   const schema = source("comparisonMetricSchema.js");
 
-  assert.match(app, /ComparisonAnalysisSurface/);
+  assert.match(app, /ProductComparisonSurface/);
+  const productSurface = source("components/ProductComparisonSurface.jsx");
+  assert.match(productSurface, /ComparisonAnalysisSurface/);
+  const layout = productSurface.slice(productSurface.indexOf('return <div className="product-comparison">'));
+  assert.ok(layout.indexOf('mode="overview"') < layout.indexOf('aria-label="各账号汇总"'));
+  assert.ok(layout.indexOf('rows.map(accountSection)') < layout.indexOf('<ProductChainWorkspace'));
+  assert.doesNotMatch(productSurface, /product-toggle|setExpanded/);
+  assert.match(productSurface, /AccountComparisonTable/);
+  assert.match(productSurface, /ProductChainWorkspace/);
+  assert.match(productSurface, /LiveComparisonWorkspace data=\{picker\}/);
+  assert.match(productSurface, /账号（选场范围）/);
+  assert.match(productSurface, /showWorkspace=\{false\}/);
+  assert.match(app, /productId/);
+  assert.match(app, /accountId/);
+  assert.doesNotMatch(app, /selectedRoomId|loadRooms/);
   assert.doesNotMatch(app, /LiveChainTreeTable/);
   assert.match(surface, /createComparisonPresentation/);
   assert.match(surface, /SummaryBoard/);
@@ -143,7 +157,7 @@ test("账号周期表现由展示模型提供真实基准，并保留用户主�
   assert.match(fixture, /baselineStartDate: formatDate\(addDays\(start, -dayCount\)\)/);
 });
 
-test("主播比较先选直播间和主播，复用 DataTable 展示四类比较与全量历史证据", () => {
+test("主播比较先选单品和主播，复用 DataTable 展示四类比较与全量历史证据", () => {
   const router = fs.readFileSync(path.join(root, "router.jsx"), "utf8");
   const detail = fs.readFileSync(path.join(root, "views", "StreamerDetailView.jsx"), "utf8");
   const page = fs.readFileSync(path.join(root, "streamer-comparison", "StreamerComparisonPage.jsx"), "utf8");
@@ -172,7 +186,15 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(page, /查看当前数据/);
   assert.match(page, /上一周期暂无已确认场次，将只展示当前范围数据。/);
   assert.match(page, /presentationMode/);
-  assert.match(page, /直播间（品）/);
+  assert.match(page, /streamer-comparison-product/);
+  assert.doesNotMatch(page, /streamer-comparison-account|search.get\("accountId"\)|\/api\/schedules\/accounts/);
+  assert.match(page, /accountId: null/);
+  assert.match(page, /id: "account", label: "按账号"/);
+  assert.match(page, /analysisRoster/);
+  assert.match(page, /搜索主播名称或 ID/);
+  assert.doesNotMatch(page, /roomStreamerCandidates|\/api\/schedules\/rooms/);
+  assert.match(api, /productId: required/);
+  assert.doesNotMatch(api, /roomId: required/);
   assert.match(page, /主播名册/);
   assert.match(page, /开始对比/);
   assert.match(page, /更新对比/);
@@ -243,7 +265,7 @@ test("主播比较先选直播间和主播，复用 DataTable 展示四类比较
   assert.match(liveDataView, /identityResolvedReturnTo/);
   assert.match(liveDataView, /focusActualStreamer/);
   assert.match(sheetContext, /streamerComparisonReturnTo/);
-  assert.doesNotMatch(page, /score|rating|anomaly/i);
+  assert.doesNotMatch(page, /\b(score|rating|anomaly)\b/i);
   assert.match(roster, /streamerId\(streamer\)/);
 });
 

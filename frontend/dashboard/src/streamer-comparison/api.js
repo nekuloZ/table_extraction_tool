@@ -12,8 +12,8 @@ export function fetchStreamerComparisonOverview({
   mode = "inter",
   startDate,
   endDate,
-  roomId,
-  accountName,
+  productId,
+  accountId,
   focusStreamerId,
   streamerIds = [],
   signal,
@@ -23,9 +23,9 @@ export function fetchStreamerComparisonOverview({
     mode: required(mode, "mode"),
     startDate: required(startDate, "startDate"),
     endDate: required(endDate, "endDate"),
-    roomId: required(roomId, "roomId"),
+    productId: required(productId, "productId"),
   });
-  if (accountName) query.set("accountName", accountName);
+  if (accountId) query.set("accountId", String(accountId));
   if (focusStreamerId) query.set("focusStreamerId", String(focusStreamerId));
   if (streamerIds.length) query.set("streamerIds", streamerIds.join(","));
   return api.get(`/api/streamer-comparison/overview?${query}`, { signal });
@@ -36,7 +36,8 @@ export function fetchStreamerAvailability({
   mode = "inter",
   startDate,
   endDate,
-  roomId,
+  productId,
+  accountId,
   signal,
 }) {
   const query = new URLSearchParams({
@@ -44,7 +45,8 @@ export function fetchStreamerAvailability({
     mode: required(mode, "mode"),
     startDate: required(startDate, "startDate"),
     endDate: required(endDate, "endDate"),
-    roomId: required(roomId, "roomId"),
+    productId: required(productId, "productId"),
   });
+  if (accountId) query.set("accountId", String(accountId));
   return api.get(`/api/streamer-comparison/availability?${query}`, { signal });
 }

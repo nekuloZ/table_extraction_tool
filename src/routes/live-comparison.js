@@ -15,7 +15,10 @@ function createLiveComparisonRouter({ chainsService }) {
         baselineStartDate: req.query.baselineStartDate,
         baselineEndDate: req.query.baselineEndDate,
         roomId: req.query.roomId,
+        productId: req.query.productId,
+        accountId: req.query.accountId,
         accountName: req.query.accountName,
+        ...(req.query.groupKey !== undefined ? {groupKey:req.query.groupKey} : {}),
       });
       res.json({ data });
     } catch (error) {

@@ -1,19 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchStreamerAvailability } from "./api";
 
+import { availabilityScope, scopeKey } from "./scopeModel";
+
 const DEBOUNCE_MS = 250;
 const CACHE_LIMIT = 20;
-
-function availabilityScope({ source, mode, startDate, endDate, roomId }) {
-  if (!roomId || !source || !mode || !startDate || !endDate) return null;
-  return { source, mode, startDate, endDate, roomId };
-}
-
-function scopeKey(scope) {
-  return scope
-    ? [scope.roomId, scope.source, scope.mode, scope.startDate, scope.endDate].join(":")
-    : "";
-}
 
 function cacheResult(cache, key, data) {
   cache.delete(key);
@@ -28,7 +19,8 @@ function isAbort(error) {
 // 页面私有副作用：它只处理“当前草稿范围能否比较”，不参与 URL、结果快照或表格数据。
 export function useStreamerAvailability(input) {
   const scope = useMemo(() => availabilityScope(input), [
-    input.roomId,
+    input.productId,
+    input.accountId,
     input.source,
     input.mode,
     input.startDate,
@@ -96,5 +88,12 @@ export function useStreamerAvailability(input) {
     setReloadVersion((value) => value + 1);
   }, []);
 
-  return { ...state, scope, retry };
+  const invalidate = useCallback(() => {
+    controllerRef.current?.abort();
+    requestIdRef.current += 1;
+    cacheRef.current.clear();
+    setReloadVersion(value => value + 1);
+  }, []);
+
+  return { ...state, scope, retry, invalidate };
 }

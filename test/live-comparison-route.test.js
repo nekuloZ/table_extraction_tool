@@ -34,6 +34,8 @@ test("数据对比 chains API 接收来源、日期与稳定 roomId", async () =
     baselineEndDate: undefined,
     roomId: "2",
     accountName: undefined,
+    productId: undefined,
+    accountId: undefined,
   }]);
 });
 
@@ -58,6 +60,8 @@ test("数据对比 chains API 转发完整的当前与基准日期范围", async
     baselineEndDate: "2026-08-15",
     roomId: "2",
     accountName: undefined,
+    productId: undefined,
+    accountId: undefined,
   }]);
 });
 

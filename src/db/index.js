@@ -2,6 +2,7 @@ const { Pool } = require("pg");
 const { MIGRATIONS } = require("./migrations");
 const { migrate } = require("./migrate");
 const { toShanghaiDate } = require("./time");
+const { createAccountProductPeriodRepository } = require("./repositories/account-product-period-repository");
 const {
   createSnapshotRepository,
 } = require("./repositories/snapshot-repository");
@@ -82,6 +83,7 @@ function createDatabase({ connectionString, pool } = {}) {
     pool: databasePool,
     repository: createSnapshotRepository(databasePool),
     scheduleRepository: createScheduleRepository(databasePool),
+    accountProductPeriodRepository: createAccountProductPeriodRepository(databasePool),
     scheduleShareRepository: createScheduleShareRepository(databasePool),
     scheduleReadinessRepository: createScheduleReadinessRepository(databasePool),
     dailyHandoffRepository: createDailyHandoffRepository(databasePool),
@@ -119,6 +121,7 @@ function createDatabase({ connectionString, pool } = {}) {
 module.exports = {
   MIGRATIONS,
   createDatabase,
+  createAccountProductPeriodRepository,
   createCaptureRepository,
   createCaptureLabRepository,
   createBrowserSessionContainerRepository,

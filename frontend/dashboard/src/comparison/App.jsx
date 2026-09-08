@@ -2,17 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/api";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
+import { ACCOUNT_PRODUCT_TOPICS } from "../lib/accountProductScope.js";
 import { fetchComparisonChains } from "./chainsApi";
 import { normalizeComparisonChains } from "./chainsModel";
 import { resolveComparisonBaseline, resolveDateRange } from "./dateRange";
-import {
-  comparisonViewContextKey,
-  createComparisonViewState,
-  rememberComparisonViewState,
-  restoreComparisonViewState,
-} from "./comparisonViewState";
+import { comparisonViewContextKey } from "./comparisonViewState";
 import DateRangeFilter, { buildDateRangeParams } from "./components/DateRangeFilter";
-import ComparisonAnalysisSurface from "./components/ComparisonAnalysisSurface";
+import ProductComparisonSurface from "./components/ProductComparisonSurface";
+import "./productComparison.css";
 
 const DATA_SOURCES = [
   { id: "live", label: "直播数据", note: "按账号、日期和连续开播链核对直播来源。" },
@@ -34,10 +32,7 @@ const COMPARISON_AVAILABILITY_LABELS = {
   unavailable: "基准期不可用 · 展示本期值",
 };
 
-function roomIdOf(room) {
-  const value = Number(room?.slotIndex ?? room?.slot_index);
-  return Number.isInteger(value) && value > 0 ? value : null;
-}
+
 
 function formatUpdatedAt(timestamp) {
   if (!timestamp) return "";
@@ -72,7 +67,7 @@ function EmptyState({ source }) {
     <section className="border border-dashed border-ed-border bg-ed-surface px-4 py-10 text-center">
       <h2 className="font-semibold text-ed-ink">当前范围没有可对比场次</h2>
       <p className="mt-1 text-sm text-ed-muted">
-        {source === "qianchuan" ? "这个日期和直播间还没有千川来源数据。" : "调整日期或直播间后再查看。"}
+        {source === "qianchuan" ? "这个日期、品和账号范围还没有千川来源数据。" : "调整日期、经营品或账号后再查看。"}
       </p>
     </section>
   );
@@ -86,27 +81,25 @@ export default function ComparisonApp() {
   const location = useLocation();
   const navigate = useNavigate();
   const requestIdRef = useRef(0);
-  const viewStateCacheRef = useRef(new Map());
-  const lastAccountIdRef = useRef(null);
-  const [rooms, setRooms] = useState([]);
-  const [roomsError, setRoomsError] = useState("");
+  const contextRequestRef = useRef(0);
+  const [accounts, setAccounts] = useState([]);
+  const [accountsError, setAccountsError] = useState("");
   const [state, setState] = useState({ key: "", data: null, loading: true, error: "", updatedAt: 0 });
-  const [viewState, setViewState] = useState(() => createComparisonViewState());
 
   const search = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const rangeParams = useMemo(() => buildDateRangeParams(search), [search]);
   const source = search.get("source") === "qianchuan" ? "qianchuan" : "live";
-  const selectedRoomId = Number(search.get("roomId"));
+  const productId = search.get("productId") || "all";
+  const accountId = search.get("accountId") || null;
   const dateRange = useMemo(() => resolveDateRange(rangeParams), [rangeParams]);
   const baselineRange = useMemo(() => resolveComparisonBaseline(dateRange), [dateRange]);
-  const currentRoom = rooms.find((room) => roomIdOf(room) === selectedRoomId) || null;
   const requestKey = comparisonViewContextKey({
     source,
-    roomId: selectedRoomId,
+    productId,
     startDate: dateRange.startDate,
     endDate: dateRange.endDate,
+    baselineStartDate: baselineRange?.startDate, baselineEndDate: baselineRange?.endDate,
   });
-  const activeSource = DATA_SOURCES.find((item) => item.id === source) || DATA_SOURCES[0];
 
   const updateSearch = useCallback((patch) => {
     const next = new URLSearchParams(location.search);
@@ -117,28 +110,22 @@ export default function ComparisonApp() {
     navigate({ pathname: location.pathname, search: `?${next.toString()}` }, { replace: true });
   }, [location.pathname, location.search, navigate]);
 
-  const loadRooms = useCallback(async () => {
-    setRoomsError("");
+  const loadAccounts = useCallback(async () => {
+    const id = ++contextRequestRef.current;
+    setAccountsError("");
     try {
-      const response = await api.get("/api/schedules/rooms");
-      setRooms(response.data || []);
+      const response = await api.get("/api/schedules/accounts");
+      if (id !== contextRequestRef.current) return;
+      setAccounts(response.data || []);
+      return true;
     } catch (error) {
-      setRoomsError(error.message || "读取直播间失败");
+      if (id === contextRequestRef.current) setAccountsError(error.message || "读取账号失败");
+      return false;
     }
   }, []);
-
-  useEffect(() => {
-    loadRooms();
-  }, [loadRooms]);
-
-  useEffect(() => {
-    if (selectedRoomId || !rooms.length) return;
-    const fallbackRoomId = rooms.map(roomIdOf).find((roomId) => roomId !== null);
-    if (fallbackRoomId) updateSearch({ roomId: fallbackRoomId });
-  }, [rooms, selectedRoomId, updateSearch]);
+  useEffect(() => { loadAccounts(); return () => { contextRequestRef.current += 1; }; }, [loadAccounts]);
 
   const loadChains = useCallback(async ({ refresh = false } = {}) => {
-    if (!Number.isInteger(selectedRoomId) || selectedRoomId < 1) return;
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
     setState((current) => ({
@@ -153,7 +140,7 @@ export default function ComparisonApp() {
         source,
         startDate: dateRange.startDate,
         endDate: dateRange.endDate,
-        roomId: selectedRoomId,
+        productId,
         ...(baselineRange ? {
           baselineStartDate: baselineRange.startDate,
           baselineEndDate: baselineRange.endDate,
@@ -168,6 +155,7 @@ export default function ComparisonApp() {
         error: "",
         updatedAt: Date.now(),
       });
+      return true;
     } catch (error) {
       if (requestId !== requestIdRef.current) return;
       setState((current) => ({
@@ -177,35 +165,28 @@ export default function ComparisonApp() {
         error: error.message || "读取对比数据失败",
         updatedAt: current.updatedAt,
       }));
+      return false;
     }
-  }, [baselineRange, dateRange.endDate, dateRange.startDate, requestKey, selectedRoomId, source]);
+  }, [baselineRange, dateRange.endDate, dateRange.startDate, requestKey, productId, source]);
 
   useEffect(() => {
     loadChains();
+    return () => { requestIdRef.current += 1; };
   }, [loadChains]);
 
-  useEffect(() => {
-    if (!state.data || state.key !== requestKey) return;
-    const cached = viewStateCacheRef.current.get(requestKey);
-    const candidate = cached || (lastAccountIdRef.current === null
-      ? undefined
-      : { accountId: lastAccountIdRef.current });
-    const restored = restoreComparisonViewState(candidate, state.data);
-    rememberComparisonViewState(viewStateCacheRef.current, requestKey, restored);
-    setViewState(restored);
-  }, [requestKey, state.data, state.key]);
-
-  const handleViewStateChange = useCallback((next) => {
-    const normalized = createComparisonViewState(next);
-    if (normalized.accountId !== null) lastAccountIdRef.current = normalized.accountId;
-    rememberComparisonViewState(viewStateCacheRef.current, requestKey, normalized);
-    setViewState(normalized);
-  }, [requestKey]);
+  const refreshAnalysis = useCallback(async () => {
+    const results = await Promise.all([loadAccounts(), loadChains({ refresh: true })]);
+    return results.every(result => result !== false);
+  }, [loadAccounts, loadChains]);
+  const { remotePending, applyPending: refreshNow } = useRealtimeRefresh({
+    topics: ACCOUNT_PRODUCT_TOPICS, refresh: refreshAnalysis,
+    recoverOnReconnect: true, refreshWhileEditing: true,
+  });
 
   const handleRangeChange = useCallback((nextParams) => updateSearch(nextParams), [updateSearch]);
   const handleSourceChange = useCallback((nextSource) => updateSearch({ source: nextSource }), [updateSearch]);
-  const handleRoomChange = useCallback((event) => updateSearch({ roomId: event.target.value }), [updateSearch]);
-  const hasData = Boolean(state.data?.accounts?.length);
+
+  const hasData = Boolean(state.data?.summary?.productTotals?.length || state.data?.baseline?.summary?.productTotals?.length);
   const isFirstLoad = state.loading && !state.data;
 
   return (
@@ -215,13 +196,13 @@ export default function ComparisonApp() {
           <div>
             <p className="comparison-eyebrow">分析模块 · 直播对比</p>
             <h1>直播对比</h1>
-            <p>先比较直播间与账号总计，再按需展开场次链核对证据。</p>
+            <p>按经营品并列查看账号直播链，跨账号选场对比并核对来源证据。</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <button
               type="button"
-              onClick={() => loadChains({ refresh: true })}
-              disabled={state.loading || !Number.isInteger(selectedRoomId)}
+              onClick={refreshNow}
+              disabled={state.loading}
               className="inline-flex h-9 items-center gap-2 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink transition hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted"
             >
               <RefreshCw className={`h-4 w-4 ${state.loading ? "animate-spin" : ""}`} />
@@ -247,32 +228,28 @@ export default function ComparisonApp() {
           ))}
         </div>
         <div className="comparison-range-filter"><DateRangeFilter params={rangeParams} onChange={handleRangeChange} /></div>
-        <label className="comparison-room-select">
-          <span>直播间</span>
-          <select
-            value={Number.isInteger(selectedRoomId) ? selectedRoomId : ""}
-            onChange={handleRoomChange}
-            disabled={!rooms.length}
-          >
-            {!currentRoom ? <option value="">选择直播间</option> : null}
-            {rooms.map((room) => {
-              const roomId = roomIdOf(room);
-              return roomId ? <option key={roomId} value={roomId}>{room.name || `直播间 ${roomId}`}</option> : null;
-            })}
+        <label className="comparison-product-select">
+          <span>经营品</span>
+          <select value={productId} onChange={e => updateSearch({productId:e.target.value,roomId:null,room:null})}>
+            <option value="all">全部品</option><option value="unclassified">未分类</option>
+            {(state.data?.products || []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {!["all","unclassified"].includes(productId) && !(state.data?.products || []).some(p => String(p.id)===productId) ? <option value={productId}>经营品 #{productId}</option> : null}
           </select>
         </label>
-        <span className="comparison-range-hint">先看范围总计与账号总计；场次对比按需选择</span>
+        <p className="comparison-chain-scope-hint">账号在下方直播链内多选；顶部汇总保持经营品范围。</p>
+        <span className="comparison-range-hint">按业务日期匹配经营品；下方场次选择不改变范围总计</span>
       </section>
 
-      {roomsError ? (
+      {remotePending ? <p role="status" className="text-sm text-ed-muted">数据同步待确认，可点击刷新重读；当前筛选与选择保留。</p> : null}
+      {accountsError ? (
         <section role="alert" className="flex flex-wrap items-center justify-between gap-2 border border-ed-danger/40 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
-          <span>直播间读取失败：{roomsError}</span>
-          <button type="button" className="font-semibold underline" onClick={loadRooms}>重新读取</button>
+          <span>账号读取失败：{accountsError}</span>
+          <button type="button" className="font-semibold underline" onClick={loadAccounts}>重新读取</button>
         </section>
       ) : null}
       {state.error ? (
         <section role="alert" className="flex flex-wrap items-center justify-between gap-2 border border-ed-danger/40 bg-ed-danger-soft px-3 py-2 text-sm text-ed-danger">
-          <span>{state.error}{hasData ? "，保留上次成功数据。" : ""}</span>
+          <span>{state.error}{hasData ? "，数据可能已过期，保留上次成功数据。" : ""}</span>
           <button type="button" className="font-semibold underline" onClick={() => loadChains({ refresh: hasData })}>重试</button>
         </section>
       ) : null}
@@ -289,7 +266,7 @@ export default function ComparisonApp() {
         </section>
       ) : null}
 
-      {isFirstLoad ? <LoadingState /> : hasData ? <ComparisonAnalysisSurface data={state.data} range={dateRange} baselineRange={baselineRange} viewState={viewState} onViewStateChange={handleViewStateChange} /> : !state.loading ? <EmptyState source={source} /> : null}
+      {isFirstLoad ? <LoadingState /> : hasData ? <ProductComparisonSurface key={requestKey} data={state.data} range={dateRange} baselineRange={baselineRange} initialAccountId={accountId} /> : !state.loading && !state.error ? <EmptyState source={source} /> : null}
     </div>
   );
 }

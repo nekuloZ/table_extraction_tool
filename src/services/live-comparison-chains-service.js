@@ -4,6 +4,9 @@ const {
   assertSource,
 } = require("../domain/comparison/source-metric-contracts");
 const { buildLiveChainTree } = require("./comparison/live-chain-model");
+const { normalizeProductScope, createProductResolver } = require("../domain/account-product-scope");
+const { createAccountProductScopeReader } = require("./comparison/account-product-scope-reader");
+const { projectScopeTree, productTotals, aggregateScopeMetrics } = require("./comparison/account-product-scope-model");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -123,24 +126,18 @@ function coverageForAccount(account) {
   return coverage;
 }
 
-function rowAccountName(row) {
-  return String(row?.account_name ?? row?.accountName ?? "");
-}
-
-function rowAccountId(row) {
-  const value = Number(row?.account_id ?? row?.accountId);
-  return Number.isInteger(value) && value > 0 ? value : null;
-}
-
 // 汇总只使用当前来源的原始数据单行，再让 metric contract 重算比率与每小时指标。
 // 不能把 chain 上已经派生的 ROI、比率或 hourly 指标再相加。
 function buildRangeSummary({ source, tree, sourceSheets }) {
+  const rowsById = new Map(sourceSheets.map(sheet => [Number(sheet.id), sheet]));
   const accountTotals = (tree.accounts || []).map((account) => {
-    const accountSheets = sourceSheets.filter(
-      (sheet) => account.accountId === null
-        ? rowAccountName(sheet) === account.accountName
-        : rowAccountId(sheet) === account.accountId
-    );
+    // 链模型已统一正式身份。按来源单 ID 取数，不能再按同名猜测归属。
+    const sourceIds = new Set(chainsForAccount(account)
+      .flatMap(chain => chain.segments || [])
+      .map(sheet => sheet.sourceSheetId)
+      .filter(id => id !== null && id !== undefined)
+      .map(Number));
+    const accountSheets = [...sourceIds].map(id => rowsById.get(id)).filter(Boolean);
     const aggregate = aggregateSourceMetrics(source, accountSheets);
     return {
       accountId: account.accountId,
@@ -174,8 +171,8 @@ function metricComparison(currentMetrics = {}, baselineMetrics = {}) {
     ...Object.keys(baselineMetrics || {}),
   ]);
   return Object.fromEntries([...keys].map((key) => {
-    const current = Number(currentMetrics?.[key]?.value);
-    const baseline = Number(baselineMetrics?.[key]?.value);
+    const current = currentMetrics?.[key]?.value == null ? NaN : Number(currentMetrics[key].value);
+    const baseline = baselineMetrics?.[key]?.value == null ? NaN : Number(baselineMetrics[key].value);
     const hasCurrent = Number.isFinite(current);
     const hasBaseline = Number.isFinite(baseline);
     const delta = hasCurrent && hasBaseline ? current - baseline : null;
@@ -215,6 +212,31 @@ function buildComparison(current = {}, baseline = null) {
   };
 }
 
+function buildProductComparison(current, baseline) {
+  if (!baseline) return null;
+  const compareRows = (currentRows, baselineRows, key) => {
+    const before = new Map(baselineRows.map(row => [row[key], row]));
+    const now = new Map(currentRows.map(row => [row[key], row]));
+    return [...new Set([...now.keys(), ...before.keys()])].map(id => {
+      const a = now.get(id), b = before.get(id);
+      return { [key]: id, accountId: (a || b).accountId, productId: (a || b).productId,
+        availability: !a ? "missing_current" : !b ? "missing_baseline" : "available",
+        metrics: metricComparison(a?.metrics, b?.metrics),
+        currentDurationMinutes: a?.durationMinutes ?? null, baselineDurationMinutes: b?.durationMinutes ?? null,
+        ...(key === "productId" ? {
+          currentAccountCount: a?.accountCount ?? 0, baselineAccountCount: b?.accountCount ?? 0,
+          compositionChanged: JSON.stringify((a?.accounts || []).map(r => r.groupKey).sort()) !==
+            JSON.stringify((b?.accounts || []).map(r => r.groupKey).sort()),
+        } : {}) };
+    });
+  };
+  return {
+    rangeTotal: { metrics: metricComparison(current.summary.rangeTotal.metrics, baseline.summary.rangeTotal.metrics) },
+    productTotals: compareRows(current.summary.productTotals, baseline.summary.productTotals, "productId"),
+    accountTotals: compareRows(current.summary.accountTotals, baseline.summary.accountTotals, "groupKey"),
+  };
+}
+
 function comparisonAvailability(currentScope, baselineScope, requested) {
   if (!requested) {
     return { status: "unavailable", reason: "baseline_not_requested" };
@@ -224,6 +246,11 @@ function comparisonAvailability(currentScope, baselineScope, requested) {
   }
   if (!baselineScope.sourceSheets.length) {
     return { status: "missing_baseline", reason: "baseline_empty" };
+  }
+  if (currentScope.data.productId !== undefined) {
+    const before = new Set(baselineScope.data.summary.accountTotals.map(row => row.groupKey));
+    return currentScope.data.summary.accountTotals.some(row => !before.has(row.groupKey))
+      ? { status: "partial", reason: "account_product_baseline_incomplete" } : { status: "available" };
   }
   const currentIds = (currentScope.data.summary?.accountTotals || [])
     .map((account) => account.accountId)
@@ -259,6 +286,8 @@ function requireComparisonRepository(repository, source) {
 }
 
 function createLiveComparisonChainsService({
+  pool,
+  productRepository,
   liveRepository,
   qianchuanRepository,
 } = {}) {
@@ -269,84 +298,88 @@ function createLiveComparisonChainsService({
     return repository;
   }
 
-  async function loadScope({ source, startDate, endDate, roomId, accountName = null }) {
-    assertSource(source);
-    const normalizedStartDate = normalizeDate(startDate, "startDate");
-    const normalizedEndDate = normalizeDate(endDate, "endDate");
-    if (normalizedStartDate > normalizedEndDate) {
-      throw comparisonError("startDate 不能晚于 endDate");
-    }
-    const normalizedRoomId = normalizeRoomId(roomId);
-    const normalizedAccountName = normalizeAccountName(accountName);
-    const repository = sourceRepository(source);
+  const readScopes = pool ? createAccountProductScopeReader({
+    pool, liveRepository, qianchuanRepository, productRepository,
+  }) : null;
+
+  async function loadScopes(params, ranges = [{ startDate: params.startDate, endDate: params.endDate }]) {
+    if (!COMPARISON_SOURCES.includes(params.source)) throw comparisonError("未知对比数据来源: " + params.source);
+    sourceRepository(params.source);
     requireComparisonRepository(liveRepository, "live topology");
-    const topologyPromise = liveRepository.listComparisonRange({
-      startDate: normalizedStartDate,
-      endDate: normalizedEndDate,
-      roomId: normalizedRoomId,
-      accountName: normalizedAccountName,
+    const scope = normalizeProductScope(params);
+    const roomId = params.roomId == null || params.roomId === "" ? null : normalizeRoomId(params.roomId);
+    const accountName = normalizeAccountName(params.accountName);
+    const normalizedRanges = ranges.map(range => {
+      const startDate = normalizeDate(range.startDate, "startDate");
+      const endDate = normalizeDate(range.endDate, "endDate");
+      if (startDate > endDate) throw comparisonError("startDate 不能晚于 endDate");
+      return { startDate, endDate };
     });
-    const sourcePromise = source === "live"
-      ? topologyPromise
-      : repository.listComparisonRange({
-        startDate: normalizedStartDate,
-        endDate: normalizedEndDate,
-        roomId: normalizedRoomId,
-        accountName: normalizedAccountName,
-      });
-    const [topologySheets, sheets] = await Promise.all([
-      topologyPromise,
-      sourcePromise,
-    ]);
-    const tree = buildLiveChainTree({
-      source,
-      topologySheets: topologySheets || [],
-      sheets: sheets || [],
+    const productMode = params.productId !== undefined || params.accountId != null || params.groupKey !== undefined || roomId === null;
+    let snapshot;
+    if (readScopes) {
+      snapshot = await readScopes({ ...params, roomId, accountName }, normalizedRanges);
+    } else {
+      // 仅保留既有 repository-only 调用；新归品查询必须配置一致快照，不能静默降级。
+      if (productMode) throw comparisonError("account product scope reader 未配置", 503);
+      const scopes = [];
+      for (const range of normalizedRanges) {
+        const query = { ...range, roomId, accountName };
+        const topologySheets = await liveRepository.listComparisonRange(query);
+        const sourceSheets = params.source === "live" ? topologySheets
+          : await qianchuanRepository.listComparisonRange(query);
+        scopes.push({ ...range, topologySheets: topologySheets || [], sourceSheets: sourceSheets || [] });
+      }
+      snapshot = { products: [], periods: [], scopes };
+    }
+    if (typeof scope.productId === "number" && !snapshot.products.some(p => Number(p.id) === scope.productId)) {
+      throw comparisonError("经营品不存在", 404);
+    }
+    // snapshot 已提交并释放连接 -> 完整链证据 -> 业务日期/品/账号纳入集合 -> 指标重算。
+    const resolve = createProductResolver(snapshot.periods);
+    return snapshot.scopes.map(raw => {
+      const tree = buildLiveChainTree({ source: params.source, topologySheets: raw.topologySheets, sheets: raw.sourceSheets });
+      const projected = readScopes ? projectScopeTree({
+        tree, source: params.source, sourceSheets: raw.sourceSheets, topologySheets: raw.topologySheets,
+        resolve, scope, startDate: raw.startDate, endDate: raw.endDate,
+      }) : { tree, sourceSheets: raw.sourceSheets, groups: [] };
+      const summary = buildRangeSummary({ source: params.source, tree: projected.tree, sourceSheets: projected.sourceSheets });
+      if (productMode) {
+        summary.rangeTotal = { ...summary.roomTotal, roomId: null, roomName: "",
+          ...aggregateScopeMetrics(params.source, projected.sourceSheets) };
+        summary.accountTotals = projected.groups;
+        summary.productTotals = productTotals(params.source, projected.groups, projected.sourceSheets, snapshot.products);
+      }
+      return {
+        data: { source: params.source, startDate: raw.startDate, endDate: raw.endDate, roomId, accountName,
+          ...(productMode ? { ...scope, products: snapshot.products } : {}),
+          coverage: coverageForAccounts(projected.tree.accounts), summary, accounts: projected.tree.accounts },
+        sourceSheets: projected.sourceSheets, topologySheets: raw.topologySheets,
+      };
     });
-    const data = {
-      source,
-      startDate: normalizedStartDate,
-      endDate: normalizedEndDate,
-      roomId: normalizedRoomId,
-      accountName: normalizedAccountName,
-      coverage: coverageForAccounts(tree.accounts),
-      summary: buildRangeSummary({
-        source,
-        tree,
-        sourceSheets: sheets || [],
-      }),
-      accounts: tree.accounts,
-    };
-    return {
-      data,
-      sourceSheets: sheets || [],
-      topologySheets: topologySheets || [],
-    };
+  }
+
+  async function loadScope(params) {
+    return (await loadScopes(params))[0];
   }
 
   async function query(params) {
     const baseline = baselineRange(params);
-    const currentPromise = loadScope(params);
-    const baselinePromise = baseline
-      ? loadScope({
-        ...params,
-        startDate: baseline.startDate,
-        endDate: baseline.endDate,
-      })
-      : null;
-    const currentScope = await currentPromise;
-    const baselineScope = baselinePromise ? await baselinePromise : null;
-    const availability = comparisonAvailability(currentScope, baselineScope, Boolean(baseline));
+    const ranges = [{ startDate: params.startDate, endDate: params.endDate }, ...(baseline ? [baseline] : [])];
+    const [currentScope, baselineScope] = await loadScopes(params, ranges);
+    const comparison = currentScope.data.productId !== undefined
+      ? buildProductComparison(currentScope.data, baselineScope?.data)
+      : buildComparison(currentScope.data, baselineScope?.data || null);
     return {
-      ...currentScope.data,
-      baseline: baselineScope?.data || null,
-      comparisonAvailability: availability,
-      comparison: buildComparison(currentScope.data, baselineScope?.data || null),
+      ...currentScope.data, baseline: baselineScope?.data || null,
+      comparisonAvailability: comparisonAvailability(currentScope, baselineScope, Boolean(baseline)),
+      comparison,
     };
   }
 
   return {
     query,
+    loadScopes,
     loadScope,
     async getChains(params) {
       return query(params);
