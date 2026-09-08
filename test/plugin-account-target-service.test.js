@@ -8,6 +8,60 @@ const {
 
 const CAPTURE_ID = "11111111-1111-4111-8111-111111111111";
 
+const historicalManualSheet = {
+  id: 71, revision: 3, account_id: 41, business_date: "2026-08-20",
+  start_minute: 600, end_minute: 660, schedule_entry_id: 801, status: "pending",
+};
+
+test("人工目标按 ID 接受历史日期，覆盖时间匹配目标并在上传时保留身份和版本校验", async () => {
+  const row = { ...historicalManualSheet };
+  const { service } = createService({ scheduledTargetRow: row });
+  const request = {
+    captureId: CAPTURE_ID, captureContext: { installationId: "install-a", connectionId: 9 },
+    capturedAt: "2026-09-01T10:15:00.000Z", capture: captureEnvelope(),
+  };
+  const automatic = await service.resolve(request);
+  assert.equal(automatic.target.sheetId, 11);
+  const manual = await service.manualSelect({
+    ...request, sheetId: 71, reasonCode: "PLUGIN_OPERATOR_SELECTED_DATA_SHEET",
+  });
+  assert.equal(manual.target.sheetId, 71);
+  assert.equal(manual.capture.manualOverride, true);
+  const submission = {
+    ...request, selectionToken: manual.target.selectionToken,
+    sheet: { id: 71, revision: 3 }, input: captureEnvelope(),
+  };
+  // 自动匹配的旧 token 不得在人工改选后继续使用。
+  await assert.rejects(service.validateSubmission({
+    ...submission, sheet: { id: 11, revision: 3 }, selectionToken: automatic.target.selectionToken,
+  }), { code: "PLUGIN_TARGET_STALE" });
+  const validated = await service.validateSubmission(submission);
+  assert.equal(validated.candidate.sheetId, 71);
+  row.revision = 4;
+  await assert.rejects(service.validateSubmission(submission), { code: "PLUGIN_TARGET_STALE" });
+});
+
+test("自动预定目标仍拒绝超出日期窗口的历史单", async () => {
+  const { service } = createService({ scheduledTargetRow: { ...historicalManualSheet } });
+  await assert.rejects(service.resolve({
+    captureId: CAPTURE_ID, capturedAt: "2026-09-01T10:15:00.000Z", capture: captureEnvelope(),
+    scheduledTarget: { sheetId: 71, revision: 3, scheduleEntryId: 801 },
+  }), { code: "PLUGIN_TARGET_STALE" });
+});
+
+test("人工指定历史单仍拒绝其他账号、已删除及未开播目标", async () => {
+  for (const row of [null, { ...historicalManualSheet, account_id: 99 },
+    { ...historicalManualSheet, status: "not_started" }]) {
+    const { service } = createService({ scheduledTargetRow: row });
+    await service.resolve({
+      captureId: CAPTURE_ID, capturedAt: "2026-09-01T10:15:00.000Z", capture: captureEnvelope(),
+    });
+    await assert.rejects(service.manualSelect({
+      captureId: CAPTURE_ID, sheetId: 71, reasonCode: "operator_confirmed",
+    }), { code: "PLUGIN_TARGET_STALE" });
+  }
+});
+
 function payloadHash(input = {}) {
   return crypto.createHash("sha256").update(JSON.stringify({
     basePatch: input.basePatch || {},

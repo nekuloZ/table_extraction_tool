@@ -858,6 +858,7 @@ test("直播大屏目标解析网络错误时保留完整采集并等待重试�
     browserExtensionVersion: () => "0.2.44",
     requestJson: async (path, options = {}) => {
       requests.push({ path, options });
+      if (path === "/api/live-data-sheets/71") return sheet;
       if (path === "/api/live-data-sheets/plugin-targets/resolve") {
         throw new TypeError("Failed to fetch");
       }
@@ -887,6 +888,7 @@ test("直播大屏目标解析网络错误时保留完整采集并等待重试�
   );
 
   assert.deepEqual(requests.map((request) => request.path), [
+    "/api/live-data-sheets/71",
     "/api/live-data-sheets/plugin-targets/resolve",
   ]);
   const saved = Object.values(local.submissions || {});
@@ -980,14 +982,14 @@ test("手动提交成功会把同一数据单的自动失败标记为已手动�
     classifyBrowserSessionError: () => "unknown",
     browserSessionErrorMessage: (error) => error.message,
     browserExtensionVersion: () => "0.2.54",
-    requestJson: async (path) => {
+    requestJson: async (path, options = {}) => {
+      if (path === "/api/live-data-sheets/71") return sheet;
       if (path === "/api/live-data-sheets/plugin-targets/resolve") {
-        return { status: "manual_required", rollout: { enabled: true } };
-      }
-      if (path === "/api/live-data-sheets/plugin-targets/manual-candidates") {
-        return { candidates: [{ sheetId: 71, revision: 3 }] };
+        // 即使采集时间自动匹配到另一个场次，也必须服从人工选择的 71。
+        return { status: "auto_targeted", target: { sheetId: 99 }, rollout: { enabled: true } };
       }
       if (path === "/api/live-data-sheets/plugin-targets/manual-select") {
+        assert.equal(options.body.sheetId, 71);
         return {
           target: {
             sheetId: 71,
@@ -1001,6 +1003,7 @@ test("手动提交成功会把同一数据单的自动失败标记为已手动�
         };
       }
       if (path === "/api/live-data-sheets/input-submissions") {
+        assert.equal(options.body.operationToken, "operation-token");
         return { sheet: { id: 71, status: "completed" } };
       }
       if (path === "/api/live-data-sheets/plugin-targets/smoke") return {};

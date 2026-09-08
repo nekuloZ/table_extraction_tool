@@ -103,7 +103,7 @@ test("直播大屏自动提交按实际数据段，手动提交可选择当前�
   assert.match(autoSubmissionSources, /LIVE_DASHBOARD_DATA_SHEETS_GET/);
   assert.match(autoSubmissionSources, /listRecentDataSheetsForScope/);
   assert.match(autoSubmissionSources, /scheduleLookupDates\(businessDate\)/);
-  assert.match(autoSubmissionSources, /当前或上一业务日/);
+  assert.match(submissionController, /matchingDataSheets/);
   assert.match(autoSubmissionSources, /dataSheetId/);
   assert.match(submissionController, /input-submission-targets/);
   assert.match(submissionController, /route: "\/api\/live-data-sheets"/);
@@ -136,7 +136,7 @@ test("账号目标协议先持久化完整采集，再按账号解析唯一数�
   assert.match(submissionController, /plugin-targets\/resolve/);
   assert.match(submissionController, /scheduledTarget/);
   assert.match(submissionController, /scheduleEntryId: Number\(targetSheet\.scheduleEntryId/);
-  assert.match(submissionController, /manual-candidates/);
+  assert.doesNotMatch(submissionController, /manual-candidates/);
   assert.match(submissionController, /manual-select/);
   assert.match(submissionController, /Number\(error\?\.status\) === 404/);
   assert.doesNotMatch(submissionController, /error\?\.name === "TypeError"/);

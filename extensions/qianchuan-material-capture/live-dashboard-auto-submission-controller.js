@@ -621,24 +621,17 @@ async function selectLiveDashboardAccountTarget({
   captureId,
 }) {
   if (!resolution?.rollout?.enabled) return null;
-  if (resolution.status === "auto_targeted" && resolution.target) return resolution.target;
   if (!isManual) {
+    if (resolution.status === "auto_targeted" && resolution.target) return resolution.target;
     throw autoUploadError(
       "account_target_manual_required",
       "当前账号在采集时刻没有唯一匹配的数据单，请在工作台选择实际数据单后重试"
     );
   }
-  const candidates = await requestJson("/api/live-data-sheets/plugin-targets/manual-candidates", {
-    method: "POST",
-    body: { captureContext, captureId },
-  });
-  const selected = (candidates?.candidates || []).find(
-    (candidate) => Number(candidate.sheetId) === Number(requestedSheetId)
-  );
-  if (!selected) {
+  if (!Number.isSafeInteger(Number(requestedSheetId)) || Number(requestedSheetId) <= 0) {
     throw autoUploadError(
       "account_target_manual_required",
-      "所选数据单不在当前账号和采集时刻的可选范围内，请回到工作台重新选择"
+      "请选择要上传的数据单"
     );
   }
   const decision = await requestJson("/api/live-data-sheets/plugin-targets/manual-select", {
@@ -646,11 +639,11 @@ async function selectLiveDashboardAccountTarget({
     body: {
       captureContext,
       captureId,
-      sheetId: selected.sheetId,
+      sheetId: Number(requestedSheetId),
       reasonCode: "PLUGIN_OPERATOR_SELECTED_DATA_SHEET",
     },
   });
-  if (!decision?.target) {
+  if (!decision?.target || Number(decision.target.sheetId) !== Number(requestedSheetId)) {
     throw autoUploadError("account_target_manual_required", "人工选择数据单未成功保存，请刷新后重试");
   }
   return decision.target;
@@ -1147,15 +1140,17 @@ async function submitCurrentLiveDashboard(input = {}) {
   }
   const dataSheetId = Number(input.dataSheetId);
   if (!Number.isInteger(dataSheetId) || dataSheetId <= 0) {
-    throw new Error("请选择当前或上一业务日要写入的数据单");
+    throw new Error("请选择要写入的数据单");
   }
-  const day = await listRecentDataSheetsForScope({
-    profileId: executor.profileId,
-    ...liveDashboardSubmissionScope(executor),
-  });
-  const targetSheet = day.sheets.find((sheet) => Number(sheet.id) === dataSheetId) || null;
+  // 列表只是便捷入口；点击提交时按明确 ID 重验，不能因跨日或自动匹配而换单。
+  const route = executor.profileId === "qianchuan_dashboard"
+    ? "/api/qianchuan-data-sheets" : "/api/live-data-sheets";
+  const selectedSheet = await requestJson(`${route}/${dataSheetId}`);
+  const targetSheet = LiveDashboardSubmission.matchingDataSheets(
+    [selectedSheet], liveDashboardSubmissionScope(executor)
+  ).find((sheet) => sheet.id === dataSheetId) || null;
   if (!targetSheet) {
-    throw new Error("所选数据单不属于当前或上一业务日的直播间和账号，请刷新后重选");
+    throw new Error("所选数据单不存在或不属于当前绑定账号，请刷新后重选");
   }
   const schedule = LiveDashboardSubmission.scheduleFromDataSheet(targetSheet);
   const states = await getLiveDashboardBridgeStates();

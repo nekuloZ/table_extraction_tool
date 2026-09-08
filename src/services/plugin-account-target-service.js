@@ -183,7 +183,7 @@ function createPluginAccountTargetService({
     return candidatesForAccount({ accountId, sheets: rows });
   }
 
-  async function queryExactCandidate({ accountId, capturedAt, sheetId }) {
+  async function queryExactCandidate({ accountId, capturedAt, sheetId, manualOverride = false }) {
     if (typeof liveDataSheetRepository.getSheet !== "function") {
       throw targetError("PLUGIN_TARGET_UNAVAILABLE", "服务端尚未启用插件账号目标精确查询");
     }
@@ -192,6 +192,8 @@ function createPluginAccountTargetService({
     const candidate = candidatesForAccount({ accountId, sheets: [row] })
       .find((item) => item.sheetId === Number(sheetId)) || null;
     if (!candidate) return null;
+    // 人工明确指定 ID 时不按采集日期筛掉目标，身份/版本/完成保护仍独立校验。
+    if (manualOverride) return candidate;
     const captured = normalizeCapturedAt(capturedAt);
     const businessDates = new Set([
       toShanghaiDate(captured),
@@ -510,11 +512,12 @@ function createPluginAccountTargetService({
         renewLease: true,
       });
       assertCaptureFreshness(read(capture, "captured_at"), { now: now(), maximumAgeMs: captureMaximumAgeMs });
-      const candidates = await queryAvailableCandidates(
-        number(read(capture, "account_id")),
-        normalizeCapturedAt(read(capture, "captured_at"))
-      );
-      const candidate = candidates.find((item) => item.sheetId === sheetId);
+      const candidate = await queryExactCandidate({
+        accountId: number(read(capture, "account_id")),
+        capturedAt: normalizeCapturedAt(read(capture, "captured_at")),
+        sheetId,
+        manualOverride: true,
+      });
       if (!candidate) {
         throw targetError("PLUGIN_TARGET_STALE", "选择的数据单已不在当前可用范围，请重新匹配");
       }
@@ -581,6 +584,7 @@ function createPluginAccountTargetService({
         accountId: payload.accountId,
         capturedAt: normalizedCapturedAt,
         sheetId: payload.sheetId,
+        manualOverride: Boolean(read(capture, "manual_override")),
       });
       if (!candidate || candidate.revision !== payload.revision || candidate.matchBasis !== payload.matchBasis) {
         throw targetError("PLUGIN_TARGET_STALE", "插件目标已变化，请重新匹配");
