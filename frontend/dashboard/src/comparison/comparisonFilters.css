@@ -1,0 +1,99 @@
+/* Shared presentation only: scope remains owned by each comparison page. */
+.comparison-filter-panel {
+  display: grid;
+  grid-template-columns: auto 200px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px 32px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid rgb(var(--ed-border));
+  border-radius: 8px;
+  background: rgb(var(--ed-surface));
+  color: rgb(var(--ed-ink));
+}
+.comparison-filter-fields {
+  display: contents;
+}
+.streamer-product-scope .comparison-filter-panel { grid-template-columns: auto 180px auto minmax(0, 1fr); }
+.comparison-filter-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.comparison-filter-label { font-size: 12px; font-weight: 600; line-height: 18px; color: rgb(var(--ed-ink-soft)); }
+.comparison-filter-product { width: 100%; max-width: 100%; }
+.comparison-filter-panel select {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid rgb(var(--ed-border));
+  border-radius: 6px;
+  background: rgb(var(--ed-surface));
+  color: rgb(var(--ed-ink));
+  font-size: 14px;
+}
+.comparison-filter-segments,
+.comparison-filter-field > [role="radiogroup"] {
+  display: inline-flex;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(var(--ed-surface-soft));
+}
+.comparison-filter-segments button,
+.comparison-filter-field > [role="radiogroup"] button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.comparison-filter-segments button { color: rgb(var(--ed-ink-soft)); background: transparent; }
+.comparison-filter-segments button.is-active,
+.comparison-filter-field > [role="radiogroup"] button[aria-checked="true"] {
+  color: rgb(var(--ed-background));
+  background: rgb(var(--ed-primary));
+}
+.comparison-filter-panel button:focus-visible,
+.comparison-filter-panel select:focus-visible { outline: 2px solid rgb(var(--ed-focus)); outline-offset: 2px; }
+.comparison-filter-pending { order: 1; grid-column: 1 / -1; justify-self: start; }
+.comparison-filter-dates {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.comparison-filter-dates > .comparison-filter-label { flex: 0 0 auto; }
+.comparison-filter-panel .date-range-filter { width: 100%; min-width: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: transparent; }
+.comparison-filter-panel .date-range-layout { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.comparison-filter-panel .date-range-options { position: relative; flex: 1 1 auto; max-width: 100%; min-width: 0; }
+.comparison-filter-panel .date-range-options > .relative { position: static; }
+.comparison-filter-panel .date-range-options > button,
+.comparison-filter-panel .date-range-options > div > button { min-height: 44px; border-radius: 6px; }
+.comparison-filter-panel .date-range-options button[aria-pressed="true"],
+.comparison-filter-panel .date-range-options button[aria-expanded="true"] { background: rgb(var(--ed-primary)); color: rgb(var(--ed-background)); }
+.comparison-filter-panel .date-range-popover { max-width: 100%; }
+.comparison-filter-panel .date-range-more-content > div { max-width: 100%; }
+.comparison-filter-panel .date-range-summary { margin-left: auto; font-size: 12px; overflow-wrap: anywhere; }
+.comparison-filter-panel .date-range-summary span { font-variant-numeric: tabular-nums; }
+.comparison-filter-panel .comparison-filter-note { order: 2; grid-column: 1 / -1; margin: 0; font-size: 12px; line-height: 20px; color: rgb(var(--ed-muted)); }
+@media (max-width: 1279px) {
+  .comparison-filter-panel,
+  .streamer-product-scope .comparison-filter-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+  .comparison-filter-dates { grid-column: 1 / -1; }
+}
+@media (max-width: 640px) {
+  .comparison-filter-panel,
+  .streamer-product-scope .comparison-filter-panel { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 16px; }
+  .comparison-filter-field { flex: 1 1 200px; }
+  .comparison-filter-product { width: auto; max-width: none; }
+  .comparison-filter-segments button,
+  .comparison-filter-field > [role="radiogroup"] button { flex: 1; }
+  .comparison-filter-pending { margin-left: 0; }
+  .comparison-filter-dates { display: block; }
+  .comparison-filter-dates > .comparison-filter-label { display: block; margin-bottom: 8px; }
+  .comparison-filter-panel .date-range-summary { width: 100%; margin-left: 0; }
+  .comparison-filter-panel .date-range-more-layout { grid-template-columns: minmax(0, 1fr); }
+  .comparison-filter-panel .date-range-more-navigation { display: flex; overflow-x: auto; padding: 4px; border-right: 0; border-bottom: 1px solid rgb(var(--ed-border)); }
+  .comparison-filter-panel .date-range-more-navigation button { flex: 0 0 auto; width: auto; min-height: 44px; white-space: nowrap; }
+}

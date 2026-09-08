@@ -30,16 +30,18 @@ function metricPair(left, right, comparison, leftKey, rightKey) {
 function metricSpec(source) {
   return source === "qianchuan"
     ? [
-      { key: "delivery", label: "消耗 / ROI", left: ["消耗", "qianchuanSpend"], right: ["整体 ROI", "qianchuanPaymentRoi"] },
-      { key: "orders", label: "成交 / 净成交订单", left: ["成交订单", "qianchuanTotalDealOrders"], right: ["净成交订单", "qianchuanNetDealOrders"] },
+      { key: "trafficVolume", label: "曝光次数 / 观看人数", left: ["曝光次数", "qianchuanExposureCount"], right: ["观看人数", "qianchuanViewers"] },
       { key: "traffic", label: "曝光进入 / 观看成交", left: ["曝光观看率", "qianchuanExposureViewRate"], right: ["观看成交率", "qianchuanViewConversionRate"] },
+      { key: "orders", label: "成交 / 净成交订单", left: ["成交订单", "qianchuanTotalDealOrders"], right: ["净成交订单", "qianchuanNetDealOrders"] },
       { key: "quality", label: "退款金额 / 退款率", left: ["直播退款", "qianchuanLiveRefundAmount"], right: ["直播退款率", "qianchuanLiveRefundRate"] },
+      { key: "delivery", label: "消耗 / ROI", left: ["消耗", "qianchuanSpend"], right: ["整体 ROI", "qianchuanPaymentRoi"] },
       { key: "cost", label: "千次成本 / 净 ROI", left: ["千次成本", "qianchuanCostPerThousandExposure"], right: ["净 ROI", "qianchuanNetRevenueRoi"] },
     ]
     : [
+      { key: "trafficVolume", label: "曝光次数 / 累计观看人数", left: ["曝光次数", "exposureCount"], right: ["累计观看人数", "cumulativeViewers"] },
+      { key: "traffic", label: "曝光进入 / 观看成交", left: ["进入率", "exposureEntryRate"], right: ["成交率", "viewConversionRate"] },
       { key: "business", label: "成交 / 净成交", left: ["成交", "liveRevenue"], right: ["净成交", "netRevenue"] },
       { key: "orders", label: "成交人数 / 件数", left: ["人数", "dealPeople"], right: ["件数", "dealItems"] },
-      { key: "traffic", label: "曝光进入 / 观看成交", left: ["进入率", "exposureEntryRate"], right: ["成交率", "viewConversionRate"] },
       { key: "quality", label: "退款金额 / 退款率", left: ["退款金额", "refundAmount"], right: ["退款率", "returnRate"] },
       { key: "delivery", label: "消耗 / 千次曝光成本", left: ["消耗", "qianchuanSpend"], right: ["千次成本", "costPerThousandExposure"] },
       { key: "roi", label: "整体 ROI / 净 ROI", left: ["整体 ROI", "paymentRoi"], right: ["净 ROI", "netRevenueRoi"] },
@@ -127,6 +129,7 @@ export default function AccountComparisonTable({
       </header>
       <DataTable
         tableId={tableId}
+        columnOrderVersion="account-traffic-first-v1"
         columns={columns}
         rows={rows}
         getRowKey={(row) => row.groupKey || row.accountId || `unresolved:${row.accountName}`}

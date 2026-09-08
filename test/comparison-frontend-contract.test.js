@@ -111,6 +111,14 @@ test("直播对比先展示范围与账号经营，再按需展开完整指标�
   assert.doesNotMatch(workspace, /anomaly|score|rating/);
 });
 
+test("对应账号显示曝光与观看总量，直播和千川各自读取本来源指标", () => {
+  const table = source("components/AccountComparisonTable.jsx");
+  assert.match(table, /label: "曝光次数 \/ 累计观看人数", left: \["曝光次数", "exposureCount"\], right: \["累计观看人数", "cumulativeViewers"\]/);
+  assert.match(table, /label: "曝光次数 \/ 观看人数", left: \["曝光次数", "qianchuanExposureCount"\], right: \["观看人数", "qianchuanViewers"\]/);
+  assert.equal((table.match(/key: "trafficVolume"/g) || []).length, 2);
+  assert.match(table, /sortValue: \(row\) => row.metrics\?\.\[spec.left\[1\]\]\?\.value/);
+});
+
 test("来源数据单审计按需读取各自数据单 review，不混用直播和千川来源", () => {
   const api = source("sheetReviewApi.js");
 

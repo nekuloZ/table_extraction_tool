@@ -787,12 +787,15 @@ async function exerciseComparisonWorkspace(page, item) {
     return null;
   }
 
-  await page.waitForSelector(".product-toggle", { timeout: 8_000 });
-  const initiallyCollapsed = await page.evaluate(() =>
-    !document.querySelector(".product-account-section")
-    && !document.querySelector(".product-account-detail .comparison-period-summary"));
-  if (!initiallyCollapsed) throw new Error("product overview must not preselect account details");
-  await page.click(".product-toggle");
+  await page.waitForSelector(".product-account-section", { timeout: 8_000 });
+  const initialLayout = await page.evaluate(() => ({
+    order: [...document.querySelector(".product-comparison").children].slice(0, 3).map(el => el.className),
+    hasSelectedDetail: Boolean(document.querySelector(".product-account-detail .comparison-period-summary")),
+  }));
+  if (initialLayout.hasSelectedDetail) throw new Error("product overview must not preselect account details");
+  if (initialLayout.order.join("|") !== "comparison-analysis-surface|comparison-panel|product-chain-workspace") {
+    throw new Error("comparison must show overall summary, account lists, then product chains without expanding a product");
+  }
   await page.waitForSelector(".product-account-section tr[data-row-key]", { timeout: 8_000 });
   await page.$eval(".product-account-section tr[data-row-key]", row => row.click());
   await page.waitForSelector(".product-account-detail .comparison-period-summary .comparison-summary-card", { timeout: 8_000 });
@@ -839,7 +842,7 @@ async function exerciseComparisonWorkspace(page, item) {
       kind: "chains-empty",
       accountDetailVisible: true,
       accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
-      productInitiallyCollapsed: true,
+      accountListsInitiallyVisible: true,
       accountActivationFocusedDetail: true,
       chainEmptyVisible: Boolean(document.querySelector(".comparison-account-empty")),
       chainListboxCount: document.querySelectorAll('[role="listbox"]').length,
@@ -917,7 +920,7 @@ async function exerciseComparisonWorkspace(page, item) {
   return {
     ...audit,
     selectedChainCount,
-    productInitiallyCollapsed: true,
+    accountListsInitiallyVisible: true,
     accountActivationFocusedDetail: true,
   };
 }
@@ -1673,8 +1676,8 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
       if (runtime.comparison && !runtime.comparison.accountSummaryVisible) {
         runtime.workbenchFailures.push("comparison account summary did not appear after row activation");
       }
-      if (runtime.comparison && !runtime.comparison.productInitiallyCollapsed) {
-        runtime.workbenchFailures.push("comparison product overview did not start collapsed");
+      if (runtime.comparison && !runtime.comparison.accountListsInitiallyVisible) {
+        runtime.workbenchFailures.push("comparison account lists were not directly visible before selecting an account");
       }
       if (runtime.comparison && !runtime.comparison.accountActivationFocusedDetail) {
         runtime.workbenchFailures.push("comparison account activation did not focus its detail");

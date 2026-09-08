@@ -103,18 +103,21 @@ function getColumnWidth(col) {
   return DEFAULT_COLUMN_WIDTH;
 }
 
-function createDefaultState(columns) {
+function createDefaultState(columns, orderVersion) {
   return {
+    ...(orderVersion ? { orderVersion } : {}),
     order: columns.map((col) => col.key),
     hidden: columns.filter((col) => col.defaultHidden).map((col) => col.key),
     fixed: columns.filter(isColumnFixedByDefault).map((col) => col.key),
   };
 }
 
-function mergeColumnState(rawState, columns) {
-  const defaults = createDefaultState(columns);
+function mergeColumnState(rawState, columns, orderVersion) {
+  const defaults = createDefaultState(columns, orderVersion);
   const keys = new Set(columns.map((col) => col.key));
-  const rawOrder = Array.isArray(rawState?.order) ? rawState.order : defaults.order;
+  // Opt-in one-time default order migration; preserve visibility and pinning.
+  const resetOrder = orderVersion && rawState?.orderVersion !== orderVersion;
+  const rawOrder = !resetOrder && Array.isArray(rawState?.order) ? rawState.order : defaults.order;
   const rawHidden = Array.isArray(rawState?.hidden) ? rawState.hidden : defaults.hidden;
   const rawFixed = Array.isArray(rawState?.fixed) ? rawState.fixed : defaults.fixed;
   const lockedFixed = columns
@@ -126,21 +129,22 @@ function mergeColumnState(rawState, columns) {
     if (!ordered.includes(key)) ordered.push(key);
   }
   return {
+    ...(orderVersion ? { orderVersion } : {}),
     order: ordered,
     hidden: rawHidden.filter((key) => keys.has(key)),
     fixed: [...new Set([...lockedFixed, ...mergedFixed])],
   };
 }
 
-function readColumnState(storageKey, columns) {
+function readColumnState(storageKey, columns, orderVersion) {
   if (!storageKey || typeof window === "undefined") {
-    return createDefaultState(columns);
+    return createDefaultState(columns, orderVersion);
   }
   try {
     const saved = window.localStorage.getItem(storageKey);
-    return mergeColumnState(saved ? JSON.parse(saved) : null, columns);
+    return mergeColumnState(saved ? JSON.parse(saved) : null, columns, orderVersion);
   } catch {
-    return createDefaultState(columns);
+    return createDefaultState(columns, orderVersion);
   }
 }
 
@@ -360,6 +364,7 @@ export default function DataTable({
   filterDefinitions = [],
   emptyText = "暂无数据",
   tableId = "",
+  columnOrderVersion,
   enableColumnSettings,
   getSubRows,
   renderExpandedContent,
@@ -403,7 +408,7 @@ export default function DataTable({
   const [anomalyFocusRequest, setAnomalyFocusRequest] = useState(null);
   const [internalExpandedKeys, setInternalExpandedKeys] = useState(() => new Set());
   const [columnState, setColumnState] = useState(() =>
-    readColumnState(storageKey, columns)
+    readColumnState(storageKey, columns, columnOrderVersion)
   );
   const [viewportFitMaxHeight, setViewportFitMaxHeight] = useState(null);
   const viewportFitEnabled = viewportFit === true || Boolean(
@@ -429,8 +434,8 @@ export default function DataTable({
   }, [expandedControlled, expandedRowKeys, internalExpandedKeys]);
 
   useEffect(() => {
-    setColumnState((prev) => mergeColumnState(prev, columns));
-  }, [columnsSignature]);
+    setColumnState((prev) => mergeColumnState(prev, columns, columnOrderVersion));
+  }, [columnsSignature, columnOrderVersion]);
 
   const availableFilters = useMemo(
     () => (filterDefinitions || [])
@@ -676,7 +681,7 @@ export default function DataTable({
   const hasVerticalScroll = Boolean(resolvedMaxHeight);
 
   function resetColumns() {
-    setColumnState(createDefaultState(columns));
+    setColumnState(createDefaultState(columns, columnOrderVersion));
   }
 
   function reorderColumn(sourceKey, targetKey) {

@@ -19,6 +19,7 @@ import {
 } from "./presentation";
 import { singleProduct, availabilityScope, scopeKey, analysisRoster, isInactive, candidateAvailability } from "./scopeModel";
 import "./streamerProductScope.css";
+import "../comparison/comparisonFilters.css";
 import { useStreamerAvailability } from "./useStreamerAvailability";
 
 const DATA_SOURCES = [
@@ -753,36 +754,33 @@ export default function StreamerComparisonPage() {
         </div>
       </header>
 
-      <section className="border border-ed-border bg-ed-surface" aria-labelledby="comparison-setup-heading">
-        <header className="flex flex-wrap items-start justify-between gap-3 border-b border-ed-border px-3 py-3">
-          <div>
-            <h2 id="comparison-setup-heading" className="font-semibold text-ed-ink">比较条件</h2>
-            <ol className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-ed-muted"><li>1. 经营品</li><li>2. 比较方式与主播</li><li>3. 来源与范围</li><li>4. 开始或更新</li></ol>
+      <section className="comparison-filter-panel" aria-label="比较条件">
+        <div className="comparison-filter-fields">
+          <div className="comparison-filter-field">
+            <span className="comparison-filter-label">数据来源</span>
+            <SegmentedRadio label="数据来源" options={DATA_SOURCES} value={draft.source} onChange={(source) => replaceDraft({ ...draft, source })} activeClassName="bg-ed-primary text-ed-background" />
           </div>
-          {draftChanged ? <span className="rounded-md border border-ed-warning/40 bg-ed-warning-soft px-2 py-1 text-xs text-ed-warning">条件待应用</span> : null}
-        </header>
-        <div className="grid gap-4 p-3 xl:grid-cols-[minmax(300px,0.9fr)_minmax(360px,1.1fr)]">
-          <div className="space-y-3">
-            <div className="grid gap-3">
-              <label className="min-w-0 text-sm font-semibold text-ed-ink" htmlFor="streamer-comparison-product">经营品
-                <select id="streamer-comparison-product" value={draft.productId} onChange={event => replaceDraft({ ...draft, productId: singleProduct(event.target.value) })} className="mt-1 min-h-11 w-full min-w-0 rounded-md border border-ed-border bg-ed-surface px-3">
+              <label className="comparison-filter-field comparison-filter-product" htmlFor="streamer-comparison-product">
+                <span className="comparison-filter-label">经营品</span>
+                <select id="streamer-comparison-product" value={draft.productId} onChange={event => replaceDraft({ ...draft, productId: singleProduct(event.target.value) })}>
                   <option value="">选择单一经营品</option>
                   {products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
                   <option value="unclassified">未分类</option>
                   {draft.productId && draft.productId !== "unclassified" && !products.some(p => String(p.id) === draft.productId) ? <option value={draft.productId}>经营品 #{draft.productId}（字典待核对）</option> : null}
                 </select>
               </label>
-              <p className="text-xs text-ed-muted">包含所选经营品下的全部账号；结果区可切换“按账号”查看。</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-ed-ink">比较方式</span><SegmentedRadio label="比较方式" options={MODES} value={draft.mode} onChange={handleModeChange} /></div>
-            <p className="text-xs text-ed-muted">{activeMode.hint}</p>
+          <div className="comparison-filter-field">
+            <span className="comparison-filter-label">比较方式</span>
+            <SegmentedRadio label="比较方式" options={MODES} value={draft.mode} onChange={handleModeChange} />
           </div>
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2"><span className="text-sm font-semibold text-ed-ink">数据来源</span><SegmentedRadio label="数据来源" options={DATA_SOURCES} value={draft.source} onChange={(source) => replaceDraft({ ...draft, source })} activeClassName="bg-ed-primary text-ed-background" /></div>
-            <DateRangeFilter params={draft.range} onChange={(range) => replaceDraft({ ...draft, range })} allowedTypeIds={COMPARISON_RANGE_TYPE_IDS} visibleTypeIds={COMPARISON_VISIBLE_RANGE_TYPE_IDS} />
-            {draftRangeError ? <p role="alert" className="text-xs font-semibold text-ed-danger">{draftRangeError}</p> : null}
-          </div>
+          {draftChanged ? <span className="comparison-filter-pending rounded-md border border-ed-warning/40 bg-ed-warning-soft px-2 py-1 text-xs text-ed-warning" role="status">条件待应用</span> : null}
         </div>
+        <div className="comparison-filter-dates" role="group" aria-label="日期范围">
+          <span className="comparison-filter-label">日期范围</span>
+          <DateRangeFilter params={draft.range} onChange={(range) => replaceDraft({ ...draft, range })} allowedTypeIds={COMPARISON_RANGE_TYPE_IDS} visibleTypeIds={COMPARISON_VISIBLE_RANGE_TYPE_IDS} />
+          {draftRangeError ? <p role="alert" className="text-xs font-semibold text-ed-danger">{draftRangeError}</p> : null}
+        </div>
+        <p className="comparison-filter-note">{activeMode.hint} 结果区可按账号查看。</p>
       </section>
 
 

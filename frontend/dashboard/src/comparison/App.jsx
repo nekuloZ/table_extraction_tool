@@ -11,6 +11,7 @@ import { comparisonViewContextKey } from "./comparisonViewState";
 import DateRangeFilter, { buildDateRangeParams } from "./components/DateRangeFilter";
 import ProductComparisonSurface from "./components/ProductComparisonSurface";
 import "./productComparison.css";
+import "./comparisonFilters.css";
 
 const DATA_SOURCES = [
   { id: "live", label: "直播数据", note: "按账号、日期和连续开播链核对直播来源。" },
@@ -212,8 +213,11 @@ export default function ComparisonApp() {
         </div>
       </header>
 
-      <section className="comparison-controls" aria-label="对比范围">
-        <div className="comparison-source-tabs" role="tablist" aria-label="数据来源">
+      <section className="comparison-filter-panel" aria-label="对比范围">
+        <div className="comparison-filter-fields">
+          <div className="comparison-filter-field">
+            <span className="comparison-filter-label">数据来源</span>
+        <div className="comparison-filter-segments" role="tablist" aria-label="数据来源">
           {DATA_SOURCES.map((item) => (
             <button
               key={item.id}
@@ -227,17 +231,21 @@ export default function ComparisonApp() {
             </button>
           ))}
         </div>
-        <div className="comparison-range-filter"><DateRangeFilter params={rangeParams} onChange={handleRangeChange} /></div>
-        <label className="comparison-product-select">
-          <span>经营品</span>
+          </div>
+        <label className="comparison-product-select comparison-filter-field comparison-filter-product">
+          <span className="comparison-filter-label">经营品</span>
           <select value={productId} onChange={e => updateSearch({productId:e.target.value,roomId:null,room:null})}>
             <option value="all">全部品</option><option value="unclassified">未分类</option>
             {(state.data?.products || []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             {!["all","unclassified"].includes(productId) && !(state.data?.products || []).some(p => String(p.id)===productId) ? <option value={productId}>经营品 #{productId}</option> : null}
           </select>
         </label>
-        <p className="comparison-chain-scope-hint">账号在下方直播链内多选；顶部汇总保持经营品范围。</p>
-        <span className="comparison-range-hint">按业务日期匹配经营品；下方场次选择不改变范围总计</span>
+        </div>
+        <div className="comparison-filter-dates" role="group" aria-label="日期范围">
+          <span className="comparison-filter-label">日期范围</span>
+          <DateRangeFilter params={rangeParams} onChange={handleRangeChange} />
+        </div>
+        <p className="comparison-filter-note">按业务日期匹配经营品；下方账号和场次选择不改变顶部汇总。</p>
       </section>
 
       {remotePending ? <p role="status" className="text-sm text-ed-muted">数据同步待确认，可点击刷新重读；当前筛选与选择保留。</p> : null}

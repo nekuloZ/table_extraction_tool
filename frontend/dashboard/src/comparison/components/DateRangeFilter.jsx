@@ -254,14 +254,15 @@ export default function DateRangeFilter({
   ) : null;
 
   return (
-    <div className="rounded-xl border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="date-range-filter rounded-xl border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4">
+      <div className="date-range-layout flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
+        <div className="date-range-options flex flex-wrap items-center gap-2">
           {visibleTypes.map((type) => (
             <button
               key={type.id}
               type="button"
               onClick={() => handleTypeChange(type.id)}
+              aria-pressed={params.dateRangeType === type.id}
               className={[
                 "rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                 params.dateRangeType === type.id
@@ -277,6 +278,8 @@ export default function DateRangeFilter({
             <button
               type="button"
               onClick={handleCustomClick}
+              aria-expanded={customOpen}
+              aria-pressed={isCustom}
               className={[
                 "inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                 isCustom || customOpen
@@ -293,7 +296,7 @@ export default function DateRangeFilter({
               />
             </button>
             {customOpen ? (
-              <div className="absolute left-0 top-full z-20 mt-1.5 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
+              <div className="date-range-popover absolute left-0 top-full z-20 mt-1.5 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
                 {customPanel}
               </div>
             ) : null}
@@ -302,6 +305,7 @@ export default function DateRangeFilter({
           {moreTypes.length ? <div className="relative" ref={moreRef}>
             <button
               type="button"
+              aria-expanded={moreOpen}
               onClick={() => {
                 setMoreOpen((prev) => !prev);
                 setCustomOpen(false);
@@ -322,9 +326,9 @@ export default function DateRangeFilter({
               />
             </button>
             {moreOpen ? (
-              <div className="absolute left-0 top-full z-20 mt-1.5 w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
-                <div className="grid grid-cols-[112px_1fr]">
-                  <div className="border-r border-ed-border bg-ed-surface-soft py-2">
+              <div className="date-range-popover absolute left-0 top-full z-20 mt-1.5 w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
+                <div className="date-range-more-layout grid grid-cols-[112px_1fr]">
+                  <div className="date-range-more-navigation border-r border-ed-border bg-ed-surface-soft py-2">
                     {moreTypes.map((type) => {
                       const active = morePanelType === type.id;
                       return (
@@ -332,6 +336,7 @@ export default function DateRangeFilter({
                           key={type.id}
                           type="button"
                           onClick={() => handleMoreTypeClick(type.id)}
+                          aria-pressed={active}
                           className={[
                             "relative w-full px-3 py-2 text-left text-sm transition-colors",
                             active
@@ -347,7 +352,7 @@ export default function DateRangeFilter({
                       );
                     })}
                   </div>
-                  <div className="min-w-0 p-3">
+                  <div className="date-range-more-content min-w-0 p-3">
                     {NATURAL_TYPE_IDS.includes(morePanelType) ? (
                       <MoreRangePanel
                         type={morePanelType}
@@ -366,7 +371,7 @@ export default function DateRangeFilter({
           </div> : null}
         </div>
 
-        <div className="text-sm text-ed-ink-soft">
+        <div className="date-range-summary text-sm text-ed-ink-soft">
           统计时间：
           <span className="ml-1 font-medium text-ed-ink">{formatRange(params)}</span>
         </div>
