@@ -98,7 +98,7 @@ test("直播对比先展示范围与账号经营，再按需展开完整指标�
   assert.match(selectionPanel, /buildTimelinePlacement/);
   assert.match(selectionPanel, /orderedChains\.reduce/);
   assert.match(selectionPanel, /row\.chains\.map/);
-  assert.match(workspace, /mode="multiple"/);
+  assert.match(workspace, /mode=\{selected.length === 1 \? "single" : "multiple"\}/);
   assert.match(metricMatrix, /mode === "single"/);
   assert.match(metricMatrix, /mode === "host-sessions"/);
   assert.match(metricMatrix, /链内主播时段对比/);
@@ -121,6 +121,19 @@ test("直播对比先展示范围与账号经营，再按需展开完整指标�
   assert.doesNotMatch(workspace, /扩展字段/);
   assert.match(workspace, /不在浏览器中合并链、重算指标或解释异常/);
   assert.doesNotMatch(workspace, /anomaly|score|rating/);
+});
+
+test("单场与多场复用唯一指标面板，链内主播和证据仍独立保留", () => {
+  const workspace = source("components/LiveComparisonWorkspace.jsx");
+  assert.equal((workspace.match(/<ChainMetricMatrix\b/g) || []).length, 2);
+  assert.match(workspace, /selected.length \? \(\s*<ChainMetricMatrix/);
+  assert.match(workspace, /mode=\{selected.length === 1 \? "single" : "multiple"\}/);
+  assert.match(workspace, /chain=\{selected\[0\]\}/);
+  assert.match(workspace, /chains=\{selected\}/);
+  assert.doesNotMatch(workspace, /mode="single"|mode="multiple"/);
+  assert.match(workspace, /选择一条直播链查看单场数据，选择多条进行对比/);
+  assert.match(workspace, /focused \? <ChainMetricMatrix mode="host-sessions" chain=\{focused\}/);
+  assert.match(workspace, /focused \? <ChainEvidencePanel/);
 });
 
 test("对应账号显示曝光与观看总量，直播和千川各自读取本来源指标", () => {

@@ -101,8 +101,16 @@ export function LiveComparisonWorkspace({ data, viewState, onViewStateChange }) 
         viewMode={chainViewMode}
         onViewModeChange={(nextChainViewMode) => updateViewState({ chainViewMode: nextChainViewMode })}
       />
-      {selected.length >= 2 ? <ChainMetricMatrix mode="multiple" chains={selected} source={data.source} group={chainMetricGroupId} onGroupChange={(nextGroupId) => updateViewState({ chainMetricGroupId: nextGroupId })} /> : null}
-      {focused ? <ChainMetricMatrix mode="single" chain={focused} source={data.source} group={chainMetricGroupId} onGroupChange={(nextGroupId) => updateViewState({ chainMetricGroupId: nextGroupId })} /> : null}
+      {selected.length ? (
+        <ChainMetricMatrix
+          mode={selected.length === 1 ? "single" : "multiple"}
+          chain={selected[0]}
+          chains={selected}
+          source={data.source}
+          group={chainMetricGroupId}
+          onGroupChange={(nextGroupId) => updateViewState({ chainMetricGroupId: nextGroupId })}
+        />
+      ) : chains.length ? <p className="comparison-account-empty">选择一条直播链查看单场数据，选择多条进行对比。</p> : null}
       {focused ? <ChainMetricMatrix mode="host-sessions" chain={focused} source={data.source} group={chainMetricGroupId} onGroupChange={(nextGroupId) => updateViewState({ chainMetricGroupId: nextGroupId })} /> : null}
       {focused ? <ChainEvidencePanel key={focused.chainId} chain={focused} source={data.source} /> : null}
     </div>

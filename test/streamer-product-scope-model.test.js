@@ -42,14 +42,55 @@ test("主播范围要求单品，正式账号与来源/模式进入独立范围�
   assert.equal(m.availabilityScope({...base,productId:"all"}),null);
 });
 
-test("分析完整名册不按房间或停用排除，有数据优先，支持名称/ID 搜索",async()=>{
+test("分析名册隐藏当前范围无数据项，不按房间或停用排除历史数据，支持名称/ID 搜索",async()=>{
   const m=await load(), streamers=[{id:1,name:"甲",isActive:true,roomIds:[1]},{id:2,name:"乙",isActive:false,roomIds:[2]},{id:3,name:"丙",roomIds:[]}];
   const options={availability:{availabilityByStreamerId:{2:{inter:{status:"confirmed"}}}}};
-  assert.deepEqual(m.analysisRoster(streamers,options).map(s=>s.id),[2,3,1]);
+  assert.deepEqual(m.analysisRoster(streamers,options).map(s=>s.id),[2]);
   assert.equal(m.isInactive(m.analysisRoster(streamers,options)[0]),true);
   assert.deepEqual(m.analysisRoster(streamers,{search:"乙"}).map(s=>s.id),[2]);
   assert.deepEqual(m.analysisRoster(streamers,{search:"3"}).map(s=>s.id),[3]);
   assert.equal(streamers[0].id,1);
+});
+
+test("无数据隐藏但待补录和待核对保留，加载/失败不使用无数据过滤",async()=>{
+  const m=await load();
+  const streamers=Array.from({length:6},(_,i)=>({id:i+1,name:`主播${i+1}`}));
+  const availability={availabilityByStreamerId:{
+    1:{inter:{status:"none"}},
+    2:{inter:{status:"unavailable",reason:"missing_source"}},
+    3:{inter:{status:"unavailable",reason:"pending"}},
+    4:{inter:{status:"unavailable",reason:"needs_review"}},
+    5:{inter:{status:"confirmed",confirmedSessionCount:1}},
+  }};
+  assert.deepEqual(m.analysisRoster(streamers,{availability}).map(s=>s.id),[5,2,3,4]);
+  assert.equal(m.analysisRoster(streamers,{availability:null}).length,6);
+  assert.equal(m.analysisRoster(streamers,{availability:{}}).length,6);
+  assert.deepEqual(m.analysisRoster(streamers,{availability:{availabilityByStreamerId:{}}}),[]);
+  assert.deepEqual(m.analysisRoster(streamers,{availability,search:"主播1"}),[]);
+  assert.equal(m.analysisRoster(streamers,{availability,search:"主播2"})[0].id,2);
+});
+
+test("主播自比任一期有证据即保留，两期无数据才隐藏",async()=>{
+  const m=await load(),none={status:"none"},confirmed={status:"confirmed",confirmedSessionCount:1};
+  const streamers=Array.from({length:5},(_,i)=>({id:i+1,name:`主播${i+1}`}));
+  const availability={availabilityByStreamerId:{
+    1:{self:{current:none,baseline:none}},
+    2:{self:{current:none,baseline:confirmed}},
+    3:{self:{current:confirmed,baseline:none}},
+    4:{self:{current:{status:"unavailable",reason:"pending"},baseline:none}},
+  }};
+  assert.deepEqual(m.analysisRoster(streamers,{mode:"self",availability}).map(s=>s.id),[2,3,4]);
+  assert.equal(streamers.length,5);
+});
+
+test("名册仅使用当前成功的可用性，空搜索和无数据空态分开，已选标签可取消",()=>{
+  const fs=require("node:fs");
+  const page=fs.readFileSync(path.join(__dirname,"../frontend/dashboard/src/streamer-comparison/StreamerComparisonPage.jsx"),"utf8");
+  assert.match(page,/availabilityIsCurrent && availability.status === "success" \? availability.data : null/);
+  assert.match(page,/当前范围暂无有数据的主播/);
+  assert.match(page,/rosterSearch.trim\(\)/);
+  assert.match(page,/draftSelectionNames\(candidates, selectedIds\)/);
+  assert.doesNotMatch(page,/完整名册独立显示/);
 });
 
 test("无数据、缺来源、待核对、读取失败和自比两期分别展示",async()=>{

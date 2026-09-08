@@ -43,12 +43,22 @@ export function candidateAvailability({ candidateId, mode, state, data, scopeRea
 
 export function analysisRoster(streamers, { search = "", mode = "inter", availability = null } = {}) {
   const term = search.trim().toLocaleLowerCase();
+  const observed = availability?.availabilityByStreamerId;
+  const hasEvidence = item => {
+    // 成功响应只列出观察到场次的 ID；未读取或读取失败时不做无数据过滤。
+    if (!observed) return true;
+    const value = observed[item.id];
+    const hasPeriod = period => Boolean(period && period.status !== "none");
+    return mode === "self"
+      ? hasPeriod(value?.self?.current) || hasPeriod(value?.self?.baseline)
+      : hasPeriod(value?.inter);
+  };
   const priority = item => {
     const value = availability?.availabilityByStreamerId?.[item.id];
     return mode === "self"
       ? Number(value?.self?.current?.status === "confirmed") + Number(value?.self?.baseline?.status === "confirmed")
       : Number(value?.inter?.status === "confirmed");
   };
-  return (streamers || []).filter(item => formalAccount(item.id) && (!term || `${item.name} ${item.id}`.toLocaleLowerCase().includes(term)))
+  return (streamers || []).filter(item => formalAccount(item.id) && hasEvidence(item) && (!term || `${item.name} ${item.id}`.toLocaleLowerCase().includes(term)))
     .slice().sort((a,b) => priority(b)-priority(a) || String(a.name).localeCompare(String(b.name),"zh-CN") || a.id-b.id);
 }

@@ -312,7 +312,7 @@ function RosterPicker({ candidates, mode, selectedIds, availability, scopeReady,
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-ed-border px-3 py-3">
         <div>
           <h2 id="streamer-roster-heading" className="font-semibold text-ed-ink">主播名册</h2>
-          <p className="mt-0.5 text-xs text-ed-muted">完整名册独立显示；{mode === "self" ? "选择 1 位主播自比。" : "最多选择 4 位主播进行比较。"}</p>
+          <p className="mt-0.5 text-xs text-ed-muted">{mode === "self" ? "展示本期或上期有数据的主播，选择 1 位自比。" : "展示当前范围有数据的主播，最多选择 4 位进行比较。"}待补录与待核对仍保留。</p>
         </div>
         <div className="flex items-center gap-2">
           {availability.status === "error" ? <button type="button" onClick={onRetry} className="text-xs font-semibold text-ed-primary hover:underline">重试可用性</button> : null}
@@ -382,7 +382,11 @@ function RosterPicker({ candidates, mode, selectedIds, availability, scopeReady,
           })}
         </ul>
       )}
-      {candidates.length > 0 && visibleCandidates.length === 0 ? <p role="status" className="px-3 py-4 text-sm text-ed-muted">未找到匹配主播，<button type="button" className="min-h-11 underline" onClick={() => setRosterSearch("")}>清空搜索</button></p> : null}
+      {candidates.length > 0 && visibleCandidates.length === 0 ? (
+        <p role="status" className="px-3 py-4 text-sm text-ed-muted">
+          {rosterSearch.trim() ? <>未找到匹配主播，<button type="button" className="min-h-11 underline" onClick={() => setRosterSearch("")}>清空搜索</button></> : "当前范围暂无有数据的主播，请调整经营品、日期或数据来源。"}
+        </p>
+      ) : null}
     </section>
   );
 }
