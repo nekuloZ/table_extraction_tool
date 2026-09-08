@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { accountProductApi } from "../accountProductApi";
-import { newOperationId, operationFromDraft, periodRows, productError, saveResultUncertain } from "../accountProductPeriodModel";
+import { newOperationId, operationFromDraft, periodRows, periodSummary, productError, saveResultUncertain } from "../accountProductPeriodModel";
 
-const labels = { switch: "设置换品", replace: "补录 / 修正", clear: "清除这段归属", cancel: "取消未来换品" };
+const labels = { replace: "修正历史归属", clear: "清除这段归属", cancel: "取消未来换品" };
 export function PeriodList({ periods, products, today, onCancel }) {
   const rows = periodRows(periods, today);
   return rows.length ? <div className="ap-periods">
@@ -27,6 +27,8 @@ export function AccountProductPeriodsEditor({ account, snapshot, products, today
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const busy = ["previewing", "saving", "reading"].includes(phase);
   const uncertain = ["unknown", "read-error"].includes(phase);
+  const { current, next } = periodSummary(snapshot.periods, today);
+  const switchLabel = current ? "换品" : "设置当前经营品";
   useEffect(() => {
     onProtectionChange({ dirty: Boolean(draft), busy, uncertain });
   }, [draft, busy, uncertain, onProtectionChange]);
@@ -80,20 +82,32 @@ export function AccountProductPeriodsEditor({ account, snapshot, products, today
   return <section className="ap-editor" aria-label={`${account.displayName}经营品时间段`} aria-busy={busy}>
     <div className="ap-section-heading"><h3>经营品时间段</h3><span className="ap-note">配置版本 {snapshot.revision}</span></div>
     <PeriodList periods={snapshot.periods} products={products} today={today} onCancel={!draft ? row => start("cancel", row) : null} />
-    {!draft ? <div className="ap-actions">
-      <button className="ap-button ap-primary" type="button" onClick={() => start("switch")}>设置换品</button>
-      <button className="ap-button" type="button" onClick={() => start("replace")}>补录 / 修正</button>
-      <button className="ap-button text-ed-danger" type="button" onClick={() => start("clear")}>清除这段归属</button>
-    </div> : <>
+    {!draft ? <>
+      <div className="ap-daily-action">
+        <div><h4>{current ? "换品时，再确定上一段的结束日期" : "先设置现在经营的品"}</h4>
+          <p className="ap-note">只需选择经营品和开始日期，无需预填结束日期。</p>
+        </div>
+        <button className="ap-button ap-primary" type="button" onClick={() => start("switch")}>{switchLabel}</button>
+      </div>
+      <details className="ap-history-actions">
+        <summary>历史维护<span>修正或清除已知日期范围的归属</span></summary>
+        <div className="ap-actions">
+          <button className="ap-button" type="button" onClick={() => start("replace")}>修正历史归属</button>
+          <button className="ap-button text-ed-danger" type="button" onClick={() => start("clear")}>清除这段归属</button>
+        </div>
+      </details>
+    </> : <>
       <form className="ap-edit-form" onSubmit={doPreview}>
-        <h4>{labels[draft.type]}</h4>
-        <p className="ap-note">{draft.type === "cancel" ? "取消尚未生效的换品，继续相邻前段经营品；后续计划不变。" : draft.type === "clear" ? "仅清除指定日期的归属，这些日期将进入未分类，不延续前品。" : "这些日期的直播与千川分析归属将更新，原始数据单不变。"}</p>
+        <h4>{draft.type === "switch" ? switchLabel : labels[draft.type]}</h4>
+        <p className="ap-note">{draft.type === "switch" ? "从开始日期起持续生效。以后换品时，系统会自动衔接旧品的结束日期。" : draft.type === "cancel" ? "取消尚未生效的换品，继续相邻前段经营品；后续计划不变。" : draft.type === "clear" ? "仅清除指定日期的归属，这些日期将进入未分类，不延续前品。" : "仅用于补录或修正已知日期范围。日常设置当前品无需填写结束日期。"}</p>
+        {draft.type === "switch" && next && <p className="ap-plan-notice">已有 {next.startDate} 起的待生效计划。若新设置与计划冲突，预览会提示，不会自动覆盖。</p>}
         <fieldset disabled={busy || uncertain}>
           {["switch", "replace"].includes(draft.type) && <label>经营品<select required value={draft.productId} onChange={e => change("productId", e.target.value)}>
             <option value="">请选择经营品</option>{products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select></label>}
           <label>{draft.type === "cancel" ? "取消的生效日期" : "开始日期"}<input required type="date" min="0001-01-01" max="9999-12-31" readOnly={draft.type === "cancel"} value={draft.startDate} onChange={e => change("startDate", e.target.value)} /></label>
           {["replace", "clear"].includes(draft.type) && <label>结束日期<input required type="date" min={draft.startDate || "0001-01-01"} max="9999-12-31" value={draft.endDate} onChange={e => change("endDate", e.target.value)} /></label>}
+          {draft.type === "switch" && <div className="ap-open-end"><span>结束方式</span><strong>持续生效</strong><small>无需填写结束日期</small></div>}
         </fieldset>
         {!products.length && ["switch", "replace"].includes(draft.type) && <p className="ap-note">请先在“管理经营品”中新增经营品。</p>}
         <div className="ap-actions"><button type="submit" className="ap-button" disabled={busy || uncertain}>{phase === "previewing" ? "正在预览…" : "预览修改"}</button></div>
@@ -106,7 +120,7 @@ export function AccountProductPeriodsEditor({ account, snapshot, products, today
         <h4>修改预览 · 版本 {preview.revision}</h4>
         <div className="ap-preview-grid"><section><h5>修改前</h5><PeriodList periods={preview.before} products={products} today={today} /></section>
           <section><h5>修改后</h5><PeriodList periods={preview.after} products={products} today={today} /></section></div>
-        <p className="ap-note">请核对日期范围。只有确认保存才会生效。</p>
+        <p className="ap-note">请核对日期范围。只有确认保存才会生效；直播与千川分析归属会更新，原始数据单不变。</p>
       </div>}
       <div className="ap-actions ap-save-bar" role="status">
         {phase === "preview" && <button className="ap-button ap-primary" type="button" onClick={save}>确认保存</button>}

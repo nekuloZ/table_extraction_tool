@@ -21,7 +21,8 @@ async function exerciseAccountEditor({pool,products,productIds,live:page,base,ou
  await page.waitForSelector("#account-product-toggle-90042:not([disabled])");
  await page.click("#account-product-toggle-90042");
  for(const productId of [productIds[0],productIds[1]]) {
-  await click("补录 / 修正");
+  await page.click(".ap-history-actions summary");
+  await click("修正历史归属");
   await page.select(".ap-edit-form select",String(productId));
   await page.$$eval('.ap-edit-form input[type="date"]',els=>els.forEach(el=>{
    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,"2026-09-10");

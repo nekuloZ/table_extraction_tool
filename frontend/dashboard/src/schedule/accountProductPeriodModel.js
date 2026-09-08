@@ -46,9 +46,9 @@ export function saveResultUncertain(error) {
 }
 const messages = {
   PRODUCT_REVISION_CONFLICT: "配置已被更新。草稿已保留，请重新预览后再确认。",
-  PRODUCT_PERIOD_FUTURE_CONFLICT: "已有待生效计划。请核对下方冲突段，或用“补录 / 修正”插入明确日期范围。",
+  PRODUCT_PERIOD_FUTURE_CONFLICT: "所选开始日期及之后已有配置。请核对下方冲突段；如需修改已知日期范围，请使用“历史维护 → 修正历史归属”。",
   PRODUCT_PERIOD_NO_PREDECESSOR: "没有相邻的前段可延续，不能取消换品。可用“清除这段归属”移除明确范围。",
-  PRODUCT_PERIOD_NOT_FUTURE: "这段已生效，不能取消未来换品；请使用补录 / 修正。",
+  PRODUCT_PERIOD_NOT_FUTURE: "这段已生效，不能取消未来换品；请使用修正历史归属。",
   PRODUCT_PERIOD_NOT_FOUND: "这段配置已不存在，请重新读取后核对。",
   PRODUCT_PERIOD_DATE_INVALID: "请填写有效的开始和结束日期。",
   PRODUCT_PERIOD_RANGE_INVALID: "结束日期不能早于开始日期。",

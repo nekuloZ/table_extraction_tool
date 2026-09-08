@@ -94,7 +94,8 @@ async function main() {
     await click("账号管理"); await page.waitForSelector("#account-product-toggle-90011:not([disabled])");
     await screenshot("desktop-list");
     await page.select(".ap-toolbar select",String(a.id));
-    await page.click("#account-product-toggle-90011"); await click("补录 / 修正");
+    await page.click("#account-product-toggle-90011");
+    await page.click(".ap-history-actions summary"); await click("修正历史归属");
     await page.select(".ap-edit-form select",String(b.id));
     await fill('.ap-edit-form input[type="date"]',today);
     const end=await page.$$('.ap-edit-form input[type="date"]');
@@ -127,7 +128,27 @@ async function main() {
       assert.ok(await page.$eval("#schedule-accounts-drawer",el=>el.scrollWidth<=el.clientWidth+1),"drawer overflow "+size);
       const clipped=await page.$$eval(".account-products input,.account-products select,.ap-button",nodes=>nodes.filter(n=>n.getBoundingClientRect().width&& (n.getBoundingClientRect().right>innerWidth+1||n.getBoundingClientRect().left< -1)).length);
       assert.equal(clipped,0,"controls overflow "+size);
-      await click("收起"); await click("管理经营品"); await screenshot(theme+"-"+size+"-dictionary");
+      await click("收起");
+      // 首次设置和已有当前品的日常入口均不要求结束日期；历史维护默认折叠。
+      for (const [accountId, action] of [[90012,"设置当前经营品"],[90011,"换品"]]) {
+        await page.locator("#account-product-toggle-"+accountId).click();
+        assert.equal(await page.$eval(".ap-history-actions",el=>el.open),false);
+        await page.$eval(".ap-daily-action",el=>el.scrollIntoView({block:"center"}));
+        await screenshot(theme+"-"+size+"-"+accountId+"-entry");
+        await click(action);
+        assert.equal((await page.$$('.ap-edit-form input[type="date"]')).length,1);
+        await has("无需填写结束日期");
+        await page.select(".ap-edit-form select",String(b.id));
+        await page.$eval(".ap-edit-form",el=>el.scrollIntoView({block:"center"}));
+        await screenshot(theme+"-"+size+"-"+accountId+"-open-end");
+        assert.ok(await page.$eval("#schedule-accounts-drawer",el=>el.scrollWidth<=el.clientWidth+1));
+        const before = await productService.getPeriods(accountId);
+        await click("预览修改");
+        if(accountId===90012) await has("修改后"); else await has("所选开始日期及之后已有配置");
+        assert.deepEqual(await productService.getPeriods(accountId),before,"preview must not save");
+        await click("收起"); await click("放弃修改并离开");
+      }
+      await click("管理经营品"); await screenshot(theme+"-"+size+"-dictionary");
       await click("管理经营品");
       await page.keyboard.press("Escape"); await page.waitForFunction(()=>document.activeElement?.id==="open-accounts");
     }
@@ -143,13 +164,15 @@ async function main() {
       await click("预览修改"); await has("修改后"); await click("确认保存");
       await page.waitForSelector(".ap-edit-form",{hidden:true});
     };
-    await click("设置换品"); await page.select(".ap-edit-form select",String(b.id)); await commit();
+    await click("设置当前经营品"); await page.select(".ap-edit-form select",String(b.id)); await commit();
     assert.equal((await productService.getPeriods(90012)).periods[0].productId,Number(b.id));
-    await click("设置换品"); await page.select(".ap-edit-form select",String(a.id));
+    assert.equal((await productService.getPeriods(90012)).periods[0].endDate,null);
+    await click("换品"); await page.select(".ap-edit-form select",String(a.id));
     await fill('.ap-edit-form input[type="date"]',day(5)); await commit();
+    assert.deepEqual((await productService.getPeriods(90012)).periods,[{productId:Number(b.id),startDate:today,endDate:day(4)},{productId:Number(a.id),startDate:day(5),endDate:null}]);
     await click("取消换品"); await commit();
     assert.deepEqual((await productService.getPeriods(90012)).periods,[{productId:Number(b.id),startDate:today,endDate:null}]);
-    await click("清除这段归属"); await commit();
+    await page.click(".ap-history-actions summary"); await click("清除这段归属"); await commit();
     assert.equal((await productService.getPeriods(90012)).periods[0].startDate,day(1));
     await screenshot("mobile-cleared-current");
     await click("收起"); await click("管理经营品");
