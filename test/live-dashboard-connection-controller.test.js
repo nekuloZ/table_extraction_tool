@@ -36,6 +36,7 @@ function createController(requests, { launcherClient = null, ownedConnections = 
       }),
     },
     getBrowserSessionDeviceStatus: async () => ({ device: { id: "device-a" } }),
+    resolveBrowserSessionWorkstation: async () => ({ id: "device-a", credential: "credential-a" }),
     getBrowserSessionLauncherClient: () => launcherClient || ({ openContainer: async () => ({}) }),
     isLiveDashboardRuntimePage: () => true,
     normalizeLiveDashboardDataSource: normalizeSource,

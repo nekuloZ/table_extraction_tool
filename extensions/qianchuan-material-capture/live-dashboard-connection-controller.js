@@ -13,6 +13,7 @@
       isLiveDashboardRuntimePage,
       normalizeLiveDashboardDataSource,
       registerBrowserSessionInstallation,
+      resolveBrowserSessionWorkstation,
       requestJson,
       saveBrowserSessionDeviceStatus,
       updateCurrentBrowserSessionBindingIntent,
@@ -84,12 +85,12 @@
     }
 
     async function getLiveDashboardConnectionSources() {
-      const context = await registerBrowserSessionInstallation();
+      const workstation = await resolveBrowserSessionWorkstation();
       const connections = await requestBrowserSessionJson("/api/browser-sessions/connections/owned", {
         method: "POST",
         body: {
-          installationId: context.installationId,
-          deviceCredential: context.deviceCredential,
+          deviceId: workstation.id,
+          deviceCredential: workstation.credential,
         },
       });
       return (Array.isArray(connections) ? connections : [])
@@ -248,24 +249,31 @@
       const source = sources.find((item) => item.id === sourceId) || null;
       if (!source) throw new Error("数据连接不存在或已更新");
       if (source.bindingStatus === "unbound") return { source, sources };
-      const context = await registerBrowserSessionInstallation();
-      if (source.sessionContainerId !== context.containerId) {
-        throw new Error("请先打开该连接所属的浏览器会话，再解除绑定");
-      }
-      const captureContext = BrowserSessionContext.buildCaptureContext(source, context);
+      const workstation = await resolveBrowserSessionWorkstation();
       const connection = await requestBrowserSessionJson("/api/browser-sessions/connections/unbind", {
         method: "POST",
-        body: captureContext,
+        body: {
+          connectionId: source.connectionId,
+          expectedContainerId: source.sessionContainerId,
+          deviceId: workstation.id,
+          deviceCredential: workstation.credential,
+        },
       });
       // 解除已绑定连接时，也必须清理该独立会话遗留的配对意图。
       // 否则再次使用同一会话绑定时，旧 reservationToken 会去认领新预留并触发 409。
-      const client = getBrowserSessionLauncherClient();
-      if (typeof client?.cancelBindingIntent === "function") {
-        await client.cancelBindingIntent({ containerId: context.containerId });
+      let cleanupWarning = "";
+      try {
+        const client = getBrowserSessionLauncherClient();
+        if (typeof client?.cancelBindingIntent === "function") {
+          await client.cancelBindingIntent({ containerId: source.sessionContainerId });
+        }
+      } catch (_error) {
+        cleanupWarning = "连接已解绑；本机会话配对信息未清理，请关闭原会话后重试清理。";
       }
       return {
         source: liveDashboardSourceFromConnection(connection),
-        sources: await getLiveDashboardConnectionSources(),
+        sources: sources.map((item) => item.id === source.id ? liveDashboardSourceFromConnection(connection) : item),
+        cleanupWarning,
       };
     }
 

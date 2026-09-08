@@ -1160,6 +1160,10 @@ function createBrowserSessionContainerService({
     },
 
     async listConnectionsForDevice(input = {}) {
+      if (input.deviceId) {
+        const { device } = await getAuthorizedTerminalDeviceContext(input);
+        return (await repository.listConnectionsByDevice(device.id, { activeOnly: true })).map(serializeConnection);
+      }
       const installationId = normalizeInstallationId(input.installationId);
       const installation = await repository.getInstallation(installationId);
       if (!installation) {
@@ -1431,6 +1435,26 @@ function createBrowserSessionContainerService({
     },
 
     async unbindConnection(input = {}) {
+      if (input.deviceId) {
+        const { device } = await getAuthorizedTerminalDeviceContext(input);
+        const connectionId = normalizeOptionalConnectionId(input.connectionId);
+        if (!connectionId) throw browserSessionError("请选择明确的数据连接 ID", 400);
+        const current = await repository.getConnectionById(connectionId);
+        if (!current) throw browserSessionError("数据连接不存在", 404);
+        if (connectionLifecycleState(current) !== "active") {
+          throw browserSessionError("连接已迁移，请刷新后选择当前连接", 409);
+        }
+        if (String(current.owner_device_id || "") !== String(device.id)) {
+          throw browserSessionError("只能解绑当前已授权电脑所属的数据连接", 403);
+        }
+        const containerId = String(input.expectedContainerId || "");
+        if (!containerId || containerId !== String(current.container_id || "")) {
+          throw browserSessionError("连接归属已变化，请刷新后重新确认", 409);
+        }
+        const saved = await repository.unbindOwnedConnection({ connectionId, deviceId: device.id, containerId });
+        if (!saved) throw browserSessionError("连接归属已变化，请刷新后重新确认", 409);
+        return serializeConnection(saved);
+      }
       if (!normalizeOptionalConnectionId(input.connectionId) && typeof repository.getConnectionAlias === "function") {
         throw browserSessionError(
           "旧版账号名称不能解绑唯一连接，请重新绑定后通过连接 ID 操作",

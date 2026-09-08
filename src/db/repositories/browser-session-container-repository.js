@@ -117,6 +117,9 @@ function createBrowserSessionContainerRepository(pool) {
     if (existing && connectionLifecycle(existing) !== "active") {
       return { status: "rebind_required", connection: existing };
     }
+    if (!existing?.container_id && existing?.reservation_state === "cancelled") {
+      return { status: "reservation_required", connection: existing };
+    }
     const normalizedAccountId = Number.isSafeInteger(Number(accountId)) && Number(accountId) > 0
       ? Number(accountId)
       : null;
@@ -134,6 +137,9 @@ function createBrowserSessionContainerRepository(pool) {
       const assigned = accountIdentityResult.rows[0] || null;
       if (assigned && connectionLifecycle(assigned) !== "active") {
         return { status: "rebind_required", connection: assigned };
+      }
+      if (!assigned?.container_id && assigned?.reservation_state === "cancelled") {
+        return { status: "reservation_required", connection: assigned };
       }
       if (assigned && Number(assigned.connection_id) !== Number(existing?.connection_id)) {
         const assignedOwnedByAnotherDevice =
@@ -1142,6 +1148,8 @@ function createBrowserSessionContainerRepository(pool) {
                 page_url = $4,
                 page_updated_at = NOW(),
                 rebound_at = NOW(),
+                reservation_token = NULL,
+                reservation_state = 'none',
                 updated_at = NOW()
             WHERE connection_id = $1
             RETURNING *
@@ -1527,6 +1535,32 @@ function createBrowserSessionContainerRepository(pool) {
           [sourceType, roomName, accountName, containerId, pageUrl, deviceId]
         );
         return result.rows[0] || null;
+      });
+    },
+
+    async unbindOwnedConnection({ connectionId, deviceId, containerId }) {
+      return withTransaction(pool, async (client) => {
+        // 先锁定且更新明确归属，再撤销租约；竞争失败不能动其他连接的租约。
+        const result = await client.query(`
+          UPDATE browser_session_connections
+          SET container_id = NULL, owner_device_id = NULL,
+              page_url = '', page_updated_at = NULL,
+              reservation_token = NULL, reservation_state = 'cancelled', updated_at = NOW()
+          WHERE connection_id = $1 AND owner_device_id = $2 AND container_id = $3
+            AND COALESCE(lifecycle_state, 'active') = 'active'
+          RETURNING *
+        `, [connectionId, deviceId, containerId]);
+        const saved = result.rows[0];
+        if (!saved) return null;
+        await client.query(`DELETE FROM browser_session_connection_leases_v2 WHERE connection_id = $1`, [connectionId]);
+        await client.query(`
+          DELETE FROM browser_session_connection_leases
+          WHERE (source_type = $1 AND room_name = $2 AND account_name = $3)
+             OR (source_type, room_name, account_name) IN (
+               SELECT source_type, room_name, account_name FROM browser_session_connection_aliases WHERE connection_id = $4
+             )
+        `, [saved.source_type, saved.room_name, saved.account_name, connectionId]);
+        return saved;
       });
     },
 

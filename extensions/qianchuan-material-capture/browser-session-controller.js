@@ -572,6 +572,7 @@
       pairBrowserSessionContainer,
       preferredBrowserSessionUrl,
       registerBrowserSessionInstallation,
+      resolveBrowserSessionWorkstation,
       renameBrowserSessionContainer,
       retryBrowserSessionBinding,
       saveBrowserSessionContainerContext,

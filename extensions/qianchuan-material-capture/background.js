@@ -553,6 +553,7 @@ const liveDashboardConnectionController = LiveDashboardConnectionController.crea
   isLiveDashboardRuntimePage,
   normalizeLiveDashboardDataSource,
   registerBrowserSessionInstallation,
+  resolveBrowserSessionWorkstation: () => browserSessionController.resolveBrowserSessionWorkstation(),
   requestJson,
   saveBrowserSessionDeviceStatus,
   updateCurrentBrowserSessionBindingIntent,

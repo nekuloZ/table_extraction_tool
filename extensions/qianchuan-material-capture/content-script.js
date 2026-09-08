@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.56";
+const BROWSER_EXTENSION_VERSION = "0.2.57";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -2883,6 +2883,7 @@ function renderLiveDashboardBinding() {
   refs.editSource.hidden = !selected;
   refs.drawerUnbind.hidden = true;
   if (liveDashboardBindingState.error) {
+    refs.drawerUnbind.hidden = !selected || unbound;
     refs.sourceType.textContent = "数据连接";
     refs.title.textContent = selected ? liveDashboardSourceLabel(selected) : "系统连接不可用";
     refs.connectionMeta.textContent = selected ? liveDashboardConnectionMeta(selected) : "无法读取连接状态";
@@ -2935,7 +2936,7 @@ function renderLiveDashboardBinding() {
   refs.openSession.hidden = unbound || isCurrentSession || !selected.sessionContainerId;
   refs.reconnect.hidden = !samePlatform || (!unbound && !isCurrentSession);
   refs.reconnect.textContent = unbound ? "连接当前页" : "更新网址";
-  refs.drawerUnbind.hidden = unbound || !isCurrentSession;
+  refs.drawerUnbind.hidden = unbound;
 
   refs.connectionOverviewTitle.textContent = platformLabel + " · " + liveDashboardSourceLabel(selected);
   if (unbound) {
@@ -3442,6 +3443,9 @@ async function unbindLiveDashboardSource({ trigger = null } = {}) {
       payload: { sourceId: source.id },
     });
     liveDashboardBindingState.selectedSourceId = response.data?.source?.id || source.id;
+    if (Array.isArray(response.data?.sources)) {
+      liveDashboardBindingState.sources = response.data.sources;
+    }
     await loadLiveDashboardBinding();
     liveDashboardSourceDraft = {
       ...liveDashboardSourceDraft,
@@ -3451,6 +3455,10 @@ async function unbindLiveDashboardSource({ trigger = null } = {}) {
       sessionLabel: "",
     };
     renderLiveDashboardSourceConfig();
+    if (response.data?.cleanupWarning) {
+      refs.sync.textContent = response.data.cleanupWarning;
+      refs.sourceConfigStatus.textContent = response.data.cleanupWarning;
+    }
   } catch (error) {
     const message = error.message || "解除绑定失败";
     refs.sourceConfigStatus.textContent = message;
@@ -3601,7 +3609,7 @@ function renderLiveDashboardSourceConfig() {
   refs.sourceSave.textContent = isRebind ? "确认重新绑定当前页" : "连接当前页";
   refs.sourceSave.disabled = !matchesCurrentPage || !hasSelectedAccount;
   refs.sourceDelete.hidden = !liveDashboardSourceDraft.id;
-  refs.sourceUnbind.hidden = !isBound || !isCurrentLiveDashboardConnection(selectedSource);
+  refs.sourceUnbind.hidden = !isBound;
   let policyText = "默认浏览器就是当前 Chrome，会直接保存本页网址与登录态。";
   let policyWarn = false;
   if (isBound) {
@@ -3623,7 +3631,7 @@ function renderLiveDashboardSourceConfig() {
   refs.sourceConfigStatus.textContent = isRebind
     ? "请确认平台和全局账号；保存后只更新当前页的连接归属，不改动登录态或页面。"
     : isBound
-    ? "当前已绑定到“" + boundSessionLabel + "”。要更换会话，请先在该会话窗口解除绑定。"
+    ? "当前已绑定到“" + boundSessionLabel + "”。本台已授权电脑可直接解除绑定，再到目标会话重新连接。"
     : hasSelectedAccount
       ? "可直接建立账号连接；直播间范围由排班自动判定。"
       : "请选择全局账号，直播间会由排班自动判定。";
@@ -3641,7 +3649,7 @@ function openLiveDashboardSourceConfig({ source = null, isNew = false, rebindCon
     accountId: Number(selected?.accountId) || null,
     rebindConnectionId: Number.isSafeInteger(Number(rebindConnectionId)) && Number(rebindConnectionId) > 0
       ? Number(rebindConnectionId)
-      : null,
+      : selected?.bindingStatus === "unbound" ? Number(selected?.connectionId) || null : null,
     pageUrl: selected?.pageUrl || "",
     executorInstanceId: executor?.id || "",
     bindingStatus: selected?.bindingStatus || "unbound",
@@ -3910,6 +3918,10 @@ async function reconnectLiveDashboardBinding() {
   const refs = liveDashboardDrawer?.refs;
   const source = selectedLiveDashboardDataSource();
   if (!refs || !source) return;
+  if (source.bindingStatus === "unbound" && Number(source.connectionId) > 0) {
+    openLiveDashboardSourceConfig({ rebindConnectionId: Number(source.connectionId) });
+    return;
+  }
   if (!liveDashboardPageMatchesDraft(source.sourceType)) {
     refs.sync.textContent = "请先打开“" + liveDashboardSourceTypeLabel(source.sourceType) + "”页面。";
     return;

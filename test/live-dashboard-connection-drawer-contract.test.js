@@ -32,7 +32,8 @@ test("数据连接抽屉按连接而非浏览器会话导航", () => {
   assert.match(contentScript, /liveDashboardDrawerUnbind/);
   assert.match(contentScript, /确定解除“/);
   assert.match(contentScript, /不会删除账号会话、浏览器登录态或历史数据/);
-  assert.match(contentScript, /refs\.drawerUnbind\.hidden = unbound \|\| !isCurrentSession/);
+  assert.match(contentScript, /refs\.drawerUnbind\.hidden = unbound;/);
+  assert.match(contentScript, /refs\.sourceUnbind\.hidden = !isBound;/);
   assert.match(contentScript, /\*\[hidden\]\{display:none!important\}/);
   assert.doesNotMatch(contentScript, /sourceSessionPolicy\.parentElement\.insertBefore/);
 });
