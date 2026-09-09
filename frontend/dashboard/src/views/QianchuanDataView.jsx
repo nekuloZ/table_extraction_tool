@@ -8,10 +8,11 @@ import { useSheetNavigation } from "@/hooks/useSheetNavigation";
 import { useSheetWeek } from "@/hooks/useSheetWeek";
 import { replaceSheetDomainContext, sheetDeepLink } from "@/hooks/sheetDeepLink";
 import { SheetWeekGrid } from "@/components/SheetWeekGrid";
-import { SheetWorkbenchView } from "@/components/SheetWorkbenchView";
+import { SheetWorkbenchView, SheetScopeTabPills } from "@/components/SheetWorkbenchView";
 import { AccountSheetTimeline } from "@/sheets/AccountSheetTimeline";
 import {
-  buildSheetWeekRoomTabs,
+  buildSheetWeekAccountTabs,
+  filterSheetWeekByAccount,
 } from "@/lib/sheet-week";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
 import { resolveDomainSheetContext } from "@/sheets/sheetDomainContext";
@@ -25,6 +26,7 @@ export function QianchuanDataView() {
   const [initialDeepLink] = useState(sheetDeepLink);
   const [selectedDate, setSelectedDate] = useState(() => initialDeepLink.date);
   const [viewMode, setViewMode] = useState("day");
+  const [selectedWeekAccountKey, setSelectedWeekAccountKey] = useState("");
   const [selectedAccountKey, setSelectedAccountKey] = useState("");
   const [pendingWeekSelection, setPendingWeekSelection] = useState(null);
   const [unresolvedOpen, setUnresolvedOpen] = useState(false);
@@ -72,9 +74,13 @@ export function QianchuanDataView() {
   });
   const currentInitialLoading = initialLoading || (!hasLoadedCurrentDate && !error);
   const isWeekView = viewMode === "week";
-  const weekRoomTabs = useMemo(
-    () => buildSheetWeekRoomTabs(sheetWeek.week.days, selectedRoom),
-    [selectedRoom, sheetWeek.week.days]
+  const weekAccountTabs = useMemo(
+    () => buildSheetWeekAccountTabs(sheetWeek.week.days),
+    [sheetWeek.week.days]
+  );
+  const visibleWeek = useMemo(
+    () => filterSheetWeekByAccount(sheetWeek.week, selectedWeekAccountKey),
+    [sheetWeek.week, selectedWeekAccountKey]
   );
   const activeInitialLoading = isWeekView ? sheetWeek.initialLoading : currentInitialLoading;
   const activeRefreshing = isWeekView ? sheetWeek.refreshing : refreshing;
@@ -155,11 +161,11 @@ export function QianchuanDataView() {
   }, [contextSyncReady, hasLoadedCurrentDate, selectedDate, selectedRoom, selectedSheet?.liveDataSheetId, selectedSheet?.live_data_sheet_id]);
 
   useEffect(() => {
-    if (!isWeekView || !weekRoomTabs.length) return;
-    setSelectedRoom((current) =>
-      current || weekRoomTabs[0].roomName
-    );
-  }, [isWeekView, setSelectedRoom, weekRoomTabs]);
+    if (!isWeekView || !sheetWeek.hasLoadedCurrentWeek || (selectedWeekAccountKey && sheetWeek.week.failedDates.length)) return;
+    if (!weekAccountTabs.some((tab) => tab.key === selectedWeekAccountKey)) {
+      setSelectedWeekAccountKey(weekAccountTabs[0]?.key || "");
+    }
+  }, [isWeekView, sheetWeek.hasLoadedCurrentWeek, sheetWeek.week.failedDates, weekAccountTabs, selectedWeekAccountKey]);
 
   const accountTimelineRows = useMemo(
     () => buildAccountTimelineRows(day.sheets),
@@ -275,12 +281,18 @@ export function QianchuanDataView() {
           refreshingScopeText: isWeekView ? "周视图" : "千川数据和输入",
         }}
         roomNavigation={{
-          weekRoomTabs,
           selectedRoom,
           selectedSheet,
           domain: "qianchuan",
-          onWeekRoomChange: setSelectedRoom,
         }}
+        weekScopeNavigation={
+          <SheetScopeTabPills
+            tabs={weekAccountTabs}
+            selectedKey={selectedWeekAccountKey}
+            onSelect={setSelectedWeekAccountKey}
+            ariaLabel="千川周视图账号筛选"
+          />
+        }
         dayScopeNavigation={
           <AccountSheetTimeline
             businessDate={selectedDate}
@@ -300,11 +312,10 @@ export function QianchuanDataView() {
         content={{
           weekGrid: (
             <SheetWeekGrid
-              week={sheetWeek.week}
+              week={visibleWeek}
               title="千川数据"
               statusMeta={QIANCHUAN_STATUS_META}
               initialLoading={sheetWeek.initialLoading}
-              selectedRoom={selectedRoom}
               onSelectSheet={handleWeekSheetSelect}
             />
           ),

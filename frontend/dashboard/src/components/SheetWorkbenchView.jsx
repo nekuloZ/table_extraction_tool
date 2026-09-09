@@ -24,25 +24,25 @@ function formatTime(date) {
   });
 }
 
-function RoomTabPills({ tabs, selectedRoom, onSelect }) {
+export function SheetScopeTabPills({ tabs, selectedKey, onSelect, ariaLabel }) {
   return (
-    <div className="mb-2 flex flex-wrap items-center gap-2">
-      {tabs.map(({ roomName, count }) => (
+    <div role="group" aria-label={ariaLabel} className="mb-2 flex flex-wrap items-center gap-2">
+      {tabs.map(({ key, label, count }) => (
         <button
-          key={roomName}
+          key={key}
           type="button"
-          aria-pressed={selectedRoom === roomName}
-          onClick={() => onSelect(roomName)}
+          aria-pressed={selectedKey === key}
+          onClick={() => onSelect(key)}
           className={`flex items-center gap-2 px-3 md:px-4 py-1.5 md:py-2 rounded-md text-sm font-medium border transition-colors ${
-            selectedRoom === roomName
+            selectedKey === key
               ? "bg-ed-primary text-ed-surface border-ed-primary"
               : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
           }`}
         >
-          <span>{roomName}</span>
+          <span>{label}</span>
           <span
             className={`inline-flex items-center justify-center w-5 h-5 rounded-full text-xs ${
-              selectedRoom === roomName
+              selectedKey === key
                 ? "bg-ed-surface/20 text-ed-surface"
                 : "bg-ed-border text-ed-muted"
             }`}
@@ -53,6 +53,15 @@ function RoomTabPills({ tabs, selectedRoom, onSelect }) {
       ))}
     </div>
   );
+}
+
+function RoomTabPills({ tabs, selectedRoom, onSelect }) {
+  return <SheetScopeTabPills
+    tabs={tabs.map(({ roomName, count }) => ({ key: roomName, label: roomName, count }))}
+    selectedKey={selectedRoom}
+    onSelect={onSelect}
+    ariaLabel="直播间筛选"
+  />;
 }
 
 const noticeToneClass = {
@@ -117,6 +126,7 @@ export function SheetWorkbenchView({
   notices = {},
   roomNavigation,
   dayScopeNavigation = null,
+  weekScopeNavigation = null,
   pageFlow = false,
   content,
 }) {
@@ -298,11 +308,11 @@ export function SheetWorkbenchView({
 
       {isWeekView ? (
         <>
-          <RoomTabPills
+          {weekScopeNavigation ?? <RoomTabPills
             tabs={weekRoomTabs}
             selectedRoom={selectedRoom}
             onSelect={onWeekRoomChange}
-          />
+          />}
           <div className="flex-1 overflow-hidden">{weekGrid}</div>
         </>
       ) : (

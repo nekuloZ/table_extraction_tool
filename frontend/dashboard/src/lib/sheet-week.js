@@ -1,4 +1,25 @@
 import { addDays, weekStart } from "./date.js";
+import { buildAccountTimelineRows, filterAccountSheets } from "../sheets/accountTimeline.js";
+
+export function buildSheetWeekAccountTabs(days = []) {
+  return buildAccountTimelineRows(days.flatMap((day) => day.sheets || [])).map((row) => ({
+    key: row.accountKey,
+    label: row.accountName,
+    count: row.sheets.filter((sheet) => !sheet.isScheduleOrphaned).length,
+  }));
+}
+
+export function filterSheetWeekByAccount(week, selectedAccountKey = "") {
+  return {
+    ...week,
+    days: week.days.map((day) => ({
+      ...day,
+      // 空选择不是全部；首次加载/切换期间也不混排不同账号。
+      sheets: selectedAccountKey ? [...filterAccountSheets(day.sheets || [], selectedAccountKey)]
+        .sort((a, b) => Number(a.startMinute) - Number(b.startMinute) || Number(a.id) - Number(b.id)) : [],
+    })),
+  };
+}
 
 export function buildSheetWeekDates(value) {
   const startDate = weekStart(value);

@@ -15,6 +15,52 @@ const modelUrl = pathToFileURL(
   )
 ).href;
 
+test("直播周视图按正式账号跨直播间筛选，保留七天及失败状态", async () => {
+  const { buildLiveDataWeekAccountTabs, filterLiveDataWeekByAccount } = await import(
+    pathToFileURL(path.join(__dirname, "../frontend/dashboard/src/live-data/lib/sheets.js")).href
+  );
+  const days = Array.from({ length: 7 }, (_, index) => ({
+    businessDate: `2026-09-${String(7 + index).padStart(2, "0")}`, sheets: [],
+  }));
+  days[0].sheets = [
+    { id: 1, accountId: 2, accountName: "水泵小号", roomName: "水泵1组" },
+    { id: 2, accountId: 3, accountName: "水泵小号", roomName: "水泵1组" },
+    { id: 3, accountId: 2, accountName: "水泵小号", status: "not_started" },
+  ];
+  days[1].sheets = [
+    { id: 4, accountId: "2", accountName: "水泵小号", roomName: "水泵2组" },
+    { id: 5, accountName: "水泵小号", roomName: "旧房间" },
+  ];
+  const week = { startDate: "2026-09-07", days, failedDates: ["2026-09-10"] };
+  const tabs = buildLiveDataWeekAccountTabs(days);
+  assert.equal(tabs.length, 3);
+  assert.ok(tabs.every((tab) => tab.key && tab.label !== "全部账号"));
+  assert.equal(tabs.find((tab) => tab.key === "account:2").count, 2);
+  assert.equal(tabs.find((tab) => tab.key === "account:3").count, 1);
+  const filtered = filterLiveDataWeekByAccount(week, "account:2");
+  assert.deepEqual(filtered.days.map((day) => day.sheets.map((sheet) => sheet.id)), [[1], [4], [], [], [], [], []]);
+  assert.deepEqual(filtered.failedDates, week.failedDates);
+  assert.equal(days[0].sheets.length, 3);
+  assert.equal(filterLiveDataWeekByAccount(week).days.flatMap((day) => day.sheets).length, 0);
+  assert.equal(filterLiveDataWeekByAccount(week, "account:999").days.flatMap((day) => day.sheets).length, 0);
+  assert.deepEqual(buildLiveDataWeekAccountTabs([]), []);
+});
+
+test("共享账号周视图不混排账号，按开始时间排序并保留千川状态", async () => {
+  const { buildSheetWeekAccountTabs, filterSheetWeekByAccount } = await import(modelUrl);
+  const sheets = [
+    { id: 3, accountId: 2, accountName: "水泵小号", startMinute: 1200, endMinute: 1500 },
+    { id: 2, accountId: 1, accountName: "水泵大号", startMinute: 600 },
+    { id: 1, accountId: 2, accountName: "水泵小号", startMinute: 600, status: "not_started" },
+  ];
+  const week = { days: [{ businessDate: "2026-09-09", sheets }], failedDates: [] };
+  assert.ok(buildSheetWeekAccountTabs(week.days).every((tab) => tab.key));
+  assert.deepEqual(filterSheetWeekByAccount(week).days[0].sheets, []);
+  assert.deepEqual(filterSheetWeekByAccount(week, "account:2").days[0].sheets.map((s) => s.id), [1, 3]);
+  assert.equal(filterSheetWeekByAccount(week, "account:2").days[0].sheets[1].endMinute, 1500);
+  assert.deepEqual(sheets.map((s) => s.id), [3, 2, 1]);
+});
+
 test("数据单周视图固定按周一至周日生成，并可按直播间筛选", async () => {
   const {
     buildSheetWeekDates,

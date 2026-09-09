@@ -14,16 +14,15 @@ import { useSheetNavigation } from "@/hooks/useSheetNavigation";
 import { useSheetWeek } from "@/hooks/useSheetWeek";
 import { replaceSheetDomainContext, sheetDeepLink } from "@/hooks/sheetDeepLink";
 import { SheetWeekGrid } from "@/components/SheetWeekGrid";
-import { SheetWorkbenchView } from "@/components/SheetWorkbenchView";
+import { SheetWorkbenchView, SheetScopeTabPills } from "@/components/SheetWorkbenchView";
 import { AccountSheetTimeline } from "@/sheets/AccountSheetTimeline";
-import {
-  buildSheetWeekRoomTabs,
-} from "@/lib/sheet-week";
 import { STATUS_META } from "@/lib/metrics";
 import {
   accountKeyOf,
   buildLiveDataAccountTimelineRows,
   filterSheetsForAccount,
+  buildLiveDataWeekAccountTabs,
+  filterLiveDataWeekByAccount,
 } from "@/live-data/lib/sheets";
 import { resolveDomainSheetContext } from "@/sheets/sheetDomainContext";
 import { Download } from "lucide-react";
@@ -39,7 +38,7 @@ export function LiveDataView() {
   const navigate = useNavigate();
   const [selectedDate, setSelectedDate] = useState(() => initialDeepLink.date);
   const [viewMode, setViewMode] = useState("day");
-  const [selectedWeekRoom, setSelectedWeekRoom] = useState("");
+  const [selectedWeekAccountKey, setSelectedWeekAccountKey] = useState("");
   const [pendingWeekSelection, setPendingWeekSelection] = useState(null);
   const [unresolvedOpen, setUnresolvedOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -98,9 +97,13 @@ export function LiveDataView() {
   });
   const currentInitialLoading = initialLoading || (!hasLoadedCurrentDate && !error);
   const isWeekView = viewMode === "week";
-  const weekRoomTabs = useMemo(
-    () => buildSheetWeekRoomTabs(sheetWeek.week.days, selectedWeekRoom),
-    [selectedWeekRoom, sheetWeek.week.days]
+  const weekAccountTabs = useMemo(
+    () => buildLiveDataWeekAccountTabs(sheetWeek.week.days),
+    [sheetWeek.week.days]
+  );
+  const visibleWeek = useMemo(
+    () => filterLiveDataWeekByAccount(sheetWeek.week, selectedWeekAccountKey),
+    [sheetWeek.week, selectedWeekAccountKey]
   );
   const activeInitialLoading = isWeekView ? sheetWeek.initialLoading : currentInitialLoading;
   const activeRefreshing = isWeekView ? sheetWeek.refreshing : refreshing;
@@ -200,11 +203,11 @@ export function LiveDataView() {
   }, [contextSyncReady, hasLoadedCurrentDate, initialDeepLink.room, selectedDate, selectedSheet?.id, selectedSheet?.roomName]);
 
   useEffect(() => {
-    if (!isWeekView || !weekRoomTabs.length) return;
-    setSelectedWeekRoom((current) =>
-      current || weekRoomTabs[0].roomName
-    );
-  }, [isWeekView, weekRoomTabs]);
+    if (!isWeekView || !sheetWeek.hasLoadedCurrentWeek || (selectedWeekAccountKey && sheetWeek.week.failedDates.length)) return;
+    if (!weekAccountTabs.some((tab) => tab.key === selectedWeekAccountKey)) {
+      setSelectedWeekAccountKey(weekAccountTabs[0]?.key || "");
+    }
+  }, [isWeekView, sheetWeek.hasLoadedCurrentWeek, sheetWeek.week.failedDates, weekAccountTabs, selectedWeekAccountKey]);
 
   const accountTimelineRows = useMemo(
     () => buildLiveDataAccountTimelineRows(day.sheets),
@@ -373,13 +376,18 @@ export function LiveDataView() {
           onOpenScheduleIssues: () => navigate(`/schedule?date=${encodeURIComponent(selectedDate)}`),
         }}
         roomNavigation={{
-          weekRoomTabs,
-          selectedRoom: selectedWeekRoom,
           selectedSheet,
           domain: "live",
           domainRoom: selectedSheet?.roomName || initialDeepLink.room || "",
-          onWeekRoomChange: setSelectedWeekRoom,
         }}
+        weekScopeNavigation={
+          <SheetScopeTabPills
+            tabs={weekAccountTabs}
+            selectedKey={selectedWeekAccountKey}
+            onSelect={setSelectedWeekAccountKey}
+            ariaLabel="直播周视图账号筛选"
+          />
+        }
         dayScopeNavigation={
           <AccountSheetTimeline
             businessDate={selectedDate}
@@ -398,11 +406,10 @@ export function LiveDataView() {
         content={{
           weekGrid: (
             <SheetWeekGrid
-              week={sheetWeek.week}
+              week={visibleWeek}
               title="直播数据"
               statusMeta={STATUS_META}
               initialLoading={sheetWeek.initialLoading}
-              selectedRoom={selectedWeekRoom}
               onSelectSheet={handleWeekSheetSelect}
             />
           ),

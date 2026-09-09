@@ -6,6 +6,7 @@ import {
 } from "../../sheets/accountTimeline.js";
 
 export { accountKeyOf, accountLabelOf };
+import { buildSheetWeekAccountTabs, filterSheetWeekByAccount } from "../../lib/sheet-week.js";
 
 export const PROCESSED_SHEET_STATUSES = new Set(["completed", "not_started"]);
 
@@ -53,6 +54,22 @@ export function buildDayProgress(sheets = []) {
 
 export function buildLiveDataAccountTimelineRows(sheets = []) {
   return buildAccountTimelineRows(listVisibleLiveDataSheets(sheets));
+}
+
+export function buildLiveDataWeekAccountTabs(days = []) {
+  return buildSheetWeekAccountTabs(days.map((day) => ({
+    ...day, sheets: listVisibleLiveDataSheets(day.sheets || []),
+  })));
+}
+
+export function filterLiveDataWeekByAccount(week, selectedAccountKey = "") {
+  return filterSheetWeekByAccount({
+    ...week,
+    days: week.days.map((day) => ({
+      ...day,
+      sheets: listVisibleLiveDataSheets(day.sheets || []),
+    })),
+  }, selectedAccountKey);
 }
 
 export function chooseSelectedAccountKey(sheets = [], previousAccountKey = "") {

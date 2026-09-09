@@ -28,8 +28,16 @@ test("直播和千川数据单提供七日周视图，并可回到原详情工�
   assert.match(qianchuanView, /setViewMode\("day"\)/);
   assert.match(liveView, /周视图/);
   assert.match(qianchuanView, /周视图/);
-  assert.match(liveView, /weekRoomTabs/);
-  assert.match(qianchuanView, /weekRoomTabs/);
+  assert.match(liveView, /weekAccountTabs/);
+  assert.match(liveView, /weekScopeNavigation/);
+  assert.match(liveView, /week=\{visibleWeek\}/);
+  assert.doesNotMatch(liveView, /selectedWeekRoom|buildSheetWeekRoomTabs/);
+  assert.match(qianchuanView, /weekAccountTabs/);
+  assert.match(qianchuanView, /week=\{visibleWeek\}/);
+  assert.doesNotMatch(qianchuanView, /buildSheetWeekRoomTabs/);
+  for (const view of [liveView, qianchuanView]) {
+    assert.match(view, /setSelectedWeekAccountKey\(weekAccountTabs\[0\]\?\.key \|\| ""\)/);
+  }
   assert.match(hook, /createWeekRefreshCoalescer/);
   assert.match(coalescer, /trailingQueued/);
   assert.match(coalescer, /trailingRunning/);
