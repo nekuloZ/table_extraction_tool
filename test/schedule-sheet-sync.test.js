@@ -11,6 +11,9 @@ const error = code => e => e.code === code;
 test("仅未播：上海时间开播前可用，正点/已播/已有实绩均阻止", () => {
   const { classifyUnstartedSchedule } = require("../src/domain/schedule-sheet-sync");
   const entry = fixture().entry;
+  assert.equal(classifyUnstartedSchedule(entry, 1432, Date.parse("2026-09-10T11:59:59Z")), "eligible");
+  assert.equal(classifyUnstartedSchedule({ ...entry, source: "import" }, 1432, Date.parse("2026-09-10T11:59:59Z")), "provenance_review");
+  assert.equal(classifyUnstartedSchedule(entry, 1432, Date.parse("2026-09-10T12:00:00Z")), "already_started");
   assert.equal(classifyUnstartedSchedule(entry, 100, Date.parse("2026-09-10T11:59:59Z")), "eligible");
   assert.equal(classifyUnstartedSchedule(entry, 100, Date.parse("2026-09-10T12:00:00Z")), "already_started");
   assert.equal(classifyUnstartedSchedule(entry, 100, Date.parse("2026-09-11T00:00:00Z")), "already_started");

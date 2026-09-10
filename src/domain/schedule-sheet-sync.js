@@ -69,8 +69,11 @@ function classifyNewSchedule(entry, baselineMaxId) {
   return entry.source === "manual" ? "eligible" : "provenance_review";
 }
 function classifyUnstartedSchedule(entry, baselineMaxId, now = Date.now()) {
-  const eligibility = classifyNewSchedule(entry, baselineMaxId);
-  if (eligibility !== "eligible") return eligibility;
+  // Activation remains required; its historical ID snapshot is audit-only.
+  if (!Number.isSafeInteger(baselineMaxId) || baselineMaxId < 0) fail("SYNC_BASELINE_INVALID");
+  id(entry.id);
+  if (entry.cancelledAt != null) return "cancelled";
+  if (entry.source !== "manual") return "provenance_review";
   const date = businessDate(entry.scheduleDate);
   if (!Number.isInteger(entry.startMinute) || entry.startMinute < 0 || entry.startMinute >= 1440 || !Number.isFinite(now)) fail("SYNC_TIME_INVALID");
   const start = Date.parse(`${date}T00:00:00+08:00`) + entry.startMinute * 60000;

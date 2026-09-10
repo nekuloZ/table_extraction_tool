@@ -65,10 +65,19 @@ test("预览过期不创建记录", async () => {
   const x = setup(); x.context.entry.revision++;
   await assert.rejects(x.reserve(), code("SYNC_PREVIEW_STALE")); assert.equal(x.rows.size, 0);
 });
-test("未启用、导入或历史排班不预留", async () => {
+test("未启用、导入或已播排班不预留", async () => {
   const a = setup(); a.disable(); await assert.rejects(a.reserve(), code("SYNC_NOT_ACTIVATED"));
   const b = setup(); b.context.entry.source = "import"; await assert.rejects(b.reserve(), code("SYNC_SCHEDULE_INELIGIBLE"));
-  const c = setup(); c.context.entry.id = 1; await assert.rejects(c.reserve(), code("SYNC_SCHEDULE_INELIGIBLE"));
+  const c = setup(); c.context.entry.hasBroadcastEvidence = true; await assert.rejects(c.reserve(), code("SYNC_SCHEDULE_INELIGIBLE"));
+});
+test("启用前已排好的未播排班可预览、预留和绑定行", async () => {
+  const x = setup(); x.context.entry.id = 1; x.context.baselineMaxId = 1432;
+  x.repo.activation = async () => ({ baseline_max_id: 1432 });
+  assert.equal((await x.service.preview(1)).eligibility, "eligible");
+  const draft = createScheduleSheetDraft(x.context);
+  assert.equal((await x.service.reserve({ operationId: key, expectedDraft: draft })).replay, false);
+  await x.service.bindRow({ operationId: key, row: 12 });
+  assert.equal(x.rows.get(key).receipt.row, 12);
 });
 test("unknown 保持分区占用，不允许新操作或无证据释放", async () => {
   const x = setup(); await x.reserve(); await x.outcome("unknown");

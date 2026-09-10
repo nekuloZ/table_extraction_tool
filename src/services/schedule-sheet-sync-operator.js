@@ -7,7 +7,7 @@ function createScheduleSheetSyncOperator({ ledger, getExecutor, writesEnabled = 
     if (mode !== "preview" && (writesEnabled !== true || confirm !== true)) fail("SYNC_CONFIRMATION_REQUIRED");
     if (mode === "activate") {
       const activation = await ledger.activate();
-      return { mode, baselineMaxId: String(activation.baseline_max_id), note: "仅此边界之后新建的手工排班可同步；未发送任何表格写入" };
+      return { mode, baselineMaxId: String(activation.baseline_max_id), note: "已启用未播排班同步资格，ID快照仅供审计；未发送任何表格写入" };
     }
     if (!Number.isSafeInteger(scheduleId) || scheduleId <= 0) fail("SYNC_ID_INVALID");
     if (mode === "execute" && (!/^[a-f0-9]{64}$/.test(expectedHash || "") ||
