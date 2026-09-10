@@ -8,6 +8,7 @@ function createApp({
   snapshotRouter,
   scheduleRouter,
   scheduleShareRouter,
+  scheduleSheetSyncRouter,
   liveDataSheetRouter,
   qianchuanDataSheetRouter,
   sheetPendingMessagesRouter,
@@ -67,6 +68,9 @@ function createApp({
   }
   if (scheduleShareRouter) {
     app.use("/api/schedule-shares", scheduleShareRouter);
+  }
+  if (scheduleSheetSyncRouter) {
+    app.use("/api/schedule-sheet-sync", scheduleSheetSyncRouter);
   }
   if (liveDataSheetRouter) {
     app.use("/api/live-data-sheets", liveDataSheetRouter);

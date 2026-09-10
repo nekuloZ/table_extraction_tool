@@ -10,6 +10,7 @@ import { useScheduleRoomSettings } from "@/schedule/hooks/useScheduleRoomSetting
 import { useScheduleConfiguration } from "@/schedule/hooks/useScheduleConfiguration";
 import { useScheduleReadiness } from "@/schedule/hooks/useScheduleReadiness";
 import { ScheduleExportDialog } from "@/schedule/components/ScheduleExportDialog";
+import { ScheduleSheetSyncDrawer } from "@/schedule/components/ScheduleSheetSyncDrawer";
 import { ScheduleHelpDialog } from "@/schedule/components/ScheduleHelpDialog";
 import { ScheduleLarkSettingsDialog } from "@/schedule/components/ScheduleLarkSettingsDialog";
 import { ScheduleAccountsDrawer } from "@/schedule/components/ScheduleAccountsDrawer";
@@ -104,6 +105,7 @@ export function ScheduleView() {
   const activeRoomHasAccounts = (activeRoomRecord?.accountNames || []).length > 0;
 
   const [helpOpen, setHelpOpen] = useState(false);
+  const [sheetSyncScope, setSheetSyncScope] = useState(null);
   const [editingControlShift, setEditingControlShift] = useState(null);
   const [shareRecordsOpen, setShareRecordsOpen] = useState(false);
   const [focusedShareRecord, setFocusedShareRecord] = useState(null);
@@ -624,6 +626,8 @@ export function ScheduleView() {
             onOpenHelp={() => setHelpOpen(true)}
             onOpenRoomSettings={openRoomSettings}
             onOpenExport={openExportDialog}
+            sheetSyncDisabled={!hasLoadedCurrentScope || loading || refreshing || Boolean(error)}
+            onOpenSheetSync={() => setSheetSyncScope({ entries: structuredClone(entries), label: `${activeRoom} · ${formatScheduleRange(viewMode === "month" ? currentMonthStart : currentWeekStart, viewMode)}` })}
             onOpenShare={openShareConfirm}
             exportingSchedule={exportingSchedule}
             sharingSchedule={sharingSchedule}
@@ -910,6 +914,7 @@ export function ScheduleView() {
         onSync={previewLatestControlShift}
       />
 
+      <ScheduleSheetSyncDrawer scope={sheetSyncScope} onClose={() => setSheetSyncScope(null)} />
       <ScheduleExportDialog
         isOpen={exportOpen}
         exportMode={exportMode}

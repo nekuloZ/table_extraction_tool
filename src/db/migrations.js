@@ -1,4 +1,5 @@
 const { flattenMigrationGroups } = require("./migration-groups");
+const { SCHEDULE_SHEET_SYNC_MIGRATIONS } = require("./schedule-sheet-sync-migrations");
 const QUICK_REPLIES_SEED = require("./quick-replies-seed.json");
 
 function sqlStringLiteral(value) {
@@ -5235,6 +5236,7 @@ const MIGRATION_GROUPS = [
   { name: "sheet_day_projection", migrations: SHEET_DAY_PROJECTION_MIGRATIONS },
   { name: "comparison_accounts", migrations: COMPARISON_ACCOUNT_MIGRATIONS },
   { name: "account_product_periods", migrations: ACCOUNT_PRODUCT_PERIOD_MIGRATIONS },
+  { name: "schedule_sheet_sync", migrations: SCHEDULE_SHEET_SYNC_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);

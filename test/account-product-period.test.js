@@ -149,8 +149,9 @@ test("database factory 注册经营品 repository；迁移仅追加结构，不�
   const { createDatabase } = require("../src/db");
   assert.equal(typeof createDatabase({pool:{}}).accountProductPeriodRepository.listPeriods,"function");
   const { MIGRATION_GROUPS } = require("../src/db/migrations");
-  const group=MIGRATION_GROUPS.at(-1);
-  assert.equal(group.name,"account_product_periods");
+  const group=MIGRATION_GROUPS.find(item => item.name === "account_product_periods");
+  assert.ok(group);
+  assert.ok(MIGRATION_GROUPS.indexOf(group) > MIGRATION_GROUPS.findIndex(item => item.name === "comparison_accounts"));
   const sql=group.migrations.join("\n");
   assert.match(sql,/daterange\(start_date, end_date, '\[\]'\)/);
   assert.match(sql,/operation_id UUID PRIMARY KEY/);

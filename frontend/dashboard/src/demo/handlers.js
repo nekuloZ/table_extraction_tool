@@ -1053,6 +1053,14 @@ function handleBrowserSessions(method, pathname, searchParams, body = {}) {
 
 export function handleRequest(method, path, body) {
   const { pathname, searchParams } = parseUrl(path);
+  if (method === "POST" && pathname === "/api/schedule-sheet-sync/preview") {
+    return ok({ previewOnly: true, items: (body?.scheduleIds || []).map((scheduleId, index) => index % 3 === 2
+      ? { scheduleId, eligibility: "blocked", reason: "SYNC_TARGET_UNRESOLVED" }
+      : { scheduleId, eligibility: index % 3 ? "not_activated" : "eligible", draft: {
+        values: { date: getToday(), accountName: "演示账号", timeRange: "20:00–次日 00:00", hostName: "演示主播" },
+        target: { spreadsheetToken: "demo-workbook-not-real", sheetId: "demo-month", region: index % 2 ? "right" : "left" }
+      } }) });
+  }
 
   const handlers = [
     handleStreamer,
