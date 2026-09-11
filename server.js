@@ -7,7 +7,7 @@ const { createSchedulesRouter } = require("./src/routes/schedules");
 const { createAccountProductPeriodService } = require("./src/services/account-product-period-service");
 const { createScheduleSharesRouter } = require("./src/routes/schedule-shares");
 const { createScheduleSheetSyncRouter } = require("./src/routes/schedule-sheet-sync");
-const { createScheduleSheetSyncService } = require("./src/services/schedule-sheet-sync-service");
+const { createScheduleSheetSyncRuntime } = require("./src/services/schedule-sheet-sync-runtime");
 const {
   createLiveDataSheetsRouter,
 } = require("./src/routes/live-data-sheets");
@@ -367,7 +367,7 @@ async function start() {
     snapshotRouter,
     scheduleRouter,
     scheduleShareRouter,
-    scheduleSheetSyncRouter: createScheduleSheetSyncRouter({ service: createScheduleSheetSyncService({ pool: database.pool }) }),
+    scheduleSheetSyncRouter: createScheduleSheetSyncRouter(createScheduleSheetSyncRuntime({ pool: database.pool })),
     liveDataSheetRouter,
     qianchuanDataSheetRouter,
     sheetPendingMessagesRouter,

@@ -34,6 +34,7 @@ const code = expected => e => e.code === expected;
 test("成功排班换任务ID仍不重发，排班修改也不覆盖", async () => {
   const x = setup(); await x.reserve();
   await x.outcome("succeeded", { complete: true, row: 9, marker: x.draft.marker, target: x.draft.target, values: x.draft.values });
+  assert.equal((await x.service.preview(2)).eligibility, "already_synced");
   x.draft.values.hostName = "改变";
   const result = await x.service.reserve({ operationId: "00000000-0000-4000-8000-000000000002", expectedDraft: x.draft });
   assert.equal(result.replay, true); assert.equal(x.rows.size, 1);

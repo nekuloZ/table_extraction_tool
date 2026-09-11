@@ -19,7 +19,11 @@ function createScheduleSheetSyncService({ pool, readContext = createScheduleShee
       return withTransaction(pool, async client => {
         const context = await readContext(client, scheduleId);
         if (!context) fail("SYNC_SCHEDULE_MISSING");
-        const eligibility = context.baselineMaxId == null ? "not_activated" : classifyUnstartedSchedule(context.entry, Number(context.baselineMaxId), now());
+        let eligibility = context.baselineMaxId == null ? "not_activated" : classifyUnstartedSchedule(context.entry, Number(context.baselineMaxId), now());
+        const succeeded = await repository.succeeded(client, scheduleId);
+        const active = succeeded ? [] : await repository.active(client, scheduleId, "");
+        if (succeeded) eligibility = "already_synced";
+        else if (active.length) eligibility = active.some(a => a.state === "unknown") ? "unknown" : "running";
         return { eligibility, draft: createScheduleSheetDraft(context) };
       });
     },

@@ -1051,12 +1051,14 @@ function handleBrowserSessions(method, pathname, searchParams, body = {}) {
   return null;
 }
 
+const demoSheetSynced = new Set();
 export function handleRequest(method, path, body) {
   const { pathname, searchParams } = parseUrl(path);
+  if (method === "POST" && pathname === "/api/schedule-sheet-sync/execute") { demoSheetSynced.add(body.scheduleId); return ok({ state: "succeeded", row: 51 }); }
   if (method === "POST" && pathname === "/api/schedule-sheet-sync/preview") {
-    return ok({ previewOnly: true, items: (body?.scheduleIds || []).map((scheduleId, index) => index % 3 === 2
+    return ok({ previewOnly: true, writesEnabled: true, items: (body?.scheduleIds || []).map((scheduleId, index) => index % 3 === 2
       ? { scheduleId, eligibility: "blocked", reason: "SYNC_TARGET_UNRESOLVED" }
-      : { scheduleId, eligibility: index % 3 ? "not_activated" : "eligible", draft: {
+      : { scheduleId, fingerprint: "a".repeat(64), operationId: "00000000-0000-4000-8000-000000000001", eligibility: index % 3 || demoSheetSynced.has(scheduleId) ? "already_synced" : "eligible", draft: {
         values: { date: getToday(), accountName: "演示账号", timeRange: "20:00–次日 00:00", hostName: "演示主播" },
         target: { spreadsheetToken: "demo-workbook-not-real", sheetId: "demo-month", region: index % 2 ? "right" : "left" }
       } }) });
