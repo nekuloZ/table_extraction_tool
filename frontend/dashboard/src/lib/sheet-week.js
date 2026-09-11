@@ -1,6 +1,18 @@
 import { addDays, weekStart } from "./date.js";
 import { buildAccountTimelineRows, filterAccountSheets } from "../sheets/accountTimeline.js";
 
+export function resolveWeekAccountNames(days = [], accounts = []) {
+  const names = new Map(accounts.map((account) => [Number(account.id), String(account.displayName || "").trim()]));
+  return days.map((day) => ({
+    ...day,
+    sheets: (day.sheets || []).map((sheet) => {
+      const id = Number(sheet.accountId ?? sheet.account_id);
+      if (!Number.isSafeInteger(id) || id <= 0) return sheet;
+      return { ...sheet, accountName: names.get(id) || `账号 #${id}（名称未确认）` };
+    }),
+  }));
+}
+
 export function buildSheetWeekAccountTabs(days = []) {
   return buildAccountTimelineRows(days.flatMap((day) => day.sheets || [])).map((row) => ({
     key: row.accountKey,

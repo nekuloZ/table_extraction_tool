@@ -3,6 +3,24 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const test = require("node:test");
 
+test("周视图按账号ID读取当前名称，改名刷新且不改历史数据或归属", async () => {
+  const { resolveWeekAccountNames, buildSheetWeekAccountTabs } = await import(modelUrl);
+  const days = [{ businessDate: "2026-09-07", sheets: [
+    { id: 11, accountId: 1, accountName: "大号" },
+    { id: 12, accountId: "6", accountName: "大号" },
+    { id: 13, accountName: "旧账号", roomName: "旧房间" },
+  ] }];
+  const accounts = [{ id: 1, displayName: "吹风机大号" }, { id: 6, displayName: "水泵大号" }, { id: 9, displayName: "无线水泵工厂店" }];
+  const resolved = resolveWeekAccountNames(days, accounts);
+  assert.deepEqual(resolved[0].sheets.map(s => s.accountName), ["吹风机大号", "水泵大号", "旧账号"]);
+  assert.deepEqual(resolved[0].sheets.map(s => s.id), [11, 12, 13]);
+  assert.equal(buildSheetWeekAccountTabs(resolved).length, 3);
+  assert.equal(days[0].sheets[0].accountName, "大号");
+  accounts[0].displayName = "正式新名称";
+  assert.equal(resolveWeekAccountNames(days, accounts)[0].sheets[0].accountName, "正式新名称");
+  assert.equal(resolveWeekAccountNames(days, [])[0].sheets[0].accountName, "账号 #1（名称未确认）");
+});
+
 const modelUrl = pathToFileURL(
   path.join(
     __dirname,

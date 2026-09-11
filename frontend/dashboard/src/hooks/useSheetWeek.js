@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api";
 import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
-import { buildSheetWeekDates } from "@/lib/sheet-week";
+import { buildSheetWeekDates, resolveWeekAccountNames } from "@/lib/sheet-week";
 import { createWeekRefreshCoalescer } from "@/hooks/sheetWeekRefreshCoalescer";
 
 export function useSheetWeek(
@@ -41,7 +41,7 @@ export function useSheetWeek(
       }
 
       const results = await Promise.allSettled(
-        dates.map(async (businessDate) => {
+        [...dates.map(async (businessDate) => {
           const result = await api.get(
             `${endpoint}?date=${encodeURIComponent(businessDate)}`
           );
@@ -50,7 +50,7 @@ export function useSheetWeek(
             sheets: result.data.sheets || [],
             issues: result.data.issues || [],
           };
-        })
+        }), api.get("/api/schedules/accounts")]
       );
 
       if (requestId !== requestSequenceRef.current) {
@@ -58,20 +58,22 @@ export function useSheetWeek(
       }
 
       const failedDates = [];
-      const days = results.map((result, index) => {
+      const accountResult = results[dates.length];
+      const accounts = accountResult.status === "fulfilled" ? accountResult.value.data : [];
+      const days = results.slice(0, dates.length).map((result, index) => {
         if (result.status === "fulfilled") return result.value;
         failedDates.push(dates[index]);
         return { businessDate: dates[index], sheets: [], issues: [] };
       });
 
-      setWeek({ startDate, days, failedDates });
+      setWeek({ startDate, days: resolveWeekAccountNames(days, accounts), failedDates });
       loadedScopeRef.current = scopeKey;
       setLoadedScope(scopeKey);
       setLastSuccessfulAt(new Date());
       setError(
         failedDates.length
           ? `本周有 ${failedDates.length} 天数据单读取失败，请重试。`
-          : null
+          : accountResult.status === "rejected" ? "账号名称读取失败，请刷新重试。" : null
       );
       setInitialLoading(false);
       setRefreshing(false);
