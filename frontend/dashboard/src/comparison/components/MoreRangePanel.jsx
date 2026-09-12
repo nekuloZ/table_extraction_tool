@@ -221,6 +221,7 @@ function DayPicker({ viewDate, selectedDate, onViewDateChange, onSelect }) {
                 <button
                   key={formatDate(date)}
                   type="button"
+                  aria-label={formatDate(date)}
                   onClick={() => onSelect(buildNaturalRange("naturalDay", date))}
                   className={[
                     "mx-auto flex h-8 w-8 items-center justify-center rounded-md text-sm transition-colors",
@@ -270,6 +271,7 @@ function WeekPicker({ viewDate, selectedDate, onViewDateChange, onSelect }) {
             <button
               key={formatDate(week[0])}
               type="button"
+              aria-label={formatDate(week[0])+" 至 "+formatDate(week[6])}
               onClick={() => onSelect(buildNaturalRange("naturalWeek", week[0]))}
               className={[
                 "grid w-full grid-cols-[42px_repeat(7,1fr)] rounded-md py-1 text-center text-sm transition-colors",
@@ -317,6 +319,7 @@ function MonthPicker({ viewDate, selectedDate, onViewDateChange, onSelect }) {
             <button
               key={month}
               type="button"
+              aria-label={year+"-"+String(index+1).padStart(2,"0")}
               onClick={() => onSelect(buildNaturalRange("naturalMonth", date))}
               className={[
                 "rounded-md px-3 py-2 text-sm transition-colors",

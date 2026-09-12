@@ -2,6 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from "react";
 import {useLocation,useNavigate,useSearchParams} from "react-router-dom";
 import {api} from "@/api";
 import DateRangeFilter,{buildDateRangeParams} from "../comparison/components/DateRangeFilter";
+import AnalysisFilterBar from "../components/analysis/AnalysisFilterBar";
 import {resolveDateRange} from "../comparison/dateRange";
 import DataTable from "../comparison/components/DataTable";
 import useStreamerPerformance from "./useStreamerPerformance";
@@ -90,11 +91,13 @@ export default function StreamerComparisonPage() {
       <div className="flex gap-2"><button className="performance-action" type="button" onClick={()=>navigate(returnTo)}>主播管理</button>
       <button className="performance-action" type="button" onClick={reload} disabled={!checked.scope || state.status==="loading"}>刷新结果</button></div>
     </header>
-    <section className="performance-filters" aria-label="分析范围">
-      <label>数据来源<select value={source} onChange={event=>update({source:event.target.value})}><option value="live">直播数据</option><option value="qianchuan">千川数据</option></select></label>
-      <label>经营品<select value={search.get("productId") || ""} onChange={event=>update({productId:event.target.value})}>
+    <AnalysisFilterBar className="performance-filters" aria-label="分析范围"
+      source={source} onSourceChange={source=>update({source})}
+      productValue={search.get("productId") || ""} onProductChange={productId=>update({productId})}
+      productOptions={<>
         <option value="">请选择经营品</option>{products.map(product=><option key={product.id} value={product.id}>{product.name}</option>)}
-      </select></label>
+      </>}
+      dateFilter={<DateRangeFilter params={params} onChange={value=>update(value)} allowedTypeIds={RANGE_TYPES} visibleTypeIds={RANGE_TYPES} rangeTypeLabels={{realtime:"今日",last1Day:"昨日"}}/>}>
       <label>账号<select aria-label="账号" value={selectedAccount} disabled={!accountScopeReady}
         onChange={event=>update({accountId:event.target.value})}>
         <option value="">{accountScopeReady?"全部账号":"请先选择经营品并等待加载"}</option>
@@ -104,8 +107,7 @@ export default function StreamerComparisonPage() {
           {account.name}{!account.current?" · 仅上期":!account.baseline?" · 仅本期":""}
         </option>)}
       </select></label>
-      <DateRangeFilter params={params} onChange={value=>update(value)} allowedTypeIds={RANGE_TYPES} visibleTypeIds={RANGE_TYPES} rangeTypeLabels={{realtime:"今日",last1Day:"昨日"}}/>
-    </section>
+    </AnalysisFilterBar>
     {productError && <div role="alert" className="performance-notice">{productError} <button onClick={()=>setDictionaryVersion(value=>value+1)}>重试经营品</button></div>}
     {checked.error && <p role="status">{checked.error}</p>}
     {state.error && checked.scope && <div role="alert" className="performance-notice">{state.error}。{data?"保留上次成功结果；下方仍为原范围。":"暂无成功结果。"}<button onClick={reload}>重试</button></div>}

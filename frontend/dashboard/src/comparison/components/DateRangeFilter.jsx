@@ -4,6 +4,7 @@ import { shanghaiDate } from "../utils";
 import { resolveDateRange } from "../dateRange";
 import SingleMonthCalendar from "./SingleMonthCalendar";
 import MoreRangePanel from "./MoreRangePanel";
+import "../dateRangePicker.css";
 
 const ALL_RANGE_TYPES = [
   { id: "realtime", label: "实时" },
@@ -56,8 +57,8 @@ function formatSlashDate(dateStr) {
   return dateStr.replace(/-/g, "/");
 }
 
-function formatRange(params) {
-  const { startDate, endDate } = resolveDateRange(params);
+function formatRange(params, resolvedRange) {
+  const { startDate, endDate } = resolvedRange || resolveDateRange(params);
   if (startDate === endDate) {
     return formatSlashDate(startDate);
   }
@@ -68,8 +69,8 @@ function isDateValue(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(String(value || ""));
 }
 
-function dateRangeDraft(params) {
-  const { startDate, endDate } = resolveDateRange(params);
+function dateRangeDraft(params, resolvedRange) {
+  const { startDate, endDate } = resolvedRange || resolveDateRange(params);
   return {
     startDate: isDateValue(startDate) ? startDate : "",
     endDate: isDateValue(endDate) ? endDate : "",
@@ -106,11 +107,15 @@ export default function DateRangeFilter({
   allowedTypeIds = ALL_RANGE_TYPE_IDS,
   visibleTypeIds = VISIBLE_TYPE_IDS,
   rangeTypeLabels = {},
+  resolvedRange,
+  autoApplyCustom = false,
+  validateCustomRange,
 }) {
   const allowedTypeIdSet = useMemo(() => new Set(allowedTypeIds), [allowedTypeIds]);
   const [moreOpen, setMoreOpen] = useState(false);
   const [customOpen, setCustomOpen] = useState(false);
-  const [customDraft, setCustomDraft] = useState(() => dateRangeDraft(params));
+  const [customMode, setCustomMode] = useState(NATURAL_TYPE_IDS.includes(params.dateRangeType) ? params.dateRangeType : "naturalDay");
+  const [customDraft, setCustomDraft] = useState(() => dateRangeDraft(params, resolvedRange));
   const [customError, setCustomError] = useState("");
   const [morePanelType, setMorePanelType] = useState(
     MORE_TYPE_IDS.includes(params.dateRangeType) && allowedTypeIdSet.has(params.dateRangeType)
@@ -119,12 +124,13 @@ export default function DateRangeFilter({
   );
   const moreRef = useRef(null);
   const customRef = useRef(null);
-  const isCustom = params.dateRangeType === "custom";
+  const isCustom = params.dateRangeType === "custom" || NATURAL_TYPE_IDS.includes(params.dateRangeType);
   const visibleTypes = ALL_RANGE_TYPES.filter((t) =>
     allowedTypeIdSet.has(t.id) && visibleTypeIds.includes(t.id) && t.id !== "custom"
   );
   const moreTypes = ALL_RANGE_TYPES.filter((t) =>
     allowedTypeIdSet.has(t.id) && MORE_TYPE_IDS.includes(t.id) && !visibleTypeIds.includes(t.id)
+      && !(allowedTypeIdSet.has("custom") && NATURAL_TYPE_IDS.includes(t.id))
   );
   const customEnabled = allowedTypeIdSet.has("custom");
   const morePanelLabel =
@@ -146,9 +152,9 @@ export default function DateRangeFilter({
 
   useEffect(() => {
     if (customOpen) return;
-    setCustomDraft(dateRangeDraft(params));
+    setCustomDraft(dateRangeDraft(params, resolvedRange));
     setCustomError("");
-  }, [customOpen, params]);
+  }, [customOpen, params, resolvedRange]);
 
   const handleTypeChange = (type) => {
     onChange({ ...params, dateRangeType: type });
@@ -178,17 +184,18 @@ export default function DateRangeFilter({
   const handleCustomClick = () => {
     const nextOpen = !customOpen;
     if (nextOpen) {
-      setCustomDraft(dateRangeDraft(params));
+      setCustomDraft(dateRangeDraft(params, resolvedRange));
       setCustomError("");
     }
     setCustomOpen(nextOpen);
     setMoreOpen(false);
   };
 
-  const handleCustomApply = () => {
-    const next = normalizeRangeDraft(customDraft);
-    if (next.error) {
-      setCustomError(next.error);
+  const handleCustomApply = (range = customDraft) => {
+    const next = normalizeRangeDraft(range);
+    const error = next.error || validateCustomRange?.(next);
+    if (error) {
+      setCustomError(error);
       return;
     }
     onChange({
@@ -199,10 +206,21 @@ export default function DateRangeFilter({
     });
     setCustomOpen(false);
     setCustomError("");
+    customRef.current?.querySelector("button")?.focus();
   };
 
   const customPanel = customOpen ? (
-    <div className="p-3">
+    <div className="date-range-custom-panel">
+      <div className="date-range-mode-options" role="group" aria-label="日期选择方式">
+        {[["naturalDay","自然日"],["naturalWeek","自然周"],["naturalMonth","自然月"],["custom","起止日期"]].map(([id,label])=>
+          <button type="button" key={id} aria-pressed={customMode===id} onClick={()=>{setCustomMode(id);setCustomError("");}}>{label}</button>
+        )}
+      </div>
+      {customMode!=="custom" ? <div className="date-range-natural-panel">
+        <MoreRangePanel type={customMode} selectedDate={customDraft.startDate || params.date} onSelect={range=>handleCustomApply(range)}/>
+        <p className="mt-2 text-xs text-ed-muted">{customMode==="naturalWeek"?"周一至周日":customMode==="naturalMonth"?"完整自然月":"选择一天"}</p>
+        {customError?<p role="alert" className="mt-2 text-xs text-ed-danger">{customError}</p>:null}
+      </div> : <div className="p-3">
       <div className="grid grid-cols-2 gap-2">
         <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-ed-ink-soft">
           起始日期
@@ -238,6 +256,7 @@ export default function DateRangeFilter({
           onChange={(next) => {
             setCustomDraft(next);
             setCustomError("");
+            if (autoApplyCustom && next.startDate && next.endDate) handleCustomApply(next);
           }}
         />
       </div>
@@ -245,12 +264,13 @@ export default function DateRangeFilter({
         <p className="min-h-4 text-xs text-ed-danger" role="alert">{customError}</p>
         <button
           type="button"
-          onClick={handleCustomApply}
+          onClick={() => handleCustomApply()}
           className="h-8 shrink-0 rounded-md bg-ed-primary px-3 text-xs font-semibold text-ed-background hover:opacity-90"
         >
           应用范围
         </button>
       </div>
+    </div>}
     </div>
   ) : null;
 
@@ -275,7 +295,12 @@ export default function DateRangeFilter({
             </button>
           ))}
 
-          {customEnabled ? <div className="relative" ref={customRef}>
+          {customEnabled ? <div className="relative" ref={customRef} onKeyDown={event=>{
+            if(event.key==="Escape" && customOpen){
+              event.preventDefault();event.stopPropagation();setCustomOpen(false);
+              customRef.current?.querySelector("button")?.focus();
+            }
+          }}>
             <button
               type="button"
               onClick={handleCustomClick}
@@ -297,7 +322,7 @@ export default function DateRangeFilter({
               />
             </button>
             {customOpen ? (
-              <div className="date-range-popover absolute left-0 top-full z-20 mt-1.5 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
+              <div role="dialog" aria-label="自定义日期范围" className="date-range-popover absolute left-0 top-full z-20 mt-1.5 w-[360px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
                 {customPanel}
               </div>
             ) : null}
@@ -328,7 +353,9 @@ export default function DateRangeFilter({
             </button>
             {moreOpen ? (
               <div className="date-range-popover absolute left-0 top-full z-20 mt-1.5 w-[420px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-ed-border bg-ed-surface shadow-xl">
-                <div className="date-range-more-layout grid grid-cols-[112px_1fr]">
+                {customEnabled ? <div className="date-range-extra-options">
+                  {moreTypes.map(type=><button key={type.id} type="button" aria-pressed={params.dateRangeType===type.id} onClick={()=>handleTypeChange(type.id)}>{rangeTypeLabels[type.id] || type.label}</button>)}
+                </div> : <div className="date-range-more-layout grid grid-cols-[112px_1fr]">
                   <div className="date-range-more-navigation border-r border-ed-border bg-ed-surface-soft py-2">
                     {moreTypes.map((type) => {
                       const active = morePanelType === type.id;
@@ -366,7 +393,7 @@ export default function DateRangeFilter({
                       </div>
                     )}
                   </div>
-                </div>
+                </div>}
               </div>
             ) : null}
           </div> : null}
@@ -374,7 +401,7 @@ export default function DateRangeFilter({
 
         <div className="date-range-summary text-sm text-ed-ink-soft">
           统计时间：
-          <span className="ml-1 font-medium text-ed-ink">{formatRange(params)}</span>
+          <span className="ml-1 font-medium text-ed-ink">{formatRange(params, resolvedRange)}</span>
         </div>
       </div>
     </div>

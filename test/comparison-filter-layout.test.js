@@ -5,7 +5,7 @@ const path = require("node:path");
 const root = path.join(__dirname, "../frontend/dashboard/src");
 const read = name => fs.readFileSync(path.join(root, name), "utf8");
 
-test("两个比较页自动应用各自统计范围，主播页只选品和日期", () => {
+test("两个比较页自动应用各自统计范围，主播页保留账号单选", () => {
   const live = read("comparison/App.jsx");
   const streamer = read("streamer-comparison/StreamerComparisonPage.jsx");
   assert.match(streamer, /aria-label="分析范围"/);
@@ -23,6 +23,31 @@ test("两个比较页自动应用各自统计范围，主播页只选品和日�
   assert.doesNotMatch(streamer, /applyComparison|条件待应用|开始对比/);
   assert.match(streamer, /PerformanceDetail/);
   assert.doesNotMatch(streamer, /streamer-comparison-account|1\. 经营品/);
+});
+
+test("分析筛选栏共用受控展示，不接管两页业务状态", () => {
+  const shared=read("components/analysis/AnalysisFilterBar.jsx");
+  const live=read("comparison/components/GlobalComparisonFilters.jsx");
+  const streamer=read("streamer-comparison/StreamerComparisonPage.jsx");
+  for(const page of [live,streamer]) {
+    assert.match(page, /<AnalysisFilterBar/);
+    assert.match(page, /dateFilter=\{/);
+    assert.match(page, /onSourceChange=\{/);
+    assert.match(page, /onProductChange=\{/);
+  }
+  assert.match(shared, /\{dateFilter\}/);
+  assert.match(shared, /\{children\}/);
+  assert.match(shared, /aria-pressed=\{source===id\}/);
+  assert.doesNotMatch(shared, /useState|useEffect|fetch\(|api\.|useSearchParams/);
+  assert.match(live, /IdentityPicker label="账号"/);
+  assert.match(streamer, /select aria-label="账号" value=\{selectedAccount\}/);
+  assert.doesNotMatch(streamer, /IdentityPicker|每日时段/);
+  assert.match(streamer, /if\(!Object.hasOwn\(fields,"accountId"\)\) next.delete\("accountId"\)/);
+  const css=read("components/analysis/analysisFilterBar.css");
+  assert.match(css, /flex-wrap:wrap/);
+  assert.match(css, /min-height:44px/);
+  assert.match(css, /position:fixed/);
+  assert.doesNotMatch(read("comparison/globalFilters.css"), /\.global-date-presets/);
 });
 
 test("日期展平样式仅限两个筛选区，日期弹层与窄屏触控保留", () => {

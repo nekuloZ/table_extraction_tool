@@ -1,0 +1,24 @@
+.analysis-filter-bar { border:1px solid rgb(var(--ed-border)); border-radius:8px; padding:16px; background:rgb(var(--ed-surface)); color:rgb(var(--ed-ink)); min-width:0; }
+.analysis-filter-row { display:flex; align-items:end; flex-wrap:wrap; gap:16px 20px; }
+.analysis-filter-bar fieldset { border:0; padding:0; margin:0; min-width:0; }
+.analysis-filter-bar legend,.analysis-filter-row > label { font-size:12px; font-weight:600; }
+.analysis-filter-bar legend { margin-bottom:7px; color:rgb(var(--ed-ink-soft)); }
+.analysis-filter-row > label { display:flex; flex-direction:column; gap:7px; min-width:0; }
+.analysis-filter-bar select,.analysis-filter-bar input:not([type=checkbox]),.analysis-filter-bar summary { min-height:44px; max-width:100%; padding:9px 12px; border:1px solid rgb(var(--ed-border)); border-radius:6px; background:rgb(var(--ed-surface)); color:inherit; font-size:13px; font-weight:400; }
+.analysis-product { min-width:150px; }
+.analysis-source-options { display:inline-flex; border-radius:6px; background:rgb(var(--ed-surface-soft)); }
+.analysis-source-options button { min-height:44px; padding:8px 16px; border-radius:6px; font-size:14px; font-weight:600; white-space:nowrap; }
+.analysis-source-options button[aria-pressed=true],.analysis-date-presets button[aria-pressed=true] { background:rgb(var(--ed-primary)); color:rgb(var(--ed-background)); }
+.analysis-date-presets .date-range-filter { padding:0; border:0; border-radius:0; box-shadow:none; background:transparent; }
+.analysis-date-presets .date-range-options { gap:5px; }
+.analysis-date-presets .date-range-options > button,.analysis-date-presets .date-range-options > div > button { padding:10px 12px; min-height:44px; border:1px solid rgb(var(--ed-border)); border-radius:6px; font-size:13px; white-space:nowrap; }
+.analysis-date-presets .date-range-summary { display:none; }
+.analysis-date-presets .date-range-popover { left:auto; right:0; max-height:calc(100dvh - 100px); overflow-y:auto; }
+.analysis-date-presets .date-range-popover input { min-width:0; width:100%; padding:6px; }
+.analysis-filter-bar :is(button,summary,input,select):focus-visible { outline:2px solid rgb(var(--ed-focus)); outline-offset:2px; }
+@media(max-width:640px) {
+  .analysis-filter-row { gap:12px; }
+  .analysis-filter-row > fieldset,.analysis-filter-row > label { flex:1 1 140px; }
+  .analysis-filter-row > fieldset:first-child,.analysis-date-presets,.analysis-filter-row > fieldset:has(details[open]) { flex-basis:100%!important; }
+  .analysis-date-presets .date-range-popover { position:fixed; top:76px; left:16px; right:16px; width:auto; max-width:none; max-height:calc(100dvh - 100px); }
+}

@@ -5,11 +5,7 @@
 .streamer-performance h3,.streamer-performance h4 { font-weight:700; }
 .streamer-performance p { margin:8px 0 14px; font-size:13px; color:rgb(var(--ed-muted)); line-height:1.6; }
 .streamer-performance button:not([role]),.streamer-performance select { min-height:44px; }
-.performance-filters { display:flex; align-items:flex-end; flex-wrap:wrap; gap:16px; padding:16px 0; border-block:1px solid rgb(var(--ed-border)); margin-bottom:20px; }
-.performance-filters label { display:grid; gap:6px; font-size:12px; }
-.streamer-performance .date-range-filter button[aria-pressed="true"],
-.streamer-performance .date-range-filter button[aria-expanded="true"] { background:rgb(var(--ed-ink)); color:rgb(var(--ed-background)); }
-.performance-filters select { background:rgb(var(--ed-surface)); color:rgb(var(--ed-ink)); border:1px solid rgb(var(--ed-border)); border-radius:6px; padding:0 12px; min-width:180px; }
+.performance-filters { margin:16px 0 20px; }
 .performance-action { border:1px solid rgb(var(--ed-border)); border-radius:6px; padding:0 14px; background:rgb(var(--ed-surface)); }
 .performance-value { display:inline-flex; flex-direction:column; gap:4px; align-items:inherit; font-variant-numeric:tabular-nums; }
 .performance-status { color:rgb(var(--ed-warning)); text-decoration:underline; text-underline-offset:3px; font-size:12px; text-align:inherit; }
@@ -24,7 +20,7 @@
 .performance-dialog { max-width:min(420px,calc(100vw - 32px)); border:1px solid rgb(var(--ed-border)); border-radius:8px; padding:24px; background:rgb(var(--ed-surface)); color:rgb(var(--ed-ink)); text-align:left; white-space:normal; }
 .performance-dialog::backdrop { background:#0006; }
 .performance-dialog button { padding:0 16px; border:1px solid rgb(var(--ed-border)); }
-@media(max-width:600px) { .performance-filters {gap:10px;} .performance-filters label {flex:1;min-width:0;} .performance-filters select {min-width:0;width:100%;} .performance-detail {padding:12px;} .performance-detail header {align-items:flex-start;} }
+@media(max-width:600px) { .performance-detail {padding:12px;} .performance-detail header {align-items:flex-start;} }
 .performance-period-table td { border-bottom:1px solid rgb(var(--ed-border)); }
 .performance-period-table tbody:last-of-type td { border-bottom:0; }
 .performance-missing { max-height: 45vh; overflow: auto; padding-left: 20px; }

@@ -1,0 +1,15 @@
+.date-range-mode-options { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; padding:8px; border-bottom:1px solid rgb(var(--ed-border)); background:rgb(var(--ed-surface-soft)); }
+.date-range-mode-options button { min-height:40px; padding:6px 4px; border-radius:6px; font-size:12px; white-space:nowrap; color:rgb(var(--ed-ink-soft)); }
+.date-range-mode-options button[aria-pressed=true] { background:rgb(var(--ed-primary)); color:rgb(var(--ed-background)); }
+.date-range-natural-panel { padding:12px; }
+.date-range-natural-panel > div { width:100%; max-width:100%; }
+.date-range-extra-options { display:grid; padding:8px; gap:4px; }
+.date-range-extra-options button { min-height:40px; text-align:left; padding:8px 12px; border-radius:6px; }
+.date-range-extra-options button:hover { background:rgb(var(--ed-surface-soft)); }
+.date-range-filter .date-range-popover:has(.date-range-extra-options) { width:160px; left:auto; right:0; }
+.date-range-custom-panel button:focus-visible { outline:2px solid rgb(var(--ed-focus)); outline-offset:1px; }
+.date-range-filter .date-range-popover:has(.date-range-custom-panel) { width:360px; max-width:calc(100vw - 32px); max-height:calc(100dvh - 100px); overflow-y:auto; }
+@media(max-width:640px) {
+  .date-range-filter .date-range-popover:has(.date-range-custom-panel) { position:fixed; top:76px; left:16px; right:16px; width:auto; max-width:none; }
+  .date-range-custom-panel input[type=date] { min-width:0; width:100%; }
+}

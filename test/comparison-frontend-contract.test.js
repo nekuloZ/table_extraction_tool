@@ -26,8 +26,9 @@ test("直播对比只走来源隔离的 chains API，不再保留旧解释或主
 
   assert.match(app, /fetchComparisonChains/);
   assert.match(app, /normalizeComparisonChains/);
-  assert.match(source("components/GlobalComparisonFilters.jsx"), /直播数据/);
-  assert.match(source("components/GlobalComparisonFilters.jsx"), /千川数据/);
+  const sharedFilter=fs.readFileSync(path.join(root,"components/analysis/AnalysisFilterBar.jsx"),"utf8");
+  assert.match(sharedFilter, /直播数据/);
+  assert.match(sharedFilter, /千川数据/);
   assert.doesNotMatch(app, /loadLiveComparisonData|loadQianchuanComparisonData|fetchInterpret|comparisonEntries|DataTable/);
 
   assert.match(api, /\/api\/live-comparison\/chains/);
@@ -289,6 +290,34 @@ test("共享 DataTable 只渲染一组排序图标", () => {
     assert.doesNotMatch(styles, /\.sort-asc::after/);
     assert.doesNotMatch(styles, /\.sort-desc::after/);
   }
+});
+
+test("直播对比长页使用文档纵向滚动，不再嵌套视口高度滚动盒", () => {
+  const view=fs.readFileSync(path.join(root,"views","ComparisonView.jsx"),"utf8");
+  assert.match(view, /data-comparison-scroll-container/);
+  assert.doesNotMatch(view, /overflow-auto|100vh|scrollContainerRef/);
+});
+
+test("所有范围筛选复用自然周期与起止日期，共享明确日期但不改变快捷口径", () => {
+  const picker=source("components/DateRangeFilter.jsx");
+  assert.match(picker, /\[\["naturalDay","自然日"\],\["naturalWeek","自然周"\],\["naturalMonth","自然月"\],\["custom","起止日期"\]\]/);
+  assert.match(picker, /onSelect=\{range=>handleCustomApply\(range\)\}/);
+  assert.match(picker, /dateRangeType: "custom"/);
+  for(const file of ["streamer-comparison/StreamerComparisonPage.jsx","views/QianchuanMaterialsView.jsx"]){
+    assert.match(fs.readFileSync(path.join(root,file),"utf8"), /<DateRangeFilter/);
+  }
+});
+
+test("全局自定义日期复用日历浮层，不增加常驻日期行或改变旧消费者默认行为", () => {
+  const global = source("components/GlobalComparisonFilters.jsx");
+  const picker = source("components/DateRangeFilter.jsx");
+  assert.match(global, /<DateRangeFilter/);
+  assert.doesNotMatch(global, /type="date"/);
+  assert.match(global, /resolvedRange=\{\{startDate:draft.startDate,endDate:draft.endDate\}\}/);
+  assert.match(global, /normalizeGlobalFilters\(\{\.\.\.draft,dateRangeType:"custom"/);
+  assert.match(picker, /autoApplyCustom = false/);
+  assert.match(picker, /autoApplyCustom && next.startDate && next.endDate/);
+  assert.match(picker, /event.key==="Escape"/);
 });
 
 test("日期控件使用独立日期范围工具，删除旧 data loader 后不影响素材页", () => {
