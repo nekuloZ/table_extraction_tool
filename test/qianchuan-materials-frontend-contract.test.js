@@ -322,7 +322,7 @@ test("千川素材数据页按直播间、账号和数据层展示素材分析�
   assert.match(materialsTables, /fixedLocked: true/);
   assert.match(materialsTables, /width: 156,[\s\S]*truncate: false/);
   assert.match(dataTable, /lockedFixed/);
-  assert.match(dataTable, /disabled=\{fixedLocked\}/);
+  assert.match(dataTable, /disabled=\{fixedLocked \|\| col.pinDisabled\}/);
   assert.match(materialsAnalysisHook, /useState\(true\)/);
   assert.match(materialDetailHook, /useState\(true\)/);
   assert.doesNotMatch(

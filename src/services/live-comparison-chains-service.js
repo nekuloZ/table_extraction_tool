@@ -6,7 +6,8 @@ const {
 const { buildLiveChainTree } = require("./comparison/live-chain-model");
 const { normalizeProductScope, createProductResolver } = require("../domain/account-product-scope");
 const { createAccountProductScopeReader } = require("./comparison/account-product-scope-reader");
-const { projectScopeTree, productTotals, aggregateScopeMetrics } = require("./comparison/account-product-scope-model");
+const { projectScopeTree, productTotals, aggregateScopeMetrics, analysisTotals, scopeIdentityOptions } = require("./comparison/account-product-scope-model");
+const { normalizeSegmentFilters } = require("../domain/comparison/segment-filters");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -220,6 +221,7 @@ function buildProductComparison(current, baseline) {
     return [...new Set([...now.keys(), ...before.keys()])].map(id => {
       const a = now.get(id), b = before.get(id);
       return { [key]: id, accountId: (a || b).accountId, productId: (a || b).productId,
+        ...((a || b).streamerId !== undefined ? { streamerId: (a || b).streamerId } : {}),
         availability: !a ? "missing_current" : !b ? "missing_baseline" : "available",
         metrics: metricComparison(a?.metrics, b?.metrics),
         currentDurationMinutes: a?.durationMinutes ?? null, baselineDurationMinutes: b?.durationMinutes ?? null,
@@ -234,6 +236,9 @@ function buildProductComparison(current, baseline) {
     rangeTotal: { metrics: metricComparison(current.summary.rangeTotal.metrics, baseline.summary.rangeTotal.metrics) },
     productTotals: compareRows(current.summary.productTotals, baseline.summary.productTotals, "productId"),
     accountTotals: compareRows(current.summary.accountTotals, baseline.summary.accountTotals, "groupKey"),
+    ...(current.analysis && baseline.analysis ? {
+      streamerTotals: compareRows(current.analysis.streamerTotals, baseline.analysis.streamerTotals, "groupKey"),
+    } : {}),
   };
 }
 
@@ -307,15 +312,19 @@ function createLiveComparisonChainsService({
     sourceRepository(params.source);
     requireComparisonRepository(liveRepository, "live topology");
     const scope = normalizeProductScope(params);
+    const filters = normalizeSegmentFilters(params, scope);
     const roomId = params.roomId == null || params.roomId === "" ? null : normalizeRoomId(params.roomId);
     const accountName = normalizeAccountName(params.accountName);
     const normalizedRanges = ranges.map(range => {
       const startDate = normalizeDate(range.startDate, "startDate");
       const endDate = normalizeDate(range.endDate, "endDate");
       if (startDate > endDate) throw comparisonError("startDate 不能晚于 endDate");
+      if (filters.active && (Date.parse(endDate) - Date.parse(startDate)) / DAY_MS >= 31) {
+        throw comparisonError("筛选范围最多 31 天");
+      }
       return { startDate, endDate };
     });
-    const productMode = params.productId !== undefined || params.accountId != null || params.groupKey !== undefined || roomId === null;
+    const productMode = filters.active || params.productId !== undefined || params.accountId != null || params.groupKey !== undefined || roomId === null;
     let snapshot;
     if (readScopes) {
       snapshot = await readScopes({ ...params, roomId, accountName }, normalizedRanges);
@@ -341,7 +350,7 @@ function createLiveComparisonChainsService({
       const tree = buildLiveChainTree({ source: params.source, topologySheets: raw.topologySheets, sheets: raw.sourceSheets });
       const projected = readScopes ? projectScopeTree({
         tree, source: params.source, sourceSheets: raw.sourceSheets, topologySheets: raw.topologySheets,
-        resolve, scope, startDate: raw.startDate, endDate: raw.endDate,
+        resolve, scope, filters, startDate: raw.startDate, endDate: raw.endDate,
       }) : { tree, sourceSheets: raw.sourceSheets, groups: [] };
       const summary = buildRangeSummary({ source: params.source, tree: projected.tree, sourceSheets: projected.sourceSheets });
       if (productMode) {
@@ -352,7 +361,11 @@ function createLiveComparisonChainsService({
       }
       return {
         data: { source: params.source, startDate: raw.startDate, endDate: raw.endDate, roomId, accountName,
-          ...(productMode ? { ...scope, products: snapshot.products } : {}),
+          ...(productMode ? { ...scope, products: snapshot.products,
+            filterOptions: scopeIdentityOptions({ tree, topologySheets: raw.topologySheets, resolve, scope, filters,
+              startDate: raw.startDate, endDate: raw.endDate }),
+            analysis: analysisTotals(params.source, projected.tree, projected.sourceSheets, filters) } : {}),
+          ...(filters.active ? { appliedFilters: filters, sourceSheetIds: projected.sourceSheets.map(row => Number(row.id)), filterExclusions: projected.filterExclusions } : {}),
           coverage: coverageForAccounts(projected.tree.accounts), summary, accounts: projected.tree.accounts },
         sourceSheets: projected.sourceSheets, topologySheets: raw.topologySheets,
       };

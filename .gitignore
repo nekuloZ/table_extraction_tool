@@ -49,3 +49,6 @@ exports/
 findings.md
 progress.md
 task_plan.md
+
+# Private production read-only snapshot and local preview evidence
+output/streamer-performance-real/

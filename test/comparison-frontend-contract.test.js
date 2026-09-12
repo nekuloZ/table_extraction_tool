@@ -10,16 +10,14 @@ function source(file) {
   return fs.readFileSync(path.join(comparisonRoot, file), "utf8");
 }
 
-test("直播对比筛选只提供全部和经营品，旧未分类入口归一到全部查询", () => {
-  const app = source("App.jsx");
-  assert.match(app, /<option value="all">全部<\/option>/);
-  assert.doesNotMatch(app, /<option value="unclassified">/);
-  const declarations = app.slice(app.indexOf("  const requestedProductId ="), app.indexOf("  const accountId ="));
+test("直播对比筛选只提供全部和经营品，旧未分类入口归一到全部查询", async () => {
+  const filter = source("components/GlobalComparisonFilters.jsx");
+  const {normalizeGlobalFilters}=await import(require("node:url").pathToFileURL(path.join(comparisonRoot,"globalFilters.js")));
+  assert.match(filter, /<option value="all">全部<\/option>/);
+  assert.doesNotMatch(filter, /<option value="unclassified">/);
   for (const [input, expected] of [[null,"all"],["all","all"],["unclassified","all"],["901","901"]]) {
-    const result = new Function("search", declarations + "return productId;")(new URLSearchParams(input ? {productId:input} : {}));
-    assert.equal(result, expected);
+    assert.equal(normalizeGlobalFilters({productId:input},"2026-09-11").productId, expected);
   }
-  assert.match(app, /requestedProductId === "unclassified"\) updateSearch\(\{ productId: "all" \}\)/);
 });
 
 test("直播对比只走来源隔离的 chains API，不再保留旧解释或主播详情分支", () => {
@@ -28,8 +26,8 @@ test("直播对比只走来源隔离的 chains API，不再保留旧解释或主
 
   assert.match(app, /fetchComparisonChains/);
   assert.match(app, /normalizeComparisonChains/);
-  assert.match(app, /直播数据/);
-  assert.match(app, /千川数据/);
+  assert.match(source("components/GlobalComparisonFilters.jsx"), /直播数据/);
+  assert.match(source("components/GlobalComparisonFilters.jsx"), /千川数据/);
   assert.doesNotMatch(app, /loadLiveComparisonData|loadQianchuanComparisonData|fetchInterpret|comparisonEntries|DataTable/);
 
   assert.match(api, /\/api\/live-comparison\/chains/);
@@ -55,15 +53,17 @@ test("直播对比先展示范围与账号经营，再按需展开完整指标�
   assert.match(productSurface, /ComparisonAnalysisSurface/);
   const layout = productSurface.slice(productSurface.indexOf('return <div className="product-comparison">'));
   assert.ok(layout.indexOf('mode="overview"') < layout.indexOf('aria-label="各账号汇总"'));
-  assert.ok(layout.indexOf('rows.map(accountSection)') < layout.indexOf('<ProductChainWorkspace'));
+  assert.ok(layout.indexOf('rows.map(accountSection)') < layout.indexOf('<ObjectComparisonWorkspace'));
   assert.doesNotMatch(productSurface, /product-toggle|setExpanded/);
   assert.match(productSurface, /AccountComparisonTable/);
-  assert.match(productSurface, /ProductChainWorkspace/);
-  assert.match(productSurface, /LiveComparisonWorkspace data=\{picker\}/);
-  assert.match(productSurface, /账号（选场范围）/);
-  assert.match(productSurface, /showWorkspace=\{false\}/);
+  assert.match(productSurface, /ObjectComparisonWorkspace/);
+  assert.doesNotMatch(productSurface, /fetchComparisonChains|ProductChainWorkspace|账号（选场范围）/);
+  const objectWorkspace=source("components/ObjectComparisonWorkspace.jsx");
+  assert.match(objectWorkspace,/multiDay\?<section className="object-trend"/);
+  assert.match(objectWorkspace,/initialSourceSheetId=\{audit.sheet.sourceSheetId\}/);
+  assert.doesNotMatch(objectWorkspace,/fetchComparisonChains/);
   assert.match(app, /productId/);
-  assert.match(app, /accountId/);
+  assert.match(app, /filters/);
   assert.doesNotMatch(app, /selectedRoomId|loadRooms/);
   assert.doesNotMatch(app, /LiveChainTreeTable/);
   assert.match(surface, /createComparisonPresentation/);
@@ -190,7 +190,7 @@ test("账号周期表现由展示模型提供真实基准，并保留用户主�
   assert.match(fixture, /baselineStartDate: formatDate\(addDays\(start, -dayCount\)\)/);
 });
 
-test("主播比较先选单品和主播，复用 DataTable 展示四类比较与全量历史证据", () => {
+test("主播表现按单品自动加载团队并展开来源；保留稳定入口与共享表格契约", () => {
   const router = fs.readFileSync(path.join(root, "router.jsx"), "utf8");
   const detail = fs.readFileSync(path.join(root, "views", "StreamerDetailView.jsx"), "utf8");
   const page = fs.readFileSync(path.join(root, "streamer-comparison", "StreamerComparisonPage.jsx"), "utf8");
@@ -210,43 +210,8 @@ test("主播比较先选单品和主播，复用 DataTable 展示四类比较与
   assert.match(detail, /focusStreamerId/);
   assert.doesNotMatch(detail, /ComparisonApp/);
   assert.doesNotMatch(detail, /loadHostDetailData|hostName/);
-  assert.match(page, /DataTable/);
-  assert.match(page, /filterDefinitions=\{filters\}/);
-  assert.match(page, /sortKey=\{sort\.key\}/);
-  assert.match(page, /onSort=\{handleSort\}/);
-  assert.match(page, /主播对比/);
-  assert.match(page, /主播自比/);
-  assert.match(page, /查看当前数据/);
-  assert.match(page, /上一周期暂无已确认场次，将只展示当前范围数据。/);
-  assert.match(page, /presentationMode/);
-  assert.match(page, /streamer-comparison-product/);
-  assert.doesNotMatch(page, /streamer-comparison-account|search.get\("accountId"\)|\/api\/schedules\/accounts/);
-  assert.match(page, /accountId: null/);
-  assert.match(page, /id: "account", label: "按账号"/);
-  assert.match(page, /analysisRoster/);
-  assert.match(page, /搜索主播名称或 ID/);
-  assert.doesNotMatch(page, /roomStreamerCandidates|\/api\/schedules\/rooms/);
   assert.match(api, /productId: required/);
   assert.doesNotMatch(api, /roomId: required/);
-  assert.match(page, /主播名册/);
-  assert.match(page, /开始对比/);
-  assert.match(page, /更新对比/);
-  assert.match(page, /主播总览/);
-  assert.match(page, /按账号/);
-  assert.match(page, /按场次/);
-  assert.match(page, /按时段/);
-  assert.match(page, /历史场次数据/);
-  assert.match(page, /allowedTypeIds=\{COMPARISON_RANGE_TYPE_IDS\}/);
-  assert.match(page, /accountName: null/);
-  assert.match(page, /表内暂保留上一版已成功结果/);
-  assert.match(page, /IdentityUnresolvedPanel/);
-  assert.match(page, /identityTargetLiveSheetId/);
-  assert.match(page, /openContext: "actual-streamer"/);
-  assert.match(page, /identityResolutionFeedback/);
-  assert.match(page, /const appliedRequest = useMemo/);
-  assert.match(page, /appliedRequest = useMemo\([\s\S]*?\[appliedKey\]/);
-  assert.match(page, /row\.historyKey \|\| row\.hostSessionId/);
-  assert.match(page, /row\.streamerId\}:\$\{row\.accountKey/);
   assert.match(presentation, /comparisonTable/);
   assert.match(presentation, /historyTable/);
   assert.match(presentation, /tableFilters/);
@@ -273,7 +238,6 @@ test("主播比较先选单品和主播，复用 DataTable 展示四类比较与
   assert.match(visualRunner, /streamerOverviewRequests/);
   assert.match(visualRunner, /extra overview or availability request/);
   assert.match(visualRunner, /fixedLeftRetained/);
-  assert.doesNotMatch(page, /variant="compact"/);
   assert.match(schema, /qianchuanCostPerThousandExposure/);
   assert.match(dataTable, /buildColumnGroups/);
   assert.match(dataTable, /filterDefinitions = \[\]/);
@@ -298,8 +262,16 @@ test("主播比较先选单品和主播，复用 DataTable 展示四类比较与
   assert.match(liveDataView, /identityResolvedReturnTo/);
   assert.match(liveDataView, /focusActualStreamer/);
   assert.match(sheetContext, /streamerComparisonReturnTo/);
-  assert.doesNotMatch(page, /\b(score|rating|anomaly)\b/i);
   assert.match(roster, /streamerId\(streamer\)/);
+  assert.match(page, /useStreamerPerformance/);
+  assert.match(page, /performanceColumns/);
+  assert.match(page, /expandedRowKeys/);
+  assert.match(page, /团队经营表现/);
+  assert.match(page, /保留上次成功结果/);
+  assert.match(page, /PerformanceDetail/);
+  assert.match(page, /PerformanceSources/);
+  assert.doesNotMatch(page, /fetchStreamerAvailability|fetchStreamerComparisonOverview|开始对比|主播自比/);
+
 });
 
 test("共享 DataTable 只渲染一组排序图标", () => {
@@ -337,4 +309,13 @@ test("日期控件使用独立日期范围工具，删除旧 data loader 后不�
   assert.doesNotMatch(streamerPage, /DateRangeFilter variant="compact"/);
   assert.match(materialView, /from "@\/comparison\/dateRange"/);
   assert.equal(fs.existsSync(path.join(comparisonRoot, "dataLoaders.js")), false);
+});
+test("live product account table explicitly connects local sort without changing shared defaults",()=>{
+  const surface=source("components/ProductComparisonSurface.jsx");
+  const account=source("components/AccountComparisonTable.jsx");
+  assert.match(surface,/onSort=\{key=>setAccountSort/);
+  assert.match(surface,/previous\.direction===\"desc\"\?\"asc\":\"desc\"/);
+  assert.match(account,/sortKey=\{sortKey\}/);
+  assert.match(account,/sortDirection=\{sortDirection\}/);
+  assert.match(account,/onSort=\{onSort\}/);
 });

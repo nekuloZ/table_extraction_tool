@@ -43,6 +43,7 @@ import {
   removeQianchuanPlan,
   updateQianchuanPlan,
 } from "./fixtures/qianchuanPlans";
+import {buildDemoStreamerPerformance} from "./fixtures/streamerPerformance";
 import {
   DEMO_OPERATING_PRODUCTS,
   buildDemoProductChains,
@@ -789,6 +790,9 @@ function handleComparison(method, pathname, searchParams) {
   const productId = searchParams.get("productId");
   const accountId = searchParams.get("accountId");
   const groupKey = searchParams.get("groupKey");
+  if (pathname === "/api/streamer-comparison/performance") {
+    return ok(buildDemoStreamerPerformance({source,productId,accountId,startDate:searchParams.get("startDate"),endDate:searchParams.get("endDate")}));
+  }
   if (pathname === "/api/live-comparison/chains") {
     return ok(buildDemoProductChains({
       source,

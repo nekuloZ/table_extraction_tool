@@ -6,17 +6,14 @@ import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { ACCOUNT_PRODUCT_TOPICS } from "../lib/accountProductScope.js";
 import { fetchComparisonChains } from "./chainsApi";
 import { normalizeComparisonChains } from "./chainsModel";
-import { resolveComparisonBaseline, resolveDateRange } from "./dateRange";
-import { comparisonViewContextKey } from "./comparisonViewState";
-import DateRangeFilter, { buildDateRangeParams } from "./components/DateRangeFilter";
+import { resolveComparisonBaseline } from "./dateRange";
+import {readGlobalFilters,normalizeGlobalFilters,globalFiltersKey,globalFiltersSearch,namedScopeOptions} from "./globalFilters.js";
+import {shanghaiDate} from "./utils.js";
+import GlobalComparisonFilters from "./components/GlobalComparisonFilters";
 import ProductComparisonSurface from "./components/ProductComparisonSurface";
 import "./productComparison.css";
 import "./comparisonFilters.css";
-
-const DATA_SOURCES = [
-  { id: "live", label: "直播数据", note: "按账号、日期和连续开播链核对直播来源。" },
-  { id: "qianchuan", label: "千川数据", note: "独立读取千川数据单，不回填直播数据。" },
-];
+import "./globalFilters.css";
 
 const COVERAGE_LABELS = {
   included: "已纳入",
@@ -84,45 +81,31 @@ export default function ComparisonApp() {
   const requestIdRef = useRef(0);
   const contextRequestRef = useRef(0);
   const [accounts, setAccounts] = useState([]);
+  const [streamers,setStreamers] = useState([]);
+  const [products,setProducts] = useState([]);
   const [accountsError, setAccountsError] = useState("");
   const [state, setState] = useState({ key: "", data: null, loading: true, error: "", updatedAt: 0 });
 
   const search = useMemo(() => new URLSearchParams(location.search), [location.search]);
-  const rangeParams = useMemo(() => buildDateRangeParams(search), [search]);
-  const source = search.get("source") === "qianchuan" ? "qianchuan" : "live";
-  const requestedProductId = search.get("productId") || "all";
-  const productId = requestedProductId === "unclassified" ? "all" : requestedProductId;
-  const accountId = search.get("accountId") || null;
-  const dateRange = useMemo(() => resolveDateRange(rangeParams), [rangeParams]);
+  const businessToday=shanghaiDate();
+  const parsed = useMemo(()=>{
+    try { return {filters:readGlobalFilters(search,businessToday),error:""}; }
+    catch(error) { return {filters:normalizeGlobalFilters({},businessToday),error:error.message}; }
+  },[search,businessToday]);
+  const filters=parsed.filters;
+  const {source,productId}=filters;
+  const dateRange = useMemo(() => ({startDate:filters.startDate,endDate:filters.endDate}), [filters.startDate,filters.endDate]);
   const baselineRange = useMemo(() => resolveComparisonBaseline(dateRange), [dateRange]);
-  const requestKey = comparisonViewContextKey({
-    source,
-    productId,
-    startDate: dateRange.startDate,
-    endDate: dateRange.endDate,
-    baselineStartDate: baselineRange?.startDate, baselineEndDate: baselineRange?.endDate,
-  });
-
-  const updateSearch = useCallback((patch) => {
-    const next = new URLSearchParams(location.search);
-    Object.entries(patch).forEach(([key, value]) => {
-      if (value === undefined || value === null || value === "") next.delete(key);
-      else next.set(key, String(value));
-    });
-    navigate({ pathname: location.pathname, search: `?${next.toString()}` }, { replace: true });
-  }, [location.pathname, location.search, navigate]);
-
-  useEffect(() => {
-    if (requestedProductId === "unclassified") updateSearch({ productId: "all" });
-  }, [requestedProductId, updateSearch]);
+  const requestKey = globalFiltersKey(filters,baselineRange);
 
   const loadAccounts = useCallback(async () => {
     const id = ++contextRequestRef.current;
     setAccountsError("");
     try {
-      const response = await api.get("/api/schedules/accounts");
+      const [response,hosts] = await Promise.all([api.get("/api/schedules/accounts"),api.get("/api/schedules/streamers")]);
       if (id !== contextRequestRef.current) return;
       setAccounts(response.data || []);
+      setStreamers(hosts.data || []);
       return true;
     } catch (error) {
       if (id === contextRequestRef.current) setAccountsError(error.message || "读取账号失败");
@@ -134,15 +117,17 @@ export default function ComparisonApp() {
   const loadChains = useCallback(async ({ refresh = false } = {}) => {
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
+    if(parsed.error) { setState(current=>({...current,loading:false,error:parsed.error}));return false; }
     setState((current) => ({
-      key: requestKey,
-      data: refresh && current.key === requestKey ? current.data : null,
+      key: current.key,
+      data: current.data,
       loading: true,
       error: "",
       updatedAt: current.updatedAt,
     }));
     try {
       const request = {
+        ...filters,
         source,
         startDate: dateRange.startDate,
         endDate: dateRange.endDate,
@@ -154,9 +139,11 @@ export default function ComparisonApp() {
       };
       const response = await fetchComparisonChains(request);
       if (requestId !== requestIdRef.current) return;
+      const normalized=normalizeComparisonChains(response.data || response,{requireAnalysis:true});
+      setProducts(normalized.products);
       setState({
         key: requestKey,
-        data: normalizeComparisonChains(response.data || response),
+        data: normalized,
         loading: false,
         error: "",
         updatedAt: Date.now(),
@@ -165,15 +152,15 @@ export default function ComparisonApp() {
     } catch (error) {
       if (requestId !== requestIdRef.current) return;
       setState((current) => ({
-        key: requestKey,
-        data: current.key === requestKey ? current.data : null,
+        key: current.key,
+        data: current.data,
         loading: false,
         error: error.message || "读取对比数据失败",
         updatedAt: current.updatedAt,
       }));
       return false;
     }
-  }, [baselineRange, dateRange.endDate, dateRange.startDate, requestKey, productId, source]);
+  }, [baselineRange, filters, parsed.error, requestKey]);
 
   useEffect(() => {
     loadChains();
@@ -189,11 +176,16 @@ export default function ComparisonApp() {
     recoverOnReconnect: true, refreshWhileEditing: true,
   });
 
-  const handleRangeChange = useCallback((nextParams) => updateSearch(nextParams), [updateSearch]);
-  const handleSourceChange = useCallback((nextSource) => updateSearch({ source: nextSource }), [updateSearch]);
-
-  const hasData = Boolean(state.data?.summary?.productTotals?.length || state.data?.baseline?.summary?.productTotals?.length);
-  const isFirstLoad = state.loading && !state.data;
+  const applyFilters = useCallback((next)=>{
+    if(!parsed.error && globalFiltersKey(next,resolveComparisonBaseline(next))===requestKey) loadChains({refresh:true});
+    else navigate({pathname:location.pathname,search:`?${globalFiltersSearch(next)}`},{replace:true});
+  },[location.pathname,navigate,requestKey,loadChains,parsed.error]);
+  const matchingResult=state.key===requestKey && !parsed.error;
+  const optionsReady=matchingResult && !state.loading && !state.error && Boolean(state.data?.filterOptions);
+  const scopedAccounts=optionsReady ? namedScopeOptions(state.data.filterOptions.accounts,accounts) : [];
+  const scopedStreamers=optionsReady ? namedScopeOptions(state.data.filterOptions.streamers,streamers) : [];
+  const hasData = matchingResult && Boolean(state.data?.summary?.productTotals?.length || state.data?.baseline?.summary?.productTotals?.length);
+  const isFirstLoad = state.loading && (!state.data || !matchingResult);
 
   return (
     <div className="comparison-page mx-auto flex min-h-full max-w-[1680px] flex-col gap-4 pb-8">
@@ -202,7 +194,7 @@ export default function ComparisonApp() {
           <div>
             <p className="comparison-eyebrow">分析模块 · 直播对比</p>
             <h1>直播对比</h1>
-            <p>按经营品并列查看账号直播链，跨账号选场对比并核对来源证据。</p>
+            <p>同一经营品内，按日期、时段、账号和主播查看经营表现与来源证据。</p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
             <button
@@ -218,40 +210,8 @@ export default function ComparisonApp() {
         </div>
       </header>
 
-      <section className="comparison-filter-panel" aria-label="对比范围">
-        <div className="comparison-filter-fields">
-          <div className="comparison-filter-field">
-            <span className="comparison-filter-label">数据来源</span>
-        <div className="comparison-filter-segments" role="tablist" aria-label="数据来源">
-          {DATA_SOURCES.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={source === item.id}
-              onClick={() => handleSourceChange(item.id)}
-              className={source === item.id ? "is-active" : ""}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-          </div>
-        <label className="comparison-product-select comparison-filter-field comparison-filter-product">
-          <span className="comparison-filter-label">经营品</span>
-          <select value={productId} onChange={e => updateSearch({productId:e.target.value,roomId:null,room:null})}>
-            <option value="all">全部</option>
-            {(state.data?.products || []).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            {productId !== "all" && !(state.data?.products || []).some(p => String(p.id)===productId) ? <option value={productId}>经营品 #{productId}</option> : null}
-          </select>
-        </label>
-        </div>
-        <div className="comparison-filter-dates" role="group" aria-label="日期范围">
-          <span className="comparison-filter-label">日期范围</span>
-          <DateRangeFilter params={rangeParams} onChange={handleRangeChange} />
-        </div>
-        <p className="comparison-filter-note">按业务日期匹配经营品；下方账号和场次选择不改变顶部汇总。</p>
-      </section>
+      <GlobalComparisonFilters applied={filters} products={products} accounts={scopedAccounts} streamers={scopedStreamers} optionsReady={optionsReady}
+        onApply={applyFilters} loading={state.loading} externalError={parsed.error}/>
 
       {remotePending ? <p role="status" className="text-sm text-ed-muted">数据同步待确认，可点击刷新重读；当前筛选与选择保留。</p> : null}
       {accountsError ? (
@@ -267,7 +227,7 @@ export default function ComparisonApp() {
         </section>
       ) : null}
 
-      {state.data ? (
+      {matchingResult && state.data ? (
         <section className="comparison-status-line">
           <CoverageLine coverage={state.data.coverage} />
           <span className="text-xs text-ed-muted" role="status">
@@ -279,7 +239,12 @@ export default function ComparisonApp() {
         </section>
       ) : null}
 
-      {isFirstLoad ? <LoadingState /> : hasData ? <ProductComparisonSurface key={requestKey} data={state.data} range={dateRange} baselineRange={baselineRange} initialAccountId={accountId} /> : !state.loading && !state.error ? <EmptyState source={source} /> : null}
+      {isFirstLoad ? <LoadingState /> : null}
+      {/* Keep local choices mounted across pending requests; never display stale-scope totals. */}
+      {state.data ? <div hidden={!hasData}><ProductComparisonSurface data={state.data}
+        range={{startDate:state.data.startDate,endDate:state.data.endDate}}
+        baselineRange={resolveComparisonBaseline(state.data)} /></div> : null}
+      {!hasData && !state.loading && !state.error ? <EmptyState source={source} /> : null}
     </div>
   );
 }

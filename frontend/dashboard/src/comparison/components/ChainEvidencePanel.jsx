@@ -46,9 +46,9 @@ function ReviewAuditTrail({ review }) {
   );
 }
 
-export default function ChainEvidencePanel({ chain, source }) {
+export default function ChainEvidencePanel({ chain, source, initialSourceSheetId }) {
   const sheets = (chain.segments || []).filter((sheet) => Number.isInteger(sheet.sourceSheetId));
-  const firstSheetId = sheets[0]?.sourceSheetId || null;
+  const firstSheetId = sheets.find(sheet=>sheet.sourceSheetId===initialSourceSheetId)?.sourceSheetId || sheets[0]?.sourceSheetId || null;
   const [selectedSheetId, setSelectedSheetId] = useState(firstSheetId);
   const [audit, setAudit] = useState({ status: "idle", review: null, error: "" });
   const activeAuditContextRef = useRef(null);

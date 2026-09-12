@@ -5,6 +5,7 @@ const test = require("node:test");
 
 const {
   aggregateSourceMetrics,
+  aggregateSourceMetricsWithQuality,
   readFinalSourceMetrics,
 } = require("../src/domain/comparison/source-metric-contracts");
 const { buildLiveChainTree, normalizeSheet } = require("../src/services/comparison/live-chain-model");
@@ -31,6 +32,208 @@ function metrics(values) {
     Object.entries(values).map(([key, value]) => [key, { value }])
   );
 }
+
+test("quality: partial net uses same-source pairs, never cross-pairs or hourly estimates", () => {
+  const rows = [sheet({ final_metrics: metrics({ liveRevenue: 1000, refundAmount: 100 }) }),
+    sheet({ id: 2, final_metrics: metrics({ liveRevenue: 1000 }) })];
+  const before = structuredClone(rows);
+  const m = aggregateSourceMetricsWithQuality("live", rows).metrics;
+  assert.equal(m.liveRevenue.value, 2000);
+  assert.equal(m.netRevenue.value, null);
+  assert.equal(m.netRevenue.partialValue, 900);
+  assert.equal(m.netRevenue.completeness, "partial");
+  assert.deepEqual(m.netRevenue.coverage, { validSources: 1, expectedSources: 2 });
+  assert.equal(m.hourlyNetRevenue.value, null);
+  assert.equal(m.hourlyNetRevenue.partialValue, null);
+  assert.equal(m.hourlyNetRevenue.calculationState.reasonCode, "missing_dependency");
+  assert.deepEqual(rows, before);
+  assert.equal(aggregateSourceMetrics("live", rows).metrics.netRevenue.value, 1900);
+  const separate = aggregateSourceMetricsWithQuality("live", [
+    sheet({ final_metrics: metrics({ liveRevenue: 1000 }) }),
+    sheet({ id: 2, final_metrics: metrics({ refundAmount: 100 }) }),
+  ]).metrics.netRevenue;
+  assert.equal(separate.value, null);
+  assert.equal(separate.partialValue, null);
+  assert.equal(separate.completeness, "missing");
+  assert.deepEqual(separate.coverage, { validSources: 0, expectedSources: 2 });
+});
+
+for (const missing of [undefined, null, "", "bad", NaN, Infinity, { value: null }, [], [1], { value: [] }]) {
+  test(`quality: ${String(missing)} is missing; known partial zero survives`, () => {
+    const m = aggregateSourceMetricsWithQuality("live", [
+      sheet({ final_metrics: { liveRevenue: { value: 0 } } }),
+      sheet({ id: 2, final_metrics: { liveRevenue: missing } }),
+    ]).metrics;
+    assert.equal(m.liveRevenue.value, null);
+    assert.equal(m.liveRevenue.partialValue, 0);
+    assert.equal(m.liveRevenue.completeness, "partial");
+    assert.equal(m.refundAmount.value, null);
+    assert.equal(m.refundAmount.partialValue, null);
+    assert.equal(m.refundAmount.completeness, "missing");
+  });
+}
+
+test("quality: full decimals and zero preserve legacy values and rounding", () => {
+  for (const source of ["live", "qianchuan"]) {
+    const keys = source === "live" ? ["liveRevenue", "refundAmount", "dealItems", "dealPeople", "cumulativeViewers", "exposureCount", "qianchuanSpend"]
+      : ["qianchuanGmv", "qianchuanSpend", "qianchuanNetRevenue", "qianchuanTotalDealOrders", "qianchuanNetDealOrders", "qianchuanViewers", "qianchuanExposureCount"];
+    const rows = [1, 2].map(id => sheet({ id, final_metrics: metrics(Object.fromEntries(keys.map((key, i) => [key, (i + id) * 0.123456]))) }));
+    const old = aggregateSourceMetrics(source, rows);
+    const actual = aggregateSourceMetricsWithQuality(source, rows);
+    for (const [key, entry] of Object.entries(old.metrics)) assert.equal(actual.metrics[key].value, entry.value, key);
+    assert.deepEqual(actual, aggregateSourceMetricsWithQuality(source, [...rows].reverse()));
+    const zero = aggregateSourceMetricsWithQuality(source, [sheet({ final_metrics: metrics(Object.fromEntries(keys.map(key => [key, 0]))) })]);
+    assert.equal(zero.metrics[source === "live" ? "netRevenue" : "qianchuanNetRevenue"].value, 0);
+    const roi = zero.metrics[source === "live" ? "paymentRoi" : "qianchuanPaymentRoi"];
+    assert.equal(roi.value, null);
+    assert.equal(roi.calculationState.status, "not_computable");
+    assert.equal(roi.calculationState.reasonCode, "zero_denominator");
+  }
+});
+
+test("quality: latest valid is not summed; deduplicate IDs and exclude pending", () => {
+  for (const source of ["live", "qianchuan"]) {
+    const key = source === "live" ? "onlineViewers" : "qianchuanOnlineViewers";
+    const rows = [sheet({ final_metrics: metrics({ [key]: 30 }), end_minute: 700 }),
+      sheet({ id: 2, final_metrics: metrics({ [key]: 20 }), end_minute: 710 }),
+      sheet({ id: 3, end_minute: 720 }),
+      sheet({ id: 4, status: "pending", final_metrics: metrics({ [key]: 999 }) })];
+    const result = aggregateSourceMetricsWithQuality(source, [...rows, rows[0]]);
+    assert.equal(result.metrics[key].value, 20);
+    assert.equal(result.metrics[key].aggregation, "latest_valid");
+    assert.deepEqual(result.metrics[key].coverage, { validSources: 2, expectedSources: 3 });
+    assert.equal(result.durationMinutes, 330);
+    assert.deepEqual(result, aggregateSourceMetricsWithQuality(source, [...rows].reverse()));
+  }
+});
+
+test("quality: unknown duration and empty/pending sets do not produce zero hours", () => {
+  for (const time of [null, undefined, "", "bad"]) {
+    const result = aggregateSourceMetricsWithQuality("live", [sheet({ start_minute: time, final_metrics: metrics({ liveRevenue: 100, refundAmount: 0 }) })]);
+    assert.equal(result.durationMinutes, null);
+    assert.equal(result.metrics.netRevenue.value, 100);
+    assert.equal(result.metrics.hourlyNetRevenue.value, null);
+    assert.equal(result.metrics.hourlyNetRevenue.calculationState.reasonCode, "missing_duration");
+  }
+  for (const rows of [[], [sheet({ status: "pending" })]]) {
+    const empty = aggregateSourceMetricsWithQuality("live", rows);
+    assert.equal(empty.durationMinutes, null);
+    assert.equal(empty.metrics.liveRevenue.calculationState.reasonCode, "no_confirmed_sources");
+    assert.deepEqual(empty.metrics.liveRevenue.coverage, { validSources: 0, expectedSources: 0 });
+  }
+});
+
+const qualityDependencies = {
+  live: {
+    revenuePerThousandViews: ["liveRevenue", "cumulativeViewers"],
+    gmvAverageOrderValue: ["liveRevenue", "dealPeople"],
+    averageOrderValue: ["liveRevenue", "refundAmount", "dealPeople"],
+    returnRate: ["refundAmount", "liveRevenue"],
+    viewConversionRate: ["dealPeople", "cumulativeViewers"],
+    exposureEntryRate: ["cumulativeViewers", "exposureCount"],
+    paymentRoi: ["liveRevenue", "qianchuanSpend"],
+    netRevenueRoi: ["liveRevenue", "refundAmount", "qianchuanSpend"],
+    costPerThousandExposure: ["qianchuanSpend", "exposureCount"],
+    hourlyExposure: ["exposureCount"], hourlyViewers: ["cumulativeViewers"],
+    hourlyOrders: ["dealItems"], hourlyOrderPeople: ["dealPeople"],
+    hourlyGmv: ["liveRevenue"], hourlyNetRevenue: ["liveRevenue", "refundAmount"],
+    hourlySpend: ["qianchuanSpend"],
+  },
+  qianchuan: {
+    qianchuanPaymentRoi: ["qianchuanGmv", "qianchuanSpend"],
+    qianchuanNetRevenueRoi: ["qianchuanNetRevenue", "qianchuanSpend"],
+    qianchuanGpm: ["qianchuanGmv", "qianchuanViewers"],
+    qianchuanCostPerThousandExposure: ["qianchuanSpend", "qianchuanExposureCount"],
+    qianchuanRefundRate1h: ["qianchuanRefundAmount1h", "qianchuanGmv"],
+    qianchuanLiveRefundRate: ["qianchuanLiveRefundAmount", "qianchuanGmv"],
+    qianchuanExposureViewRate: ["qianchuanViewers", "qianchuanExposureCount"],
+    qianchuanViewConversionRate: ["qianchuanTotalDealOrders", "qianchuanViewers"],
+    qianchuanProductClickRate: ["qianchuanProductClicks", "qianchuanProductExposure"],
+    qianchuanFanConversionRate: ["qianchuanNewFans", "qianchuanViewers"],
+    qianchuanShareRate: ["qianchuanShares", "qianchuanViewers"],
+    qianchuanAverageOrderValue: ["qianchuanGmv", "qianchuanTotalDealOrders"],
+    qianchuanNetAverageOrderValue: ["qianchuanNetRevenue", "qianchuanNetDealOrders"],
+    qianchuanTotalOrderCost: ["qianchuanSpend", "qianchuanTotalDealOrders"],
+    qianchuanNetOrderCost: ["qianchuanSpend", "qianchuanNetDealOrders"],
+    qianchuanHourlyGmv: ["qianchuanGmv"], qianchuanHourlyNetRevenue: ["qianchuanNetRevenue"],
+    qianchuanHourlySpend: ["qianchuanSpend"], qianchuanHourlyExposure: ["qianchuanExposureCount"],
+    qianchuanHourlyViewers: ["qianchuanViewers"], qianchuanHourlyOrders: ["qianchuanTotalDealOrders"],
+    qianchuanHourlyNetOrders: ["qianchuanNetDealOrders"],
+  },
+};
+for (const [source, cases] of Object.entries(qualityDependencies)) {
+  const allFields = Object.fromEntries([...new Set(Object.values(cases).flat())].map(key => [key, 100]));
+  for (const [key, dependencies] of Object.entries(cases)) {
+    test("quality dependency matrix: " + source + "/" + key, () => {
+      const complete = [sheet({ final_metrics: metrics(allFields) }), sheet({ id: 2, final_metrics: metrics(allFields) })];
+      const old = aggregateSourceMetrics(source, complete).metrics[key];
+      assert.equal(aggregateSourceMetricsWithQuality(source, complete).metrics[key].value, old.value);
+      for (const missing of dependencies) {
+        const fields = { ...allFields };
+        delete fields[missing];
+        const rows = [complete[0], sheet({ id: 2, final_metrics: metrics(fields) })];
+        const entry = aggregateSourceMetricsWithQuality(source, rows).metrics[key];
+        assert.equal(entry.value, null, missing);
+        assert.equal(entry.partialValue, null, missing);
+        assert.equal(entry.completeness, "partial", missing);
+        assert.deepEqual(entry.coverage, { validSources: 1, expectedSources: 2 });
+        assert.equal(entry.calculationState.status, "waiting_input");
+        assert.equal(entry.calculationState.reasonCode, "missing_dependency");
+      }
+      if (!/hourly/i.test(key)) {
+        const fields = { ...allFields, [dependencies.at(-1)]: 0 };
+        const entry = aggregateSourceMetricsWithQuality(source, [sheet({ final_metrics: metrics(fields) })]).metrics[key];
+        assert.equal(entry.value, null);
+        assert.equal(entry.completeness, "complete");
+        assert.equal(entry.calculationState.status, "not_computable");
+        assert.equal(entry.calculationState.reasonCode, "zero_denominator");
+      } else {
+        const entry = aggregateSourceMetricsWithQuality(source, [complete[0], { ...complete[1], start_minute: null }]).metrics[key];
+        assert.equal(entry.value, null);
+        assert.equal(entry.partialValue, null);
+        assert.equal(entry.calculationState.reasonCode, "missing_duration");
+        assert.deepEqual(entry.coverage, { validSources: 1, expectedSources: 2 });
+      }
+    });
+  }
+}
+
+test("quality: dependency-local failures and native qianchuan net remain isolated", () => {
+  const fields = { liveRevenue: 1000, refundAmount: 100, dealPeople: 10, cumulativeViewers: 200, qianchuanSpend: 50 };
+  const withoutViewers = { ...fields }; delete withoutViewers.cumulativeViewers;
+  let m = aggregateSourceMetricsWithQuality("live", [sheet({ final_metrics: metrics(fields) }), sheet({ id: 2, final_metrics: metrics(withoutViewers) })]).metrics;
+  assert.equal(m.netRevenue.value, 1800);
+  assert.equal(m.viewConversionRate.value, null);
+  const withoutSpend = { ...fields }; delete withoutSpend.qianchuanSpend;
+  m = aggregateSourceMetricsWithQuality("live", [sheet({ final_metrics: metrics(fields) }), sheet({ id: 2, final_metrics: metrics(withoutSpend) })]).metrics;
+  assert.equal(m.viewConversionRate.value, 5);
+  assert.equal(m.paymentRoi.value, null);
+  m = aggregateSourceMetricsWithQuality("qianchuan", [sheet({ final_metrics: metrics({ qianchuanNetRevenue: 30, qianchuanGmv: 100, qianchuanLiveRefundAmount: 50, liveRevenue: 9999 }) }),
+    sheet({ id: 2, final_metrics: metrics({ qianchuanGmv: 100, qianchuanLiveRefundAmount: 50 }) })]).metrics;
+  assert.equal(m.qianchuanNetRevenue.value, null);
+  assert.equal(m.qianchuanNetRevenue.partialValue, 30);
+  assert.equal(m.qianchuanHourlyNetRevenue.value, null);
+  assert.equal(m.liveRevenue, undefined);
+});
+
+test("quality: paired net preserves aggregate precision and rejects overflow", () => {
+  const rows = [1, 2].map(id => sheet({ id, final_metrics: metrics({ liveRevenue: 0.00004, refundAmount: 0 }) }));
+  const partial = aggregateSourceMetricsWithQuality("live", [...rows, sheet({ id: 3 })]).metrics.netRevenue;
+  assert.equal(partial.partialValue, 0.0001); // per-segment rounding would incorrectly give 0
+  assert.equal(aggregateSourceMetricsWithQuality("live", rows).metrics.netRevenue.value, 0.0001);
+  const huge = aggregateSourceMetricsWithQuality("live", [sheet({ final_metrics: metrics({ liveRevenue: Number.MAX_VALUE, refundAmount: 0 }) })]);
+  assert.equal(huge.metrics.liveRevenue.value, null);
+  assert.equal(huge.metrics.liveRevenue.calculationState.reasonCode, "non_finite_result");
+  assert.equal(huge.metrics.netRevenue.value, null);
+  assert.doesNotMatch(JSON.stringify(huge), /Infinity|NaN/);
+});
+
+test("quality: blank numeric strings do not become zero or actual duration", () => {
+  const result = aggregateSourceMetricsWithQuality("live", [sheet({ start_minute: "  ", final_metrics: { liveRevenue: { value: " \t" } } })]);
+  assert.equal(result.metrics.liveRevenue.value, null);
+  assert.equal(result.metrics.liveRevenue.completeness, "missing");
+  assert.equal(result.durationMinutes, null);
+});
 
 test("直播来源聚合直播数据单自身的消耗和 ROI，不读取千川数据单", () => {
   const result = aggregateSourceMetrics("live", [

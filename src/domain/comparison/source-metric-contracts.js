@@ -4,9 +4,10 @@ const {
 } = require("../qianchuan-metric-definitions");
 const {
   deriveQianchuanHourlyValues,
+  QIANCHUAN_HOURLY_METRIC_SOURCES,
 } = require("../qianchuan-hourly-metrics");
 const { numericValue } = require("../live-data-sheet-metrics");
-const { ratioCalculation } = require("../calculation-semantics");
+const { ratioCalculation, calculationState, CALCULATION_STATUS } = require("../calculation-semantics");
 
 const COMPARISON_SOURCES = Object.freeze(["live", "qianchuan"]);
 
@@ -47,6 +48,41 @@ const QIANCHUAN_ADDITIVE_KEYS = Object.freeze([
   "qianchuanPreSaleEstimate",
 ]);
 const QIANCHUAN_LATEST_KEYS = Object.freeze(["qianchuanOnlineViewers"]);
+
+// One dependency/formula definition for both legacy values and quality-aware values.
+const LIVE_RATIOS = Object.freeze({
+  revenuePerThousandViews: ["liveRevenue", "cumulativeViewers", 1000],
+  gmvAverageOrderValue: ["liveRevenue", "dealPeople"],
+  averageOrderValue: ["netRevenue", "dealPeople"],
+  returnRate: ["refundAmount", "liveRevenue", 100],
+  viewConversionRate: ["dealPeople", "cumulativeViewers", 100],
+  exposureEntryRate: ["cumulativeViewers", "exposureCount", 100],
+  paymentRoi: ["liveRevenue", "qianchuanSpend"],
+  netRevenueRoi: ["netRevenue", "qianchuanSpend"],
+  costPerThousandExposure: ["qianchuanSpend", "exposureCount", 1000],
+});
+const QIANCHUAN_RATIOS = Object.freeze({
+  qianchuanPaymentRoi: ["qianchuanGmv", "qianchuanSpend"],
+  qianchuanNetRevenueRoi: ["qianchuanNetRevenue", "qianchuanSpend"],
+  qianchuanGpm: ["qianchuanGmv", "qianchuanViewers", 1000],
+  qianchuanCostPerThousandExposure: ["qianchuanSpend", "qianchuanExposureCount", 1000],
+  qianchuanRefundRate1h: ["qianchuanRefundAmount1h", "qianchuanGmv", 100],
+  qianchuanLiveRefundRate: ["qianchuanLiveRefundAmount", "qianchuanGmv", 100],
+  qianchuanExposureViewRate: ["qianchuanViewers", "qianchuanExposureCount", 100],
+  qianchuanViewConversionRate: ["qianchuanTotalDealOrders", "qianchuanViewers", 100],
+  qianchuanProductClickRate: ["qianchuanProductClicks", "qianchuanProductExposure", 100],
+  qianchuanFanConversionRate: ["qianchuanNewFans", "qianchuanViewers", 100],
+  qianchuanShareRate: ["qianchuanShares", "qianchuanViewers", 100],
+  qianchuanAverageOrderValue: ["qianchuanGmv", "qianchuanTotalDealOrders"],
+  qianchuanNetAverageOrderValue: ["qianchuanNetRevenue", "qianchuanNetDealOrders"],
+  qianchuanTotalOrderCost: ["qianchuanSpend", "qianchuanTotalDealOrders"],
+  qianchuanNetOrderCost: ["qianchuanSpend", "qianchuanNetDealOrders"],
+});
+const LIVE_HOURLY_SOURCES = Object.freeze({
+  hourlyExposure: "exposureCount", hourlyViewers: "cumulativeViewers",
+  hourlyOrders: "dealItems", hourlyOrderPeople: "dealPeople",
+  hourlyGmv: "liveRevenue", hourlyNetRevenue: "netRevenue", hourlySpend: "qianchuanSpend",
+});
 
 function assertSource(source) {
   if (!COMPARISON_SOURCES.includes(source)) {
@@ -108,13 +144,14 @@ function sourceMetricKeys(source) {
   return Object.keys(QIANCHUAN_METRIC_DEFINITION_MAP);
 }
 
-function readFinalSourceMetrics(source, sheet) {
+function readFinalSourceMetrics(source, sheet, { strict = false } = {}) {
   assertSource(source);
   const finalMetrics = finalMetricsOf(sheet);
   const result = {};
 
   for (const key of sourceMetricKeys(source)) {
-    const value = numericValue(finalMetrics[key]?.value ?? finalMetrics[key]);
+    const raw = finalMetrics[key]?.value ?? finalMetrics[key];
+    const value = strict ? qualityNumericValue(raw) : numericValue(raw);
     if (Number.isFinite(value)) result[key] = metric(key, value, source);
   }
   return result;
@@ -173,27 +210,13 @@ function deriveLiveMetrics(base, durationMinutes) {
   };
 
   set("netRevenue", netRevenue);
-  set("revenuePerThousandViews", ratio(liveRevenue, value("cumulativeViewers"), 1000));
-  set("gmvAverageOrderValue", ratio(liveRevenue, value("dealPeople")));
-  set("averageOrderValue", ratio(netRevenue, value("dealPeople")));
-  set("returnRate", ratio(refundAmount, liveRevenue, 100));
-  set("viewConversionRate", ratio(value("dealPeople"), value("cumulativeViewers"), 100));
-  set("exposureEntryRate", ratio(value("cumulativeViewers"), value("exposureCount"), 100));
-  set("paymentRoi", ratio(liveRevenue, value("qianchuanSpend")));
-  set("netRevenueRoi", ratio(netRevenue, value("qianchuanSpend")));
-  set("costPerThousandExposure", ratio(value("qianchuanSpend"), value("exposureCount"), 1000));
+  for (const [key, [numerator, denominator, multiplier]] of Object.entries(LIVE_RATIOS)) {
+    set(key, ratio(numerator === "netRevenue" ? netRevenue : value(numerator), value(denominator), multiplier));
+  }
 
   const hours = Number(durationMinutes) / 60;
   if (Number.isFinite(hours) && hours > 0) {
-    for (const [key, baseKey] of Object.entries({
-      hourlyExposure: "exposureCount",
-      hourlyViewers: "cumulativeViewers",
-      hourlyOrders: "dealItems",
-      hourlyOrderPeople: "dealPeople",
-      hourlyGmv: "liveRevenue",
-      hourlyNetRevenue: "netRevenue",
-      hourlySpend: "qianchuanSpend",
-    })) {
+    for (const [key, baseKey] of Object.entries(LIVE_HOURLY_SOURCES)) {
       const baseValue = baseKey === "netRevenue" ? netRevenue : value(baseKey);
       if (Number.isFinite(baseValue)) set(key, rounded(baseValue / hours));
     }
@@ -204,33 +227,14 @@ function deriveLiveMetrics(base, durationMinutes) {
 
 function deriveQianchuanMetrics(base, durationMinutes = 0) {
   const value = (key) => numericValue(base[key]?.value);
-  const gmv = value("qianchuanGmv");
-  const spend = value("qianchuanSpend");
-  const netRevenue = value("qianchuanNetRevenue");
-  const viewers = value("qianchuanViewers");
-  const exposure = value("qianchuanExposureCount");
-  const totalOrders = value("qianchuanTotalDealOrders");
-  const netOrders = value("qianchuanNetDealOrders");
   const derived = {};
   const set = (key, result) => {
     if (Number.isFinite(result)) derived[key] = metric(key, result, "qianchuan");
   };
 
-  set("qianchuanPaymentRoi", ratio(gmv, spend));
-  set("qianchuanNetRevenueRoi", ratio(netRevenue, spend));
-  set("qianchuanGpm", ratio(gmv, viewers, 1000));
-  set("qianchuanCostPerThousandExposure", ratio(spend, exposure, 1000));
-  set("qianchuanRefundRate1h", ratio(value("qianchuanRefundAmount1h"), gmv, 100));
-  set("qianchuanLiveRefundRate", ratio(value("qianchuanLiveRefundAmount"), gmv, 100));
-  set("qianchuanExposureViewRate", ratio(viewers, exposure, 100));
-  set("qianchuanViewConversionRate", ratio(totalOrders, viewers, 100));
-  set("qianchuanProductClickRate", ratio(value("qianchuanProductClicks"), value("qianchuanProductExposure"), 100));
-  set("qianchuanFanConversionRate", ratio(value("qianchuanNewFans"), viewers, 100));
-  set("qianchuanShareRate", ratio(value("qianchuanShares"), viewers, 100));
-  set("qianchuanAverageOrderValue", ratio(gmv, totalOrders));
-  set("qianchuanNetAverageOrderValue", ratio(netRevenue, netOrders));
-  set("qianchuanTotalOrderCost", ratio(spend, totalOrders));
-  set("qianchuanNetOrderCost", ratio(spend, netOrders));
+  for (const [key, [numerator, denominator, multiplier]] of Object.entries(QIANCHUAN_RATIOS)) {
+    set(key, ratio(value(numerator), value(denominator), multiplier));
+  }
 
   for (const [key, value] of Object.entries(
     deriveQianchuanHourlyValues(base, durationMinutes)
@@ -275,13 +279,162 @@ function aggregateSourceMetrics(source, sheets = []) {
   };
 }
 
+function confirmedUniqueSheets(sheets) {
+  const seen = new Set();
+  return sheets.filter(sheet => {
+    if (sheet?.status !== "completed") return false;
+    // Missing IDs are not an identity; don't collapse unrelated anonymous inputs.
+    if (sheet.id == null) return true;
+    const id = String(sheet.id);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+function qualityNumericValue(value) {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  return numericValue(value);
+}
+
+function knownDuration(sheet) {
+  const start = qualityNumericValue(getField(sheet, "start_minute", "startMinute"));
+  const end = qualityNumericValue(getField(sheet, "end_minute", "endMinute"));
+  return Number.isFinite(start) && Number.isFinite(end) && end > start ? end - start : null;
+}
+
+function qualityValue({ value, validSources, expectedSources, aggregation,
+  partialValue = null, missingReason = "missing_dependency", failureReason = "non_finite_result" }) {
+  const complete = expectedSources > 0 &&
+    (aggregation === "latest_valid" ? validSources > 0 : validSources === expectedSources);
+  const usable = complete && Number.isFinite(value);
+  return {
+    value: usable ? value : null,
+    partialValue: !complete && Number.isFinite(partialValue) ? partialValue : null,
+    completeness: complete ? "complete" : validSources ? "partial" : "missing",
+    coverage: { validSources, expectedSources },
+    aggregation,
+    calculationState: usable ? calculationState(CALCULATION_STATUS.COMPUTED)
+      : complete ? calculationState(CALCULATION_STATUS.NOT_COMPUTABLE, failureReason)
+      : calculationState(CALCULATION_STATUS.WAITING_INPUT, expectedSources ? missingReason : "no_confirmed_sources"),
+  };
+}
+
+// No API is switched here. Callers must carry null values and quality together.
+function aggregateSourceMetricsWithQuality(source, sheets = []) {
+  assertSource(source);
+  const rows = confirmedUniqueSheets(sheets);
+  const values = rows.map(row => readFinalSourceMetrics(source, row, { strict: true }));
+  const durations = rows.map(knownDuration);
+  const expectedSources = rows.length;
+  const durationQuality = qualityValue({
+    value: durations.reduce((sum, duration) => sum + (duration ?? 0), 0),
+    validSources: durations.filter(Number.isFinite).length, expectedSources,
+    aggregation: "sum", missingReason: "missing_duration",
+  });
+  const duration = durationQuality.value;
+  const additiveKeys = source === "live" ? LIVE_ADDITIVE_KEYS : QIANCHUAN_ADDITIVE_KEYS;
+  const latestKeys = source === "live" ? LIVE_LATEST_KEYS : QIANCHUAN_LATEST_KEYS;
+  const result = {};
+  for (const key of [...additiveKeys, ...latestKeys]) {
+    const latest = latestKeys.includes(key);
+    let total = 0, validSources = 0, latestValue = null, latestEnd = -Infinity;
+    values.forEach((metrics, index) => {
+      const value = metrics[key]?.value;
+      if (!Number.isFinite(value)) return;
+      validSources += 1;
+      total += value;
+      if (latest) {
+        const end = absoluteEndKey(rows[index]);
+        if (end >= latestEnd) { latestEnd = end; latestValue = value; }
+      }
+    });
+    result[key] = { ...metric(key, null, source), ...qualityValue({
+      value: latest ? latestValue : rounded(total), validSources, expectedSources,
+      aggregation: latest ? "latest_valid" : "sum",
+      partialValue: !latest && validSources ? rounded(total) : null,
+    }) };
+  }
+  const derived = source === "live" ? deriveLiveMetrics(result, duration) : deriveQianchuanMetrics(result, duration);
+  if (source === "live") {
+    let validSources = 0, revenue = 0, refund = 0;
+    for (const metrics of values) {
+      if (!Number.isFinite(metrics.liveRevenue?.value) || !Number.isFinite(metrics.refundAmount?.value)) continue;
+      validSources += 1;
+      revenue += metrics.liveRevenue.value;
+      refund += metrics.refundAmount.value;
+    }
+    // Same formula and aggregate rounding as complete samples, on paired sources only.
+    const partialNet = deriveLiveMetrics({
+      liveRevenue: { value: rounded(revenue) }, refundAmount: { value: rounded(refund) },
+    }, null).netRevenue?.value;
+    result.netRevenue = { ...metric("netRevenue", null, source), ...qualityValue({
+      value: derived.netRevenue?.value, validSources, expectedSources, aggregation: "paired_sum",
+      partialValue: validSources ? partialNet : null,
+    }) };
+  }
+  const ratios = source === "live" ? LIVE_RATIOS : QIANCHUAN_RATIOS;
+  const hourly = source === "live" ? LIVE_HOURLY_SOURCES : QIANCHUAN_HOURLY_METRIC_SOURCES;
+  const metricDependencies = sourceMetricDependencies(source);
+  for (const key of [...Object.keys(ratios), ...Object.keys(hourly)]) {
+    const isHourly = Object.hasOwn(hourly, key);
+    const dependencyKeys = isHourly ? [hourly[key]] : ratios[key].slice(0, 2);
+    const nativeKeys = metricDependencies[key].filter(dependency => dependency !== "durationMinutes");
+    let validSources = 0;
+    values.forEach((metrics, index) => {
+      if (nativeKeys.every(dependency => Number.isFinite(metrics[dependency]?.value)) &&
+          (!isHourly || Number.isFinite(durations[index]))) validSources += 1;
+    });
+    const missingMetrics = dependencyKeys.some(dependency => result[dependency].completeness !== "complete");
+    const denominator = isHourly ? duration : result[ratios[key][1]]?.value;
+    result[key] = { ...metric(key, null, source), ...qualityValue({
+      value: derived[key]?.value, validSources, expectedSources, aggregation: "derived",
+      missingReason: isHourly && !missingMetrics && duration === null ? "missing_duration" : "missing_dependency",
+      failureReason: denominator === 0 ? "zero_denominator" : "non_finite_result",
+    }) };
+    if (result[key].calculationState.status !== CALCULATION_STATUS.COMPUTED) {
+      result[key].calculationState.dependencyKeys = isHourly ? [...nativeKeys, "durationMinutes"] : nativeKeys;
+    }
+  }
+  return { source, durationMinutes: duration, durationQuality, metrics: result };
+}
+
+// Compact evidence uses the same native dependencies as aggregation, never another formula.
+function sourceMetricDependencies(source) {
+  assertSource(source);
+  const additive = source === "live" ? LIVE_ADDITIVE_KEYS : QIANCHUAN_ADDITIVE_KEYS;
+  const latest = source === "live" ? LIVE_LATEST_KEYS : QIANCHUAN_LATEST_KEYS;
+  const ratios = source === "live" ? LIVE_RATIOS : QIANCHUAN_RATIOS;
+  const hourly = source === "live" ? LIVE_HOURLY_SOURCES : QIANCHUAN_HOURLY_METRIC_SOURCES;
+  const expand = keys => [...new Set(keys.flatMap(key => source === "live" && key === "netRevenue"
+    ? ["liveRevenue", "refundAmount"] : [key]))];
+  return { ...Object.fromEntries([...additive, ...latest].map(key => [key, [key]])),
+    ...(source === "live" ? {netRevenue: expand(["netRevenue"])} : {}),
+    ...Object.fromEntries(Object.entries(ratios).map(([key, deps]) => [key, expand(deps.slice(0, 2))])),
+    ...Object.fromEntries(Object.entries(hourly).map(([key, base]) => [key, [...expand([base]), "durationMinutes"]])),
+    durationMinutes: ["durationMinutes"], effectiveDays: [],
+  };
+}
+
+function sourceMetricEvidence(source, sheet) {
+  const values = readFinalSourceMetrics(source, sheet, {strict: true});
+  const native = source === "live" ? [...LIVE_ADDITIVE_KEYS, ...LIVE_LATEST_KEYS]
+    : [...QIANCHUAN_ADDITIVE_KEYS, ...QIANCHUAN_LATEST_KEYS];
+  return {missingFields: native.filter(key => !Number.isFinite(values[key]?.value)),
+    durationMissing: knownDuration(sheet) === null};
+}
+
 module.exports = {
+  sourceMetricDependencies,
+  sourceMetricEvidence,
   COMPARISON_SOURCES,
   LIVE_ADDITIVE_KEYS,
   LIVE_LATEST_KEYS,
   QIANCHUAN_ADDITIVE_KEYS,
   QIANCHUAN_LATEST_KEYS,
   aggregateSourceMetrics,
+  aggregateSourceMetricsWithQuality,
   assertSource,
   deriveLiveMetrics,
   deriveQianchuanMetrics,

@@ -7,6 +7,18 @@ function required(value, name) {
   return String(value);
 }
 
+// Statistics fields only. Entry focus and expansion do not narrow the team.
+export function fetchStreamerPerformance({source, productId, startDate, endDate, accountId, signal}) {
+  const query = new URLSearchParams({
+    source: required(source, "source"),
+    productId: required(productId, "productId"),
+    startDate: required(startDate, "startDate"),
+    endDate: required(endDate, "endDate"),
+  });
+  if (accountId != null) query.set("accountId", String(accountId));
+  return api.get("/api/streamer-comparison/performance?" + query, {signal});
+}
+
 export function fetchStreamerComparisonOverview({
   source,
   mode = "inter",

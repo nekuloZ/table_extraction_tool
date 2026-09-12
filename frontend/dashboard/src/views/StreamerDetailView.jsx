@@ -27,7 +27,7 @@ export function StreamerDetailView() {
 
   const search = new URLSearchParams(location.search);
   search.set("focusStreamerId", String(stableStreamerId));
-  search.set("streamerIds", String(stableStreamerId));
+  search.delete("streamerIds");
   search.set("returnTo", stableReturnTarget(location.search));
   return <Navigate to={{ pathname: "/streamer-comparison", search: `?${search.toString()}` }} replace />;
 }

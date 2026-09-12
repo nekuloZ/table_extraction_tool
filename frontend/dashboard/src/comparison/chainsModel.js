@@ -130,8 +130,30 @@ function normalizeAccounts(accounts = []) {
   }));
 }
 
+function normalizeAnalysisRow(item) {
+  return { ...normalizeSummaryItem(item), streamerId:numberOrNull(item.streamerId), hostName:item.hostName || "",
+    businessDate:item.businessDate || "", identityStatus:item.identityStatus || "identity_unresolved",
+    statisticSourceSheetIds:item.statisticSourceSheetIds || [] };
+}
+function normalizeAnalysis(value) {
+  if (value == null) return null;
+  if (value.version !== 1 || !value.appliedFilters ||
+      !["sourceSheetIds","statisticSourceSheetIds","streamerTotals","dailyAccountTotals","dailyStreamerTotals"].every(key=>Array.isArray(value[key]))) {
+    throw new Error("分析接口尚未就绪：缺少必要字段，请更新服务端后重试。");
+  }
+  return {version:1,appliedFilters:{...value.appliedFilters},sourceSheetIds:value.sourceSheetIds,
+    statisticSourceSheetIds:value.statisticSourceSheetIds,
+    streamerTotals:value.streamerTotals.map(normalizeAnalysisRow),dailyAccountTotals:value.dailyAccountTotals.map(normalizeAnalysisRow),
+    dailyStreamerTotals:value.dailyStreamerTotals.map(normalizeAnalysisRow)};
+}
 function normalizeScope(payload = {}, source) {
   return {
+    analysis: normalizeAnalysis(payload.analysis),
+    filterOptions: payload.filterOptions && Array.isArray(payload.filterOptions.accounts) && Array.isArray(payload.filterOptions.streamers)
+      ? payload.filterOptions : null,
+    ...(payload.appliedFilters ? {appliedFilters:{...payload.appliedFilters}} : {}),
+    ...(Array.isArray(payload.sourceSheetIds) ? {sourceSheetIds:payload.sourceSheetIds} : {}),
+    ...(Array.isArray(payload.filterExclusions) ? {filterExclusions:payload.filterExclusions} : {}),
     productId: payload.productId ?? null,
     accountId: numberOrNull(payload.accountId),
     products: payload.products || [],
@@ -162,6 +184,7 @@ function normalizeMetricComparison(metric = {}) {
 function normalizeComparison(comparison = null) {
   if (!comparison) return null;
   return {
+    streamerTotals:(comparison.streamerTotals || []).map(item=>({...normalizeComparisonItem(item),streamerId:numberOrNull(item.streamerId)})),
     rangeTotal: comparison.rangeTotal ? normalizeComparisonItem(comparison.rangeTotal) : null,
     productTotals: (comparison.productTotals || []).map(normalizeComparisonItem),
     roomTotal: {
@@ -196,7 +219,10 @@ function normalizeComparisonItem(item = {}) {
   };
 }
 
-export function normalizeComparisonChains(payload = {}) {
+export function normalizeComparisonChains(payload = {}, {requireAnalysis = false} = {}) {
+  if (requireAnalysis && (!payload.analysis || (payload.baseline && !payload.baseline.analysis))) {
+    throw new Error("分析接口尚未就绪：缺少必要字段，请更新服务端后重试。");
+  }
   const source = COMPARISON_SOURCES.includes(payload.source)
     ? payload.source
     : "live";

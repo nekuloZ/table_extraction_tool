@@ -59,6 +59,9 @@ export default function AccountComparisonTable({
   periodSummaryId,
   onSelectAccount,
   onViewPeriod,
+  sortKey,
+  sortDirection,
+  onSort,
 }) {
   const comparisonByAccount = useMemo(() => new Map(
     (comparison?.accountTotals || []).map((account) => [account.groupKey || account.accountId, account])
@@ -132,6 +135,9 @@ export default function AccountComparisonTable({
         columnOrderVersion="account-traffic-first-v1"
         columns={columns}
         rows={rows}
+        sortKey={sortKey}
+        sortDirection={sortDirection}
+        onSort={onSort}
         getRowKey={(row) => row.groupKey || row.accountId || `unresolved:${row.accountName}`}
         onRowActivate={(row) => onSelectAccount?.(row.accountId, row)}
         getRowClassName={(row) => (selectedGroupKey ? row.groupKey === selectedGroupKey : selectedAccountId != null && row.accountId === selectedAccountId) ? "bg-ed-surface-soft" : ""}

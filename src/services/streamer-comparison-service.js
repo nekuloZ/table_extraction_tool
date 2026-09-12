@@ -7,6 +7,8 @@ const {
   metricComparison,
   normalizeStreamerId,
 } = require("./live-comparison-chains-service");
+const { normalizeProductScope } = require("../domain/account-product-scope");
+const { buildPerformanceResponse } = require("./comparison/streamer-performance-model");
 
 function comparisonError(message, status = 400) {
   const error = new Error(message);
@@ -658,7 +660,36 @@ function assertSingleProduct(productId, roomId) {
 
 function createStreamerComparisonService({ chainsService } = {}) {
   if (!chainsService?.loadScope || !chainsService?.loadScopes) {
-    throw new Error("streamer comparison chainsService 未配置");
+    throw comparisonError("streamer comparison chainsService 未配置", 503);
+  }
+
+  async function getPerformance(params = {}) {
+    const allowed = ["source", "productId", "startDate", "endDate", "accountId"];
+    if (!params || typeof params !== "object" || Array.isArray(params) ||
+        Object.keys(params).some(key => !allowed.includes(key))) {
+      throw comparisonError("performance 仅支持 source、productId、startDate、endDate、accountId");
+    }
+    const { source, productId, startDate, endDate } = params;
+    let accountId = null;
+    if (Object.hasOwn(params, "accountId")) {
+      const value = params.accountId;
+      if (!["string","number"].includes(typeof value) || !/^[1-9]\d*$/.test(String(value)) ||
+          !Number.isSafeInteger(Number(value))) throw comparisonError("accountId 必须为正整数");
+      accountId = Number(value);
+    }
+    if (!["live","qianchuan"].includes(source)) throw comparisonError("source 必须为 live 或 qianchuan");
+    if (typeof startDate !== "string" || typeof endDate !== "string") throw comparisonError("必须提供起止日期");
+    const product = normalizeProductScope({ productId }).productId;
+    if (!Number.isSafeInteger(product) || product <= 0) throw comparisonError("必须选择单一经营品");
+    const ranges = equalPreviousCalendarRange({ startDate, endDate, maxDays: 31 });
+    const scopes = await chainsService.loadScopes({ source, productId: product, startDate, endDate },
+      [ranges.currentRange, ranges.baselineRange]);
+    if (!Array.isArray(scopes) || scopes.length !== 2 || scopes.some(scope =>
+      !Array.isArray(scope?.data?.accounts) || !Array.isArray(scope?.sourceSheets))) {
+      throw comparisonError("performance 两期数据读取不完整", 503);
+    }
+    return buildPerformanceResponse({ source, productId: product, accountId, ranges,
+      currentScope: scopes[0], baselineScope: scopes[1], compareMetrics: metricComparison });
   }
 
   async function getOverview({
@@ -944,7 +975,7 @@ function createStreamerComparisonService({ chainsService } = {}) {
     };
   }
 
-  return { getOverview, getAvailability };
+  return { getOverview, getAvailability, getPerformance };
 }
 
 module.exports = {

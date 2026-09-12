@@ -123,7 +123,7 @@ function mergeColumnState(rawState, columns, orderVersion) {
   const lockedFixed = columns
     .filter((col) => col.fixedLocked === true)
     .map((col) => col.key);
-  const mergedFixed = rawFixed.filter((key) => keys.has(key));
+  const mergedFixed = rawFixed.filter((key) => keys.has(key) && !columns.find(col=>col.key===key)?.pinDisabled);
   const ordered = rawOrder.filter((key) => keys.has(key));
   for (const key of defaults.order) {
     if (!ordered.includes(key)) ordered.push(key);
@@ -131,7 +131,7 @@ function mergeColumnState(rawState, columns, orderVersion) {
   return {
     ...(orderVersion ? { orderVersion } : {}),
     order: ordered,
-    hidden: rawHidden.filter((key) => keys.has(key)),
+    hidden: rawHidden.filter((key) => keys.has(key) && !columns.find(col=>col.key===key)?.visibilityLocked),
     fixed: [...new Set([...lockedFixed, ...mergedFixed])],
   };
 }
@@ -368,6 +368,9 @@ export default function DataTable({
   enableColumnSettings,
   getSubRows,
   renderExpandedContent,
+  expandedViewportFit = false,
+  getExpandLabel,
+  accessibleColumnControls = false,
   showExpandToggle = true,
   getRowClassName,
   getRowKey,
@@ -400,6 +403,16 @@ export default function DataTable({
   const settingsContainerRef = useRef(null);
   const settingsDialogRef = useRef(null);
   const scrollAreaRef = useRef(null);
+  const [expandedWidth,setExpandedWidth] = useState(null);
+  useEffect(()=>{
+    if(!expandedViewportFit || !scrollAreaRef.current) return;
+    const area=scrollAreaRef.current;
+    const measure=()=>setExpandedWidth(area.clientWidth);
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(area);
+    return ()=>observer.disconnect();
+  },[expandedViewportFit,rows?.length]);
   const rowRefs = useRef(new Map());
   const pendingAnomalyFocusRef = useRef(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -692,6 +705,7 @@ export default function DataTable({
   }
 
   function toggleHidden(key) {
+    if(columns.find(col=>col.key===key)?.visibilityLocked) return;
     setColumnState((prev) => {
       const hidden = new Set(prev.hidden);
       if (hidden.has(key)) hidden.delete(key);
@@ -702,7 +716,7 @@ export default function DataTable({
 
   function toggleFixed(key) {
     const column = columns.find((col) => col.key === key);
-    if (column?.fixedLocked) return;
+    if (column?.fixedLocked || column?.pinDisabled) return;
     setColumnState((prev) => {
       const fixed = new Set(prev.fixed);
       if (fixed.has(key)) fixed.delete(key);
@@ -714,6 +728,15 @@ export default function DataTable({
   function closeSettings() {
     setSettingsOpen(false);
     settingsButtonRef.current?.focus();
+  }
+
+  function moveColumnBy(key,offset) {
+    setColumnState(previous=>{
+      const order=[...previous.order],index=order.indexOf(key),target=index+offset;
+      if(index<0 || target<0 || target>=order.length) return previous;
+      [order[index],order[target]]=[order[target],order[index]];
+      return {...previous,order};
+    });
   }
 
   function handleSettingsKeyDown(event) {
@@ -886,7 +909,8 @@ export default function DataTable({
                     type="button"
                     aria-expanded={entry.expanded}
                     aria-controls={comparisonRowGroupId(entry.rowKey)}
-                    aria-label={entry.expanded ? "收起单场明细" : "展开单场明细"}
+                    aria-label={getExpandLabel ? getExpandLabel(row,entry.expanded) : entry.expanded ? "收起单场明细" : "展开单场明细"}
+                    style={getExpandLabel ? {minWidth:44,minHeight:44} : undefined}
                     onClick={(event) => {
                       event.stopPropagation();
                       toggleExpanded(entry.rowKey);
@@ -1079,6 +1103,7 @@ export default function DataTable({
                       <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-ed-muted" />
                       <input
                         type="checkbox"
+                        aria-label={accessibleColumnControls ? "显示"+col.label : undefined}
                         checked={!hidden}
                         disabled={!hideable}
                         onChange={() => {
@@ -1097,7 +1122,7 @@ export default function DataTable({
                       <button
                         type="button"
                         onClick={() => toggleFixed(col.key)}
-                        disabled={fixedLocked}
+                        disabled={fixedLocked || col.pinDisabled}
                         className={[
                           "rounded-md p-1 transition-colors",
                           fixed
@@ -1110,6 +1135,10 @@ export default function DataTable({
                       >
                         <Pin className="h-3.5 w-3.5" />
                       </button>
+                      {accessibleColumnControls && <span className="flex">
+                        <button type="button" aria-label={"向前移动"+col.label} disabled={columnState.order[0]===col.key} onClick={()=>moveColumnBy(col.key,-1)} className="min-h-11 min-w-8">↑</button>
+                        <button type="button" aria-label={"向后移动"+col.label} disabled={columnState.order.at(-1)===col.key} onClick={()=>moveColumnBy(col.key,1)} className="min-h-11 min-w-8">↓</button>
+                      </span>}
                     </div>
                   );
                 })}
@@ -1244,10 +1273,12 @@ export default function DataTable({
                 {typeof renderExpandedContent === "function" && group.parentEntry.expanded ? (
                   <tr className={presentationTokens?.expandedRow || "border-b border-ed-border bg-ed-surface-soft/40 last:border-b-0"}>
                     <td colSpan={Math.max(displayColumns.length, 1)} className="p-0">
+                      <div data-expanded-viewport={expandedViewportFit || undefined} style={expandedViewportFit ? {position:"sticky",left:0,width:expandedWidth || "100%",maxWidth:"100%"} : undefined}>
                       {renderExpandedContent(group.parentEntry.row, {
                         entry: group.parentEntry,
                         subRows: group.parentEntry.subRows || [],
                       })}
+                      </div>
                     </td>
                   </tr>
                 ) : group.childEntries.length ? (

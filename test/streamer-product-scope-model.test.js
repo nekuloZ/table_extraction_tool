@@ -83,13 +83,13 @@ test("主播自比任一期有证据即保留，两期无数据才隐藏",async(
   assert.equal(streamers.length,5);
 });
 
-test("名册仅使用当前成功的可用性，空搜索和无数据空态分开，已选标签可取消",()=>{
+test("主播表现直接消费团队快照，不再需要独立名册可用性请求",()=>{
   const fs=require("node:fs");
   const page=fs.readFileSync(path.join(__dirname,"../frontend/dashboard/src/streamer-comparison/StreamerComparisonPage.jsx"),"utf8");
-  assert.match(page,/availabilityIsCurrent && availability.status === "success" \? availability.data : null/);
-  assert.match(page,/当前范围暂无有数据的主播/);
-  assert.match(page,/rosterSearch.trim\(\)/);
-  assert.match(page,/draftSelectionNames\(candidates, selectedIds\)/);
+  assert.match(page,/rows=\{data.streamers\}/);
+  assert.match(page,/当前经营品、账号与日期范围没有主播来源/);
+  assert.match(page,/performanceRequestView/);
+  assert.doesNotMatch(page,/fetchStreamerAvailability|draftSelectionNames/);
   assert.doesNotMatch(page,/完整名册独立显示/);
 });
 

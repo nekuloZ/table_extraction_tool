@@ -1,4 +1,5 @@
 const express = require("express");
+const { FILTER_KEYS } = require("../domain/comparison/segment-filters");
 
 function createLiveComparisonRouter({ chainsService }) {
   const router = express.Router();
@@ -18,6 +19,7 @@ function createLiveComparisonRouter({ chainsService }) {
         productId: req.query.productId,
         accountId: req.query.accountId,
         accountName: req.query.accountName,
+        ...Object.fromEntries(FILTER_KEYS.filter(key => req.query[key] !== undefined).map(key => [key, req.query[key]])),
         ...(req.query.groupKey !== undefined ? {groupKey:req.query.groupKey} : {}),
       });
       res.json({ data });

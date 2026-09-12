@@ -3,6 +3,17 @@ const express = require("express");
 function createStreamerComparisonRouter({ service } = {}) {
   const router = express.Router();
 
+  router.get("/performance", async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      if (typeof service?.getPerformance !== "function") {
+        return res.status(503).json({ error: "streamer performance 服务未配置" });
+      }
+      const data = await service.getPerformance(req.query);
+      res.json({ data });
+    } catch (error) { next(error); }
+  });
+
   router.get("/overview", async (req, res, next) => {
     try {
       if (!service) {

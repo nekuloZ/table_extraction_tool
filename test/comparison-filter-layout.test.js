@@ -5,21 +5,23 @@ const path = require("node:path");
 const root = path.join(__dirname, "../frontend/dashboard/src");
 const read = name => fs.readFileSync(path.join(root, name), "utf8");
 
-test("两个比较页共享筛选层级，但不改变各自应用条件和账号范围", () => {
+test("两个比较页自动应用各自统计范围，主播页只选品和日期", () => {
   const live = read("comparison/App.jsx");
   const streamer = read("streamer-comparison/StreamerComparisonPage.jsx");
-  for (const page of [live, streamer]) {
-    assert.match(page, /import .*comparisonFilters.css/);
-    const panel = page.slice(page.indexOf('<section className="comparison-filter-panel"'));
-    assert.ok(panel.indexOf('comparison-filter-fields') < panel.indexOf('comparison-filter-dates'));
-    assert.match(panel, /aria-label="日期范围"/);
-    assert.match(panel, /comparison-filter-note/);
-  }
-  assert.match(live, /onChange=\{handleRangeChange\}/);
-  assert.match(live, /initialAccountId=\{accountId\}/);
-  assert.match(streamer, /onClick=\{applyComparison\}/);
-  assert.match(streamer, /条件待应用/);
-  assert.match(streamer, /id: "account", label: "按账号"/);
+  assert.match(streamer, /aria-label="分析范围"/);
+  assert.match(streamer, /DateRangeFilter/);
+  assert.match(streamer, /useStreamerPerformance/);
+  assert.match(live, /GlobalComparisonFilters applied=\{filters\}/);
+  assert.match(live, /onApply=\{applyFilters\}/);
+  const form=read("comparison/components/GlobalComparisonFilters.jsx");
+  assert.match(form,/onSubmit=\{submit\}/);
+  assert.match(form,/createFilterAutoApply/);
+  assert.match(form,/autoApply\.cancel\(\)/);
+  assert.doesNotMatch(form,/global-apply|type="submit"|点击查询/);
+  assert.match(form,/role="status" aria-live="polite"/);
+  assert.match(form,/账号/); assert.match(form,/主播/); assert.match(form,/每日时段/);
+  assert.doesNotMatch(streamer, /applyComparison|条件待应用|开始对比/);
+  assert.match(streamer, /PerformanceDetail/);
   assert.doesNotMatch(streamer, /streamer-comparison-account|1\. 经营品/);
 });
 

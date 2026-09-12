@@ -105,6 +105,7 @@ export default function DateRangeFilter({
   onChange,
   allowedTypeIds = ALL_RANGE_TYPE_IDS,
   visibleTypeIds = VISIBLE_TYPE_IDS,
+  rangeTypeLabels = {},
 }) {
   const allowedTypeIdSet = useMemo(() => new Set(allowedTypeIds), [allowedTypeIds]);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -270,7 +271,7 @@ export default function DateRangeFilter({
                   : "border border-ed-border text-ed-ink-soft hover:bg-ed-surface-soft",
               ].join(" ")}
             >
-              {type.label}
+              {rangeTypeLabels[type.id] || type.label}
             </button>
           ))}
 

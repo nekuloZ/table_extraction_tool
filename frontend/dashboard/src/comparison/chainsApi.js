@@ -18,6 +18,10 @@ export function chainsQuery({
   productId = "all",
   accountId,
   groupKey,
+  accountIds,
+  streamerIds,
+  timeStartMinute,
+  timeEndMinute,
 }) {
   const query = new URLSearchParams({
     source: required(source, "source"),
@@ -33,6 +37,9 @@ export function chainsQuery({
   if (roomId) query.set("roomId", String(roomId));
   if (accountId) query.set("accountId", String(accountId));
   if (groupKey !== undefined) query.set("groupKey", String(groupKey));
+  for (const [key,value] of Object.entries({accountIds,streamerIds,timeStartMinute,timeEndMinute})) {
+    if (value != null) query.set(key,Array.isArray(value) ? value.join(",") : String(value));
+  }
   return query.toString();
 }
 
