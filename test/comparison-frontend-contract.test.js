@@ -265,7 +265,7 @@ test("主播表现按单品自动加载团队并展开来源；保留稳定入�
   assert.match(roster, /streamerId\(streamer\)/);
   assert.match(page, /useStreamerPerformance/);
   assert.match(page, /performanceColumns/);
-  assert.match(page, /expandedRowKeys/);
+  assert.match(page, /CompetitorTaskDrawer/);
   assert.match(page, /团队经营表现/);
   assert.match(page, /保留上次成功结果/);
   assert.match(page, /PerformanceDetail/);

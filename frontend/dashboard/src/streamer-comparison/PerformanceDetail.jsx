@@ -28,6 +28,17 @@ export function PerformanceValue({view,data,period,metricKey}) {
 const minuteLabel=value=>Number.isFinite(value)
   ? String(Math.floor(value/60)%24).padStart(2,"0")+":"+String(value%60).padStart(2,"0")+(value>=1440?" 次日":"") : "待核对";
 
+export function PerformanceComparisonValue({row,data,metricKey}) {
+  const view=performanceComparisonView(row,metricKey);
+  const sample=["durationMinutes","effectiveDays"].includes(metricKey);
+  return <span className="performance-comparison-value">
+    <PerformanceValue view={view.current} data={data} period={row.current} metricKey={metricKey}/>
+    <span className="performance-comparison-change" title={"上期 "+view.baseline.text+" · 变化 "+view.delta}>
+      {sample ? "上期 "+view.baseline.text : view.relativeStatus || "环比 "+view.relative}
+    </span>
+  </span>;
+}
+
 export function PerformanceSources({ids=[],data,title="来源明细"}) {
   const rows=[...new Set(ids)].map(id=>data.evidenceById[id]).filter(Boolean);
   const columns=[
@@ -41,7 +52,6 @@ export function PerformanceSources({ids=[],data,title="来源明细"}) {
     }},
   ];
   return <details className="performance-sources"><summary>{title} · {rows.length} 段</summary>
-    <p>完整主播段与原始数据单；来源缺失不代表数值为零。</p>
     <DataTable columns={columns} rows={rows} getRowKey={row=>row.source+":"+row.sourceSheetId} emptyText="没有可打开的来源数据单。" />
   </details>;
 }
@@ -49,8 +59,11 @@ export function PerformanceSources({ids=[],data,title="来源明细"}) {
 function PerformanceFunnel({row,data}) {
   const paths=performanceFunnelPaths(data.scope.source);
   return <section className="performance-funnel" aria-label="流量漏斗">
-    <h4>流量漏斗 · 本期与上期</h4>
-    <p>各阶段为当前范围汇总，并非同一批用户逐层去重；阶段框大小不表示数量。转化率沿用服务端口径，缺项不补零。</p>
+    <div className="performance-section-heading"><small>02 / 流量转化</small><h4>流量漏斗</h4></div>
+    <details className="performance-coverage"><summary>口径说明</summary>
+      <p>各阶段为范围汇总，非同一批用户；框大小不代表数量，缺项不补零。</p>
+      {data.scope.source==="qianchuan" && <p>观看为人数，成交为订单数；商品点击为独立支路。</p>}
+    </details>
     <div className="performance-funnel-periods">{[["current","本期"],["baseline","上期"]].map(([periodKey,label])=>
       <section className="performance-funnel-period" key={periodKey} aria-label={label+"流量漏斗"}>
         <header><strong>{label}</strong><span>{data.scope[periodKey==="current"?"currentRange":"baselineRange"].startDate} — {data.scope[periodKey==="current"?"currentRange":"baselineRange"].endDate}</span></header>
@@ -67,11 +80,10 @@ function PerformanceFunnel({row,data}) {
         </div>)}
       </section>
     )}</div>
-    {data.scope.source==="qianchuan" && <p>观看为人数，成交为订单数；商品点击是独立支路，不能据此推断点击后的成交率。</p>}
   </section>;
 }
 
-export default function PerformanceDetail({row,data,onCollapse}) {
+export default function PerformanceDetail({row,data}) {
   const metrics=performanceDetailMetrics(data.scope.source);
   const comparisons=metrics.map(col=>({...col,...performanceComparisonView(row,col.key)}));
   const columns=[
@@ -82,16 +94,30 @@ export default function PerformanceDetail({row,data,onCollapse}) {
     {key:"relative",label:"变化幅度",width:160,align:"right",truncate:false,format:(_,item)=><span>{item.relative}{!["durationMinutes","effectiveDays"].includes(item.key) && <small>{item.relativeStatus}</small>}</span>},
   ];
   return <section className="performance-detail" aria-label={row.name+"的经营变化"}>
-    <header><h3>{row.name} · 经营结果变化</h3><button type="button" onClick={onCollapse}>收起 {row.name}</button></header>
-    <p>本期 {data.scope.currentRange.startDate} — {data.scope.currentRange.endDate}　/　上期 {data.scope.baselineRange.startDate} — {data.scope.baselineRange.endDate}</p>
-    <p>{row.compositionChanged ? "两期账号构成有变化；综合结果保留筛选范围内各期数据。" : "综合结果为该主播在当前筛选范围内的已确认来源。"} 经营结果变化不等于能力提升；时段、流量与投放也会影响结果。</p>
+    <section className="performance-detail-scope" aria-label="统计口径">
+    <div className="performance-scope-bar">
+      <div className="performance-scope-identity">
+        <h3>{row.name} · 经营结果变化</h3>
+        <p>{data.scope.productName || "经营品 #"+data.scope.productId} · {data.scope.accountName || "全部账号"} · {data.scope.source==="live"?"直播数据":"千川数据"}</p>
+      </div>
+      <dl className="performance-scope-periods">
+        <div><dt>本期</dt><dd><time dateTime={data.scope.currentRange.startDate}>{data.scope.currentRange.startDate}</time><span> — </span><time dateTime={data.scope.currentRange.endDate}>{data.scope.currentRange.endDate}</time></dd></div>
+        <div><dt>上期</dt><dd><time dateTime={data.scope.baselineRange.startDate}>{data.scope.baselineRange.startDate}</time><span> — </span><time dateTime={data.scope.baselineRange.endDate}>{data.scope.baselineRange.endDate}</time></dd></div>
+      </dl>
+    </div>
+    {row.compositionChanged && <p>两期账号构成有变化。</p>}
     {(row.current?.missingSourceTopologyIds?.length || row.baseline?.missingSourceTopologyIds?.length)>0 &&
-      <p role="status">有场次缺少当前来源数据单：本期 {row.current?.missingSourceTopologyIds?.length || 0} 段，上期 {row.baseline?.missingSourceTopologyIds?.length || 0} 段；不以零补齐。</p>}
+      <p role="status">缺来源：本期 {row.current?.missingSourceTopologyIds?.length || 0} 段，上期 {row.baseline?.missingSourceTopologyIds?.length || 0} 段。</p>}
+    </section>
     <PerformanceFunnel row={row} data={data}/>
-    <h4>完整指标对比 · {comparisons.length} 项</h4>
-    <p>样本、流量、成交、退款、消耗及每小时效率均保留；在表内向下滚动查看全部指标。</p>
+    <section className="performance-detail-metrics">
+    <div className="performance-section-heading"><small>03 / 经营明细</small><h4>完整指标对比 · {comparisons.length} 项</h4></div>
     <div className="performance-period-table"><DataTable columns={columns} rows={comparisons} maxHeight="480px"
       getRowClassName={item=>item.startsGroup?"performance-group-start":""} getRowKey={item=>item.key}/></div>
-    <PerformanceSources key={row.streamerId} data={data} ids={[...(row.current?.evidenceIds || []),...(row.baseline?.evidenceIds || [])]}/>
+    </section>
+    <section className="performance-detail-evidence">
+      <div className="performance-section-heading"><small>04 / 核对证据</small><h4>来源数据单</h4></div>
+      <PerformanceSources key={row.streamerId} data={data} ids={[...(row.current?.evidenceIds || []),...(row.baseline?.evidenceIds || [])]}/>
+    </section>
   </section>;
 }

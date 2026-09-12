@@ -96,7 +96,7 @@ const navSections = [
     items: [
       { to: "/comment-analysis", label: "评论分析", icon: MessageSquareText },
       { to: "/live-comparison", label: "直播对比", icon: ArrowLeftRight },
-      { to: "/streamer-comparison", label: "主播对比", icon: Users },
+      { to: "/streamer-comparison", label: "主播表现", icon: Users },
       { to: "/competitors", label: "同行对比", icon: Telescope },
     ],
   },

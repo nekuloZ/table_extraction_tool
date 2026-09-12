@@ -69,10 +69,17 @@ async function verify({pool,service,productIds}) {
     };
     const base=url.split("?")[0]+"?dateRangeType=custom&startDate=2026-09-10&endDate=2026-09-10";
     const chosen=base+"&productId="+productIds[1];
-    const ready=()=>has("团队经营表现 ·");
+    const ready=()=>has("主播核心表现");
+    const closeDrawer=async()=>{
+      if(await page.$("#streamer-performance-drawer")){
+        await page.keyboard.press("Escape");
+        await page.waitForSelector("#streamer-performance-drawer",{hidden:true});
+      }
+    };
     const expand=async name=>{
-      await page.waitForSelector('button[aria-label="展开 '+name+' 的经营变化"]');
-      await page.click('button[aria-label="展开 '+name+' 的经营变化"]');
+      await closeDrawer();
+      await page.waitForSelector('button[aria-label="查看 '+name+' 的主播表现"]');
+      await page.click('button[aria-label="查看 '+name+' 的主播表现"]');
       await page.waitForSelector(".performance-detail");
     };
     await page.setViewport({width:1440,height:1000});
@@ -101,16 +108,16 @@ async function verify({pool,service,productIds}) {
     await page.click(".performance-detail .performance-sources:last-child summary");
     assert.ok(await page.$$eval('.performance-detail a[target="_blank"]',els=>els.length));
     await snapshot("desktop-expanded");
-    checks.push("single automatic request; current team; one inline expansion; local sources and new-tab links");
+    checks.push("single automatic request; current and period change team; one right drawer; local sources and new-tab links");
     const scroll=await page.$('#performance-team > div [data-table-scroll-area="root"]');
     assert.ok(scroll);
     await page.evaluate(el=>{el.scrollLeft=el.scrollWidth;},scroll);
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
-    const placement=await page.$eval("[data-expanded-viewport]",el=>{
-      const r=el.getBoundingClientRect(),parent=el.closest('[data-table-scroll-area]').getBoundingClientRect();
-      return {width:r.width,parentWidth:parent.width,left:r.left,parentLeft:parent.left};
+    const placement=await page.$eval("#streamer-performance-drawer",el=>{
+      const r=el.getBoundingClientRect();
+      return {width:r.width,parentWidth:innerWidth,left:r.left,right:r.right};
     });
-    assert.ok(Math.abs(placement.left-placement.parentLeft)<4,JSON.stringify(placement));
+    assert.ok(placement.left>=0 && placement.right<=1441,JSON.stringify(placement));
     assert.ok(placement.width<=placement.parentWidth,JSON.stringify(placement));
     await page.setViewport({width:390,height:844});
     await snapshot("mobile-expanded");
@@ -120,8 +127,9 @@ async function verify({pool,service,productIds}) {
     await page.evaluate(()=>document.documentElement.classList.add("dark"));
     await snapshot("mobile-dark");
     await page.evaluate(()=>document.documentElement.classList.remove("dark"));
-    checks.push("desktop and 390/320 mobile; expanded content viewport-contained after horizontal scrolling; dark theme");
+    checks.push("desktop and 390/320 mobile; drawer viewport-contained after table horizontal scrolling; dark theme");
     await page.setViewport({width:1440,height:1000});
+    await closeDrawer();
     await click("列设置");
     const required=await page.$('input[aria-label="显示净成交"]');
     assert.ok(required);
@@ -137,11 +145,11 @@ async function verify({pool,service,productIds}) {
     }
     checks.push("required column checkbox; keyboard column move; Escape/focus restoration; metric status dialog");
     faults.read=true;await click("刷新结果");await has("保留上次成功结果");await has("gate intentional read failure");
-    assert.equal(await page.$$eval(".performance-detail",els=>els.length),1);
+    assert.equal(await page.$$eval(".performance-detail",els=>els.length),0);
     await snapshot("refresh-error");
     faults.read=false;await click("刷新结果");
     await page.waitForFunction(()=>!document.body.innerText.includes("gate intentional read failure"));
-    assert.equal(await page.$$eval(".performance-detail",els=>els.length),1,"same scope refresh retains expansion");
+    assert.equal(await page.$$eval(".performance-detail",els=>els.length),0,"closed drawer stays closed on refresh");
     faults.delay=600;
     await page.select('.performance-filters label:nth-child(2) select',String(productIds[0]));
     faults.delay=0;
@@ -150,7 +158,7 @@ async function verify({pool,service,productIds}) {
     await new Promise(r=>setTimeout(r,800));
     assert.match(await page.$eval("#performance-team",el=>el.innerText),new RegExp("当前展示："));
     assert.equal(new URL(page.url()).searchParams.get("productId"),String(productIds[1]));
-    checks.push("refresh failure preserves last scope and expansion; recovery; rapid product switch ignores obsolete request");
+    checks.push("refresh failure preserves last scope; recovery keeps closed drawer closed; rapid product switch ignores obsolete request");
     await page.select('.performance-filters label:first-child select',"qianchuan");
     await page.waitForFunction(()=>!document.body.innerText.includes("正在更新") && document.querySelector("#performance-team").innerText.includes("千川数据"));
     await snapshot("qianchuan");
@@ -160,7 +168,7 @@ async function verify({pool,service,productIds}) {
     await page.waitForFunction(()=>document.querySelector(".performance-detail h3")?.textContent.includes("样本主播"));
     assert.ok(!requests.at(-1).includes("streamerIds")&&requests.at(-1).includes("accountId=90042"));
     assert.equal(await page.$eval('select[aria-label="账号"]',el=>el.value),"90042");
-    await click("收起 样本主播");await click("刷新结果");
+    await closeDrawer();await click("刷新结果");
     await page.waitForFunction(()=>!document.body.innerText.includes("正在更新"));
     assert.equal(await page.$$eval(".performance-detail",els=>els.length),0);
     checks.push("entry target locates once; account deep link scopes API; collapsing then refresh does not reopen");

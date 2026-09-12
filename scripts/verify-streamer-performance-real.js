@@ -35,12 +35,15 @@ async function main() {
   }
   const browser=await puppeteer.launch({executablePath:"C:/Program Files/Google/Chrome/Application/chrome.exe",headless:true,args:["--no-sandbox"]});
   const page=await browser.newPage(); const errors=[];
+  const settle=()=>page.evaluate(async()=>{await Promise.all(document.getAnimations().filter(a=>a.effect?.getComputedTiming().iterations!==Infinity).map(a=>a.finished.catch(()=>{})));});
   page.on("pageerror",error=>errors.push(error.message));
   try {
     for(const source of ["live","qianchuan"]) {
       await page.setViewport({width:1440,height:1000});
       await page.goto(url.replace("source=live","source="+source),{waitUntil:"networkidle0"});
-      await page.waitForSelector('[aria-label^="展开 "]');
+      await page.waitForSelector('.performance-host');
+      assert.ok(await page.$eval("#performance-team",el=>el.textContent.includes("环比")));
+      await page.screenshot({path:path.join(OUTPUT,source+"-team-drawer-update.png"),fullPage:true});
       const originalOptions=await page.$eval('select[aria-label="账号"]',el=>[...el.options].map(o=>o.value));
       assert.deepEqual(originalOptions,["",...responses[source].accountOptions.map(a=>String(a.id))]);
       for(const account of responses[source].accountOptions) {
@@ -51,12 +54,12 @@ async function main() {
         const expected=await service.getPerformance({source,productId:1,startDate:"2026-09-05",endDate:"2026-09-11",accountId:account.id});
         assert.deepEqual(selected,expected);
         await page.waitForFunction(()=>document.querySelector("#performance-team")?.getAttribute("aria-busy")==="false");
-        assert.equal(await page.$eval("#performance-team h2",el=>el.textContent),"团队经营表现 · "+selected.streamers.length+" 位主播");
+        assert.equal(await page.$eval("#performance-team h2",el=>el.textContent),"主播核心表现");
         assert.deepEqual(await page.$eval('select[aria-label="账号"]',el=>[...el.options].map(o=>o.value)),originalOptions);
         assert.ok(Object.values(selected.evidenceById).every(e=>e.accountId===account.id));
         const host=selected.streamers.find(r=>r.current);
         if(host) {
-          await page.click('button[aria-label="展开 '+host.name+' 的经营变化"]');
+          await page.click('button[aria-label="查看 '+host.name+' 的主播表现"]');
           await page.waitForSelector(".performance-funnel-period");
           const {performanceMetricView}=await import(require("node:url").pathToFileURL(path.resolve(__dirname,"../frontend/dashboard/src/streamer-comparison/performanceModel.js")).href);
           const key=source==="live"?"exposureCount":"qianchuanExposureCount";
@@ -70,6 +73,9 @@ async function main() {
           assert.ok(await page.$eval(".performance-detail .performance-sources",el=>el.open));
           const names=await page.$$eval(".performance-detail .performance-sources tbody tr",rows=>rows.map(row=>row.cells[1].textContent));
           assert.ok(names.length>0 && names.every(name=>name.includes(account.name)));
+          await page.keyboard.press("Escape");
+          await page.waitForSelector("#streamer-performance-drawer",{hidden:true});
+          assert.equal(await page.evaluate(()=>document.activeElement.classList.contains("performance-host")),true,"drawer returns focus to host");
         }
       }
       const resetPromise=page.waitForResponse(r=>r.url().includes("/performance?")&&!new URL(r.url()).searchParams.has("accountId"));
@@ -77,8 +83,9 @@ async function main() {
       await resetPromise;
       await page.waitForFunction(()=>document.querySelector("#performance-team")?.getAttribute("aria-busy")==="false");
       const target=responses[source].streamers.find(r=>r.name==="邓旋颖") || responses[source].streamers.find(r=>r.current&&r.baseline);
-      await page.click('button[aria-label="展开 '+target.name+' 的经营变化"]');
+      await page.click('button[aria-label="查看 '+target.name+' 的主播表现"]');
       await page.waitForSelector(".performance-period-table");
+      await settle();
       assert.equal(await page.$$eval(".performance-accounts",els=>els.length),0);
       assert.equal(await page.evaluate(()=>document.body.innerText.includes("按账号核对")),false);
       assert.equal(await page.$$eval(".performance-period-table tbody tr",els=>els.length),
@@ -101,6 +108,7 @@ async function main() {
         }
       }
       assert.equal(await page.$$eval(".performance-detail",els=>els.length),1);
+      await page.screenshot({path:path.join(OUTPUT,source+"-drawer-top.png"),fullPage:false});
       await page.$eval(".performance-period-table",el=>el.scrollIntoView());
       await page.screenshot({path:path.join(OUTPUT,source+"-desktop.png"),fullPage:true});
       assert.equal(await page.$eval(".performance-detail .performance-sources",el=>el.open),false);
@@ -113,21 +121,28 @@ async function main() {
         await page.setViewport({width,height:844});
         await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"page overflow at "+width);
+        assert.ok(await page.$eval("#streamer-performance-drawer",el=>{
+          const r=el.getBoundingClientRect();return r.left>=-1 && r.right<=innerWidth+1 && r.height<=innerHeight+1;
+        }),"drawer contained at "+width);
         const scroller=await page.$(".performance-sources [data-table-scroll-area]");
         await page.evaluate(el=>{el.scrollLeft=el.scrollWidth;},scroller);
         await page.evaluate(()=>new Promise(r=>requestAnimationFrame(r)));
         assert.ok(await page.$eval(".performance-detail .performance-sources",el=>
           [...el.querySelectorAll('a[target="_blank"]')].some(a=>a.getBoundingClientRect().width>0)));
-        await page.screenshot({path:path.join(OUTPUT,source+"-"+width+".png"),fullPage:true});
+        await page.screenshot({path:path.join(OUTPUT,source+"-"+width+".png"),fullPage:false});
         await page.evaluate(el=>{el.scrollLeft=0;},scroller);
         if(width===1008){
           await page.evaluate(()=>document.documentElement.classList.add("dark"));
-          await page.screenshot({path:path.join(OUTPUT,source+"-1008-dark.png"),fullPage:true});
+          await page.screenshot({path:path.join(OUTPUT,source+"-1008-dark.png"),fullPage:false});
           await page.evaluate(()=>document.documentElement.classList.remove("dark"));
         }
       }
       await page.click(".performance-detail .performance-sources summary");
       assert.equal(await page.$eval(".performance-detail .performance-sources",el=>el.open),false);
+      await page.keyboard.press("Escape");
+      await page.waitForSelector("#streamer-performance-drawer",{hidden:true});
+      await page.setViewport({width:390,height:844});
+      await page.screenshot({path:path.join(OUTPUT,source+"-team-mobile.png"),fullPage:true});
     }
     assert.deepEqual(errors,[]);
     const report={passed:true,capturedAt:snapshot.capturedAt,checks:["top account auto-query across both sources/all actual accounts; both-period funnel/team/evidence scope; stable options; reset all","real source additive totals","server account field parity unchanged","redundant account table removed","all detail metrics","both-period funnel stages and rates","collapsible account-labelled sources and new-tab links","desktop1440/1008","mobile390/320","source table horizontal scroll","dark1008"],sources:Object.fromEntries(Object.entries(responses).map(([key,data])=>[key,{streamers:data.streamers.length,coverage:data.periodCoverage,fields:Object.keys(data.streamers.find(r=>r.current).current.metrics).length}]))};
