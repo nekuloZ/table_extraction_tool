@@ -3,9 +3,10 @@ import { sheetStatusPresentation } from "@/components/SheetStatusPresentation";
 import { minuteLabel, timeRange } from "@/lib/date";
 import {
   buildSheetTimelinePlacement,
+  buildSheetTimelineAxis,
+  buildSheetTimelineTicks,
   currentTimelineMinute,
-  DATA_SHEET_TIMELINE_LABEL_TICKS,
-  DATA_SHEET_TIMELINE_TICKS,
+  sheetTimelineMinWidth,
   timelinePosition,
 } from "@/sheets/accountTimeline";
 
@@ -60,10 +61,10 @@ function segmentClassName({ selected, tone }) {
   }`;
 }
 
-function timelineTickClassName(index) {
-  const baseClassName = "absolute top-1.5 font-mono text-[11px] tabular-nums";
+function timelineTickClassName(index, count) {
+  const baseClassName = "absolute top-1.5 whitespace-nowrap font-mono text-[11px] tabular-nums";
   if (index === 0) return `${baseClassName} translate-x-0`;
-  if (index === DATA_SHEET_TIMELINE_LABEL_TICKS.length - 1) return `${baseClassName} -translate-x-full`;
+  if (index === count - 1) return `${baseClassName} -translate-x-full`;
   return `${baseClassName} -translate-x-1/2`;
 }
 
@@ -82,16 +83,19 @@ export function AccountSheetTimeline({
   selectedItemRef = null,
 }) {
   const [now, setNow] = useState(() => new Date());
+  const axis = useMemo(() => buildSheetTimelineAxis(rows.flatMap((row) => row.sheets)), [rows]);
+  const { ticks, labelTicks } = useMemo(() => buildSheetTimelineTicks(axis), [axis]);
+  const gridStyle = { gridTemplateColumns: `10rem minmax(${sheetTimelineMinWidth(axis)}px,1fr)` };
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
 
   const currentMinute = useMemo(
-    () => currentTimelineMinute(businessDate, now),
-    [businessDate, now]
+    () => currentTimelineMinute(businessDate, now, axis),
+    [businessDate, now, axis]
   );
-  const currentPosition = timelinePosition(currentMinute);
+  const currentPosition = timelinePosition(currentMinute, axis);
 
   const duplicateAccountNames = useMemo(() => {
     const counts = rows.reduce((result, row) => result.set(row.accountName, (result.get(row.accountName) || 0) + 1), new Map());
@@ -118,37 +122,37 @@ export function AccountSheetTimeline({
         {initialLoading ? <TimelineLoadingState /> : loadError ? <TimelineLoadErrorState onRetry={onRetry} /> : rows.length === 0 ? (
           <p className="px-4 py-6 text-center text-sm text-ed-muted">当天没有可显示的直播数据单。</p>
         ) : (
-          <div className="min-w-[900px]">
-            <div className="sticky top-0 z-30 grid grid-cols-[10rem_minmax(720px,1fr)] border-b border-ed-border bg-ed-surface-soft text-xs font-semibold text-ed-muted">
+          <div style={{ minWidth: `calc(10rem + ${sheetTimelineMinWidth(axis)}px)` }}>
+            <div style={gridStyle} className="sticky top-0 z-30 grid border-b border-ed-border bg-ed-surface-soft text-xs font-semibold text-ed-muted">
               <div className="sticky left-0 z-20 border-r border-ed-border bg-ed-surface-soft px-3 py-1.5">账号</div>
               <div className="relative h-8">
-                {DATA_SHEET_TIMELINE_LABEL_TICKS.map((tick, index) => (
+                {labelTicks.map((tick, index) => (
                   <span
                     key={tick}
-                    className={timelineTickClassName(index)}
-                    style={{ left: `${timelinePosition(tick)}%` }}
+                    className={timelineTickClassName(index, labelTicks.length)}
+                    style={{ left: `${timelinePosition(tick, axis)}%` }}
                   >
-                    {minuteLabel(tick)}
+                    {tick === 2880 ? "次日 24:00" : minuteLabel(tick)}
                   </span>
                 ))}
               </div>
             </div>
 
             {rows.map((row, rowIndex) => (
-              <div key={row.accountKey} className="grid grid-cols-[10rem_minmax(720px,1fr)] border-b border-ed-border last:border-b-0">
+              <div key={row.accountKey} style={gridStyle} className="grid border-b border-ed-border last:border-b-0">
                 <div className="sticky left-0 z-20 flex min-h-12 flex-col justify-center border-r border-ed-border bg-ed-surface px-3 py-1.5">
                   <strong className="truncate text-sm text-ed-ink" title={row.accountName}>{row.accountName}</strong>
                   <span className="mt-0.5 text-xs text-ed-muted">{duplicateAccountNames.has(row.accountName) ? `${row.accountId ? `账号 #${row.accountId}` : row.sheets[0]?.roomName || "历史账号"} · ` : ""}{row.sheets.length} 场</span>
                 </div>
-                <div className="relative min-h-12 bg-ed-surface">
-                  {DATA_SHEET_TIMELINE_TICKS.map((tick) => (
+                <div className="relative min-h-12 bg-ed-surface" style={{ paddingTop: row.sheets.some((sheet) => buildSheetTimelinePlacement(sheet, axis).kind === "proportional") ? 48 : 0 }}>
+                  {ticks.map((tick) => (
                     <i
                       key={tick}
                       aria-hidden="true"
                       className={`absolute inset-y-0 z-0 border-l ${
                         tick % 60 === 0 ? "border-ed-border" : "border-ed-border/45"
                       }`}
-                      style={{ left: `${timelinePosition(tick)}%` }}
+                      style={{ left: `${timelinePosition(tick, axis)}%` }}
                     />
                   ))}
                   {currentPosition !== null ? (
@@ -159,10 +163,10 @@ export function AccountSheetTimeline({
                     />
                   ) : null}
                   {row.sheets.map((sheet) => {
-                    const placement = buildSheetTimelinePlacement(sheet);
+                    const placement = buildSheetTimelinePlacement(sheet, axis);
                     const selected = Number(sheet.id) === Number(selectedId);
                     const status = sheetStatusPresentation(sheet.status, statusMeta);
-                    const detail = [sheet.hostName || "主播未确认", timeRange(sheet), sheet.roomName]
+                    const detail = [sheet.hostName || "主播未确认", placement.kind === "proportional" ? timeRange(sheet) : null, sheet.roomName]
                       .filter(Boolean)
                       .join(" · ");
                     if (placement.kind !== "proportional") {

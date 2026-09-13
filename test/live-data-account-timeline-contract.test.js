@@ -35,8 +35,19 @@ test("直播与千川日视图均使用页面流，时间轴两端刻度不会�
   assert.ok(timeline.includes("translate-x-0"));
   assert.ok(timeline.includes("-translate-x-full"));
   assert.ok(
-    timeline.includes("DATA_SHEET_TIMELINE_LABEL_TICKS.map((tick, index) =>")
+    timeline.includes("labelTicks.map((tick, index) =>")
   );
+});
+
+test("共享时间轴的刻度、卡片、当前红线全部使用相同的动态范围", () => {
+  const timeline = source("sheets", "AccountSheetTimeline.jsx");
+  assert.ok(timeline.includes("buildSheetTimelineAxis(rows.flatMap((row) => row.sheets))"));
+  assert.ok(timeline.includes("buildSheetTimelineTicks(axis)"));
+  assert.ok(timeline.includes("buildSheetTimelinePlacement(sheet, axis)"));
+  assert.ok(timeline.includes("currentTimelineMinute(businessDate, now, axis)"));
+  assert.ok(timeline.includes("timelinePosition(currentMinute, axis)"));
+  assert.ok(timeline.includes("sheetTimelineMinWidth(axis)"));
+  assert.doesNotMatch(timeline, /DATA_SHEET_TIMELINE_/);
 });
 
 test("直播与千川日视图均以账号直播链替代左侧进度卡，并完整展示五个账号", () => {
