@@ -16,7 +16,8 @@
       const keys = [...url.searchParams.keys()];
       if (keys.length !== 1 || keys[0] !== "uid") return null;
       const uid = url.searchParams.get("uid");
-      if (!uid || uid.length > 120 || !/^[A-Za-z0-9_-]+$/.test(uid)) return null;
+      // Buyin page access IDs are opaque and can exceed public account ID lengths.
+      if (!uid || uid.length > 1024 || !/^[A-Za-z0-9_-]+$/.test(uid)) return null;
       return { uid, profileUrl: `https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=${encodeURIComponent(uid)}` };
     } catch (_) {
       return null;

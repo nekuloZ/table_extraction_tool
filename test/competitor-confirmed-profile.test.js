@@ -29,7 +29,7 @@ test("final URL normalizes an optional trailing slash, retaining only exact page
 for (const value of [null, {}, "", `/dashboard/servicehall/daren-profile?uid=1`,
   `${base}?uid=`, `${base}?uid=1&uid=2`, `${base}?uid=1&token=secret`,
   `${base}?uid=1#token`, `${base}?uid=a%20b`, `${base}?uid=../bad`,
-  `${base}/wrong?uid=1`, `${base}?uid=${"a".repeat(121)}`,
+  `${base}/wrong?uid=1`, `${base}?uid=${"a".repeat(1025)}`,
   base.replace("https:", "http:") + "?uid=1",
   base.replace("buyin.jinritemai.com", "buyin.jinritemai.com.evil.test") + "?uid=1",
   base.replace("https://", "https://user:secret@") + "?uid=1",
@@ -48,6 +48,20 @@ test("same source is usable as browser global without Node require", () => {
 test("confirmed metadata keeps distinct page and account identifiers", () => {
   assert.deepEqual(normalize(valid), valid);
 });
+
+for (const length of [263, 1024]) {
+  test(`opaque page UID length ${length} works in browser and server normalization`, () => {
+    const pageUid = "a".repeat(length);
+    const profileUrl = `${base}?uid=${pageUid}`;
+    assert.equal(parse(profileUrl).uid, pageUid);
+    assert.deepEqual(normalize({ ...valid, pageUid, profileUrl }), { ...valid, pageUid, profileUrl });
+    const context = vm.createContext({ URL });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../extensions/qianchuan-material-capture/competitor-profile-url.js"), "utf8"), context);
+    assert.equal(context.CompetitorProfileUrl.parsePersistentProfileUrl(profileUrl).uid, pageUid);
+    assert.throws(() => normalize({ ...valid, pageUid, profileUrl, canonicalPlatformUid: "a".repeat(121) }),
+      { code: "CONFIRMED_PROFILE_IDENTITY_MISSING" });
+  });
+}
 
 test("normalization rejects identity gaps rather than guessing by name", () => {
   for (const input of [null, {}, { ...valid, pageUid: "other" }, { ...valid, canonicalPlatformUid: "" }, { ...valid, targetKind: "unknown" }, { ...valid, name: "" }]) {
