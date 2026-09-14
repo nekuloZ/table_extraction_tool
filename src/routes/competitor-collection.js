@@ -3,6 +3,34 @@ const express = require("express");
 function createCompetitorCollectionRouter({ service, readModel = null }) {
   const router = express.Router();
 
+  router.post("/profile-confirmations", async (req, res, next) => {
+    try {
+      res.status(201).json({ data: await service.createNewProfileConfirmation(req.body || {}) });
+    } catch (error) { next(error); }
+  });
+
+  router.post("/targets/confirmed", async (req, res, next) => {
+    try {
+      const body = req.body || {};
+      if (!body.target || !body.confirmation || Object.keys(body).some(key => !["target", "confirmation"].includes(key))) {
+        return res.status(400).json({ error: "需要目标信息和确认结果引用" });
+      }
+      res.status(201).json({ data: await service.createWatchTargetFromConfirmation(body.target, body.confirmation) });
+    } catch (error) { next(error); }
+  });
+
+  router.post("/targets/:id/profile-confirmations", async (req, res, next) => {
+    try {
+      res.status(201).json({ data: await service.createTargetProfileConfirmation(req.params.id, req.body || {}) });
+    } catch (error) { next(error); }
+  });
+
+  router.post("/targets/:id/profile", async (req, res, next) => {
+    try {
+      res.json({ data: await service.saveTargetProfile(req.params.id, req.body || {}) });
+    } catch (error) { next(error); }
+  });
+
   router.get("/dashboard", async (req, res, next) => {
     try {
       if (!readModel) throw new Error("dashboard read model unavailable");

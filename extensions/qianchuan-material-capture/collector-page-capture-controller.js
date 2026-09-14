@@ -1,10 +1,11 @@
 // 同行任务页面执行器：封装 Buyin/Compass 的 DOM 采集、身份桥接与详情页跳转。
 // 任务领取、终端会话和服务端回传仍由 collector-task-runner 负责。
 (function initCollectorPageCaptureController(root, factory) {
-  const api = factory();
+  const api = factory(typeof module === "object" && module.exports
+    ? require("./competitor-profile-url") : root.CompetitorProfileUrl);
   if (typeof module === "object" && module.exports) module.exports = api;
   root.CollectorPageCaptureController = api;
-})(typeof globalThis === "object" ? globalThis : self, function createCollectorPageCaptureControllerApi() {
+})(typeof globalThis === "object" ? globalThis : self, function createCollectorPageCaptureControllerApi(profileUrlContract) {
   function create(dependencies = {}) {
     const {
       attachDebugger,
@@ -902,8 +903,109 @@
       }
     }
 
-    async function captureCollectorTaskForTab(tab, task, pageRoute) {
+    async function confirmProfileForLookup(tab, lookup, pageRoute) {
+      const expected = lookup.expectedIdentity || {};
+      const reject = (code, message) => Object.assign(new Error(message), { code });
+      if (lookup.purpose !== "profile_confirmation" || !expected.canonicalPlatformUid
+        || !["creator", "enterprise"].includes(expected.targetKind)) {
+        throw reject("PROFILE_CONFIRMATION_IDENTITY_MISMATCH", "缺少明确的目标身份");
+      }
+      const route = expected.targetKind === "creator" ? "buyin" : "compass";
+      if (route !== pageRoute) throw reject("PROFILE_PAGE_UNAVAILABLE", "当前页面与目标类型不符");
+      const task = { target: { sourceType: route, targetKind: expected.targetKind,
+        douyinAccountId: expected.canonicalPlatformUid, name: lookup.accountName } };
+      let entryUrl, expectedPageUid, detailTab;
       await ensureCollectorContentScript(tab);
+      if (route === "buyin") {
+        await ensureBuyinIdentityMainBridge(tab);
+        const response = await sendTabMessage(tab.id, { type: collectorTaskCaptureMessage, payload: { task } });
+        const selected = response?.data?.capture?.payload?.selectedItem;
+        if (!response?.ok || response.data?.capture?.kind !== "search_list" || !selected
+          || ![selected.douyinAccountId, selected.awemeId].includes(expected.canonicalPlatformUid)) {
+          throw reject("PROFILE_CONFIRMATION_IDENTITY_MISMATCH", "搜索结果未能精确确认目标账号");
+        }
+        const page = profileUrlContract.parsePersistentProfileUrl(selected.profileUrl);
+        if (!page || page.uid !== selected.uid) throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "搜索结果主页不一致");
+        entryUrl = page.profileUrl;
+        expectedPageUid = page.uid;
+      } else {
+        await ensureCompassIdentityMainBridge(tab);
+        const resolved = await resolveCompassDetailProfileUrl(tab, async () => {
+          const response = await sendTabMessage(tab.id, { type: "COLLECTOR_TASK_OPEN_COMPASS_DETAIL", payload: { task } });
+          if (!response?.ok || response.data?.errorCode
+            || response.data?.detail?.rankRecord?.canonicalPlatformUid !== expected.canonicalPlatformUid) {
+            throw reject("PROFILE_CONFIRMATION_IDENTITY_MISMATCH", "罗盘未能精确确认目标账号");
+          }
+          return { detail: response.data.detail, clickTarget: response.data.clickTarget || {} };
+        });
+        entryUrl = resolved.profileUrl;
+        const entry = new URL(entryUrl);
+        const page = profileUrlContract.parsePersistentProfileUrl(entry.searchParams.get("target_url") || entryUrl);
+        if (!page) throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "详情入口没有明确的最终主页");
+        expectedPageUid = page.uid;
+      }
+      try {
+        detailTab = await chrome.tabs.create({ url: entryUrl, active: false, windowId: tab.windowId });
+        const ready = await waitForCompassDetailProfileTab(detailTab.id);
+        const page = profileUrlContract.parsePersistentProfileUrl(ready.url);
+        if (!page || (expectedPageUid && expectedPageUid !== page.uid)) {
+          throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "最终主页与定位结果不一致");
+        }
+        await ensureCollectorContentScript(ready);
+        const response = await sendTabMessage(ready.id, { type: "BUYIN_PROFILE_METADATA_READ", payload: { expectedPageUid: page.uid } });
+        if (!response?.ok) throw reject(response?.code || "PROFILE_METADATA_NOT_READY", response?.error || "主页资料未加载");
+        const metadata = response.data || {};
+        if (metadata.pageUid !== page.uid || metadata.profileUrl !== page.profileUrl) {
+          throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "资料读取期间主页发生变化");
+        }
+        return { ...metadata, targetKind: expected.targetKind, canonicalPlatformUid: expected.canonicalPlatformUid,
+          douyinAccountId: expected.targetKind === "creator" ? expected.canonicalPlatformUid : "" };
+      } finally {
+        if (detailTab?.id) await chrome.tabs.remove(detailTab.id).catch(() => {});
+      }
+    }
+
+    async function captureDirectProfileTask(tab, task) {
+      const target = collectorTaskTarget(task);
+      const saved = target.confirmedProfile;
+      const expected = profileUrlContract?.parsePersistentProfileUrl(saved?.profileUrl);
+      const fail = (code, message) => ({ failure: { status: "failed", errorCode: code, errorMessage: message } });
+      if (!expected || !saved.profileUid || !saved.canonicalPlatformUid
+        || saved.targetKind !== target.targetKind || saved.canonicalPlatformUid !== target.canonicalPlatformUid) {
+        return fail("PROFILE_DIRECT_INVALID_SNAPSHOT", "主页资料快照无效，请更新资料后重试");
+      }
+      // Check the current browser URL, not the tab URL captured before navigation.
+      const current = await chrome.tabs.get(tab.id);
+      if (profileUrlContract.parsePersistentProfileUrl(current.url)?.uid !== expected.uid) {
+        return fail("PROFILE_DIRECT_PAGE_MISMATCH", "当前页面与保存的主页不符，请更新资料");
+      }
+      const verifyPage = async () => {
+        const response = await sendTabMessage(tab.id, {
+          type: "BUYIN_PROFILE_METADATA_READ", payload: { expectedPageUid: expected.uid },
+        });
+        return response?.ok === true && response.data?.pageUid === expected.uid
+          && profileUrlContract.parsePersistentProfileUrl(response.data?.profileUrl)?.uid === expected.uid;
+      };
+      if (!await verifyPage()) return fail("PROFILE_DIRECT_PAGE_MISMATCH", "主页不可用或已变化，请更新资料");
+      const response = await sendTabMessage(tab.id, {
+        type: collectorTaskCaptureMessage,
+        payload: { task: { ...task, target: { ...target, sourceType: "buyin" } },
+          profile: { uid: expected.uid, profileUrl: expected.profileUrl } },
+      });
+      if (!response?.ok) return fail("PROFILE_DIRECT_CAPTURE_FAILED", response?.error || "主页采集失败");
+      const capture = response.data || {};
+      if (capture.loginRequired || capture.errorCode) return { failure: collectorTaskFailure(capture) };
+      if (capture.capture?.kind !== "profile_detail") return fail("PROFILE_DIRECT_DETAIL_REQUIRED", "主页未返回详情，未回退搜索");
+      if (!await verifyPage()) return fail("PROFILE_DIRECT_PAGE_MISMATCH", "采集过程中主页已变化，结果未提交");
+      const history = capture.capture.payload?.sceneTable || {};
+      if (history.completeness !== "complete") return { failure: collectorHistoryIncompleteFailure(task, history) };
+      return { resultSnapshot: collectorBuyinResultSnapshot(task, {}, capture),
+        evidenceSnapshot: { pageRoute: "buyin", pageUrl: expected.profileUrl, capturedAt: new Date().toISOString() } };
+    }
+
+    async function captureCollectorTaskForTab(tab, task, pageRoute) {
+        await ensureCollectorContentScript(tab);
+        if (collectorTaskTarget(task).confirmedProfile) return captureDirectProfileTask(tab, task);
       const effectiveTask = collectorTaskWithPageSourceType(task, pageRoute);
       if (pageRoute === "buyin") {
         const outcome = await captureBuyinCollectorTask(tab, effectiveTask);
@@ -927,7 +1029,9 @@
       };
     }
 
-    return {
+      return {
+        confirmProfileForLookup,
+        supportsDirectProfile: () => typeof profileUrlContract?.parsePersistentProfileUrl === "function",
       captureBuyinCollectorTask,
       captureCollectorTaskForTab,
       collectorTaskFailure,

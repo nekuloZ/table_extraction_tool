@@ -5,6 +5,7 @@ if (typeof importScripts === "function") {
   importScripts("capture-executor-controller.js");
   importScripts("capture-upload-controller.js");
   importScripts("collector-task-runner.js");
+  importScripts("competitor-profile-url.js");
   importScripts("collector-page-capture-controller.js");
   importScripts("browser-capture-controller.js");
   importScripts("browser-session-context.js");
@@ -99,7 +100,7 @@ const LIVE_DASHBOARD_FINALIZE_LAST_RUN_KEY = "liveDashboardFinalizeLastRun";
 const LIVE_DASHBOARD_FINALIZE_ALARM_NAME = "live-dashboard-structured-finalize";
 const LIVE_DASHBOARD_FINALIZE_PERIOD_MINUTES = 1;
 const LIVE_DASHBOARD_BRIDGE_UPLOAD_INTERVAL_MS = 30 * 1000;
-const CONTENT_SCRIPT_FILES = ["content-page-state.js", "capture-lab-page-adapter.js", "live-dashboard-page-adapter.js", "competitor-page-message-controller.js", "competitor-category-page-adapter.js", "compass-competitor-page-adapter.js", "buyin-candidate-page-adapter.js", "buyin-search-page-adapter.js", "buyin-profile-page-adapter.js", "buyin-capture-coordinator.js", "content-script.js"];
+const CONTENT_SCRIPT_FILES = ["content-page-state.js", "capture-lab-page-adapter.js", "live-dashboard-page-adapter.js", "competitor-page-message-controller.js", "competitor-category-page-adapter.js", "compass-competitor-page-adapter.js", "buyin-candidate-page-adapter.js", "buyin-search-page-adapter.js", "competitor-profile-url.js", "buyin-profile-page-adapter.js", "buyin-capture-coordinator.js", "content-script.js"];
 const COMPASS_IDENTITY_MAIN_BRIDGE_FILE = "compass-identity-main-bridge.js";
 const BUYIN_IDENTITY_MAIN_BRIDGE_FILE = "buyin-identity-main-bridge.js";
 const CONTENT_SCRIPT_READY_MESSAGE = "QIANCHUAN_CAPTURE_SCRIPT_PING";
@@ -277,6 +278,8 @@ function collectorTaskFailure(capture = {}) {
 }
 
 const collectorTaskRunner = CollectorTaskRunner.create({
+  supportsDirectProfile: () => collectorPageCaptureController.supportsDirectProfile?.() === true,
+  confirmProfileForLookup: (tab, lookup, pageRoute) => collectorPageCaptureController.confirmProfileForLookup(tab, lookup, pageRoute),
   BrowserSessionContext,
   TerminalSessionPageEvidence,
   captureBuyinCollectorTask,

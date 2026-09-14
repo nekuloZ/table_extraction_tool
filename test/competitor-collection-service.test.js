@@ -65,6 +65,7 @@ function createRepository() {
       if (!row || row.status !== "claimed" || row.executor_device_id !== input.deviceId || row.claim_token !== input.claimToken) return null;
       row.status = "succeeded";
       row.candidates = input.candidates;
+      row.confirmed_profile = input.confirmedProfile;
       row.completed_at = "2026-08-05T04:06:00.000Z";
       return row;
     },
@@ -776,6 +777,79 @@ test("企业号查询由服务端排队、终端领取，并只返回可人工�
   });
   assert.equal(replayed.status, "succeeded");
   assert.deepEqual(replayed.candidates.map((candidate) => candidate.canonicalPlatformUid), ["uid-1", "uid-2"]);
+});
+
+test("final profile completion requires server expectation and exact identity", async () => {
+  const { repository, service, session } = await setup();
+  const created = await service.createIdentityLookup({
+    requestId: "final-profile", accountName: "目标", collectionSessionId: session.id,
+  });
+  const context = { collectionSessionId: session.id, installationId: DEVICE_ID,
+    deviceCredential: "credential-1", protocolVersion: 3 };
+  const claimed = await service.claimNextIdentityLookup(context);
+  const input = { ...context, claimToken: claimed.claimToken };
+  const profile = { name: "目标", targetKind: "creator", canonicalPlatformUid: "dy-1",
+    pageUid: "page-1", profileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=page-1" };
+  const row = repository.identityLookups.get(created.id);
+  await assert.rejects(service.completeIdentityLookup(created.id, { ...input, confirmedProfile: profile }),
+    { code: "UNEXPECTED_PROFILE_CONFIRMATION" });
+  row.expected_profile_identity = { targetKind: "creator", canonicalPlatformUid: "dy-1" };
+  await assert.rejects(service.completeIdentityLookup(created.id, { ...input, candidates: [{ name: "目标", canonicalPlatformUid: "dy-1" }] }),
+    { code: "PROFILE_CONFIRMATION_REQUIRED" });
+  await assert.rejects(service.completeIdentityLookup(created.id, { ...input, confirmedProfile: { ...profile, canonicalPlatformUid: "other" } }),
+    { code: "PROFILE_CONFIRMATION_IDENTITY_MISMATCH" });
+  await assert.rejects(service.completeIdentityLookup(created.id, { ...input, claimToken: "old", confirmedProfile: profile }),
+    { code: "STALE_IDENTITY_LOOKUP_CLAIM" });
+  assert.equal(row.status, "claimed");
+  assert.equal(row.confirmed_profile, undefined);
+  await service.completeIdentityLookup(created.id, { ...input, confirmedProfile: profile });
+  assert.equal(row.status, "succeeded");
+  assert.equal(row.confirmed_profile.pageUid, "page-1");
+  await service.completeIdentityLookup(created.id, { ...input, confirmedProfile: { ...profile, name: "replay" } });
+  assert.equal(row.confirmed_profile.name, "目标");
+});
+
+test("first confirmed target uses category validation and reference-only save", async () => {
+  const { repository, service, session } = await setup();
+  const calls = [];
+  repository.createConfirmedWatchTarget = async (target, confirmation) => { calls.push({ target, confirmation }); return { targetId: 100 }; };
+  assert.deepEqual(await service.createWatchTargetFromConfirmation(targetInput(session.id), { lookupId: 4, expectedRevision: 0 }), { targetId: 100 });
+  assert.deepEqual(calls[0].confirmation, { lookupId: 4, expectedRevision: 0 });
+  assert.equal(calls[0].target.collectionSessionId, session.id);
+  await assert.rejects(service.createWatchTargetFromConfirmation(targetInput(session.id),
+    { lookupId: 4, expectedRevision: 0, profileUrl: "https://example.com" }), { code: "INVALID_PROFILE_SAVE_INPUT" });
+  assert.equal(calls.length, 1);
+});
+
+test("direct collection requires both terminal and plugin direct capabilities", async () => {
+  const { repository, service, session } = await setup();
+  const calls = [];
+  repository.claimNextCollectionRun = async input => { calls.push(input); return null; };
+  const context = { collectionSessionId: session.id, installationId: DEVICE_ID,
+    deviceCredential: "credential-1", protocolVersion: 3 };
+  const capability = ["competitor-profile-direct-v1"];
+  for (const options of [{}, { terminalCapabilities: capability }, { pluginCapabilities: capability },
+    { terminalCapabilities: capability, pluginCapabilities: "competitor-profile-direct-v1" },
+    { terminalCapabilities: capability, pluginCapabilities: ["competitor-profile-confirmation-v1"] },
+    { terminalCapabilities: capability, pluginCapabilities: capability }]) {
+    await service.claimNextRun({ ...context, ...options });
+  }
+  assert.deepEqual(calls.map(call => call.supportsDirectProfile), [false, false, false, false, false, true]);
+});
+
+test("profile confirmation capability requires both terminal and executing plugin reports", async () => {
+  const { repository, service, session } = await setup();
+  const calls = [];
+  repository.claimNextIdentityLookup = async input => { calls.push(input); return null; };
+  const context = { collectionSessionId: session.id, installationId: DEVICE_ID,
+    deviceCredential: "credential-1", protocolVersion: 3 };
+  const capability = ["competitor-profile-confirmation-v1"];
+  for (const options of [{}, { terminalCapabilities: capability }, { pluginCapabilities: capability },
+    { terminalCapabilities: capability, pluginCapabilities: "competitor-profile-confirmation-v1" },
+    { terminalCapabilities: capability, pluginCapabilities: capability }]) {
+    await service.claimNextIdentityLookup({ ...context, ...options });
+  }
+  assert.deepEqual(calls.map(call => call.supportsProfileConfirmation), [false, false, false, false, true]);
 });
 
 test("读取企业号查询时由服务端主动标记过期，工作台可以直接重新查询", async () => {

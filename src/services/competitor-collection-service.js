@@ -1,4 +1,5 @@
 const { toShanghaiDate } = require("../db/time");
+const { normalizeLookupProfileConfirmation } = require("../domain/competitor-confirmed-profile");
 const collectionPresentation = require("./competitor-collection-presentation");
 const {
   validateCollectionResultSnapshot,
@@ -286,7 +287,8 @@ function createCompetitorCollectionService({
         throw new Error("competitor profile import service is unavailable");
       }
       await competitorService.importPayload(
-        projectionPayloadForCollectionRun(run, run.result_snapshot || run.resultSnapshot || {})
+        projectionPayloadForCollectionRun(run, run.result_snapshot || run.resultSnapshot || {}),
+        (run.target_snapshot || run.targetSnapshot || {}).confirmedProfile || null
       );
       const saved = await repository.finishCollectionRunProjection({
         runId,
@@ -360,7 +362,7 @@ function createCompetitorCollectionService({
       await expireIdentityLookups();
       const existing = await repository.getIdentityLookupByRequestId(requestId);
       if (existing) {
-        if (Number(existing.collection_session_id) !== collectionSessionId || rowText(existing, "account_name") !== accountName) {
+        if (existing.expected_profile_identity || Number(existing.collection_session_id) !== collectionSessionId || rowText(existing, "account_name") !== accountName) {
           throw collectionError("查询请求与原始输入不一致，请重新查询", 409, "IDENTITY_LOOKUP_REQUEST_CONFLICT");
         }
         return serializeIdentityLookup(existing);
@@ -372,6 +374,23 @@ function createCompetitorCollectionService({
         expiresAt: new Date(now().getTime() + 30 * 60 * 1000).toISOString(),
       });
       return serializeIdentityLookup(created);
+    },
+
+    // Internal: the selected identity is only an expectation, never a confirmed result.
+    async createNewProfileConfirmation(input = {}) {
+      const requestId = normalizeText(input.requestId);
+      const accountName = normalizeText(input.accountName);
+      const canonicalPlatformUid = normalizeText(input.canonicalPlatformUid);
+      const collectionSessionId = positiveInteger(input.collectionSessionId, "采集会话");
+      if (![requestId, accountName, canonicalPlatformUid].every(value => value && value.length <= 120)
+        || !["creator", "enterprise"].includes(input.targetKind)
+        || Object.keys(input).some(key => !["requestId", "accountName", "canonicalPlatformUid", "collectionSessionId", "targetKind"].includes(key))) {
+        throw collectionError("请提供明确的账号身份后重新确认", 409, "INVALID_PROFILE_CONFIRMATION_INPUT");
+      }
+      return serializeIdentityLookup(await repository.createNewProfileConfirmation({
+        requestId, accountName, collectionSessionId,
+        expectedIdentity: { targetKind: input.targetKind, canonicalPlatformUid },
+      }));
     },
 
     async getIdentityLookup(id) {
@@ -389,6 +408,10 @@ function createCompetitorCollectionService({
         deviceId: context.device.id,
         collectionSessionId: session.id,
         claimTtlSeconds,
+        supportsProfileConfirmation: Array.isArray(input.terminalCapabilities)
+          && input.terminalCapabilities.includes("competitor-profile-confirmation-v1")
+          && Array.isArray(input.pluginCapabilities)
+          && input.pluginCapabilities.includes("competitor-profile-confirmation-v1"),
       });
       return serializeIdentityLookup(lookup, { includeClaimToken: true });
     },
@@ -409,11 +432,13 @@ function createCompetitorCollectionService({
         claimToken,
         status: "succeeded",
       })) return serializeIdentityLookup(current);
+      const confirmedProfile = normalizeLookupProfileConfirmation(current, input.confirmedProfile);
       const saved = await repository.completeIdentityLookup({
         id: lookupId,
         deviceId: context.device.id,
         claimToken,
-        candidates: normalizeIdentityCandidates(input.candidates),
+        candidates: confirmedProfile ? [] : normalizeIdentityCandidates(input.candidates),
+        confirmedProfile,
       });
       if (!saved) {
         const settled = await repository.getIdentityLookup(lookupId);
@@ -633,6 +658,15 @@ function createCompetitorCollectionService({
       return { ...serializeCollectionSession(result.session), confirmation: { outcome: result.outcome } };
     },
 
+    async createTargetProfileConfirmation(id, input = {}) {
+      const targetId = positiveInteger(id, "同行目标 ID");
+      const requestId = normalizeText(input.requestId);
+      if (!requestId || requestId.length > 120 || Object.keys(input).some(key => key !== "requestId")) {
+        throw collectionError("请重新发起资料确认", 409, "INVALID_PROFILE_CONFIRMATION_INPUT");
+      }
+      return serializeIdentityLookup(await repository.createTargetProfileConfirmation({ targetId, requestId }));
+    },
+
     async listWatchTargets({ includeDeleted = false } = {}) {
       return (await repository.listCollectionWatchTargets({ includeDeleted })).map(serializeWatchTarget);
     },
@@ -649,6 +683,37 @@ function createCompetitorCollectionService({
         }
         throw error;
       }
+    },
+
+    // Internal until final-page reporting and old projection guards are ready.
+    // Save only a server-confirmed lookup reference, never client profile metadata.
+    async createWatchTargetFromConfirmation(input = {}, confirmation = {}) {
+      const lookupId = positiveInteger(confirmation.lookupId, "主页确认结果 ID");
+      if (!Number.isSafeInteger(confirmation.expectedRevision) || confirmation.expectedRevision < 0
+        || Object.keys(confirmation).some(key => !["lookupId", "expectedRevision"].includes(key))) {
+        throw collectionError("确认结果或版本不正确", 409, "INVALID_PROFILE_SAVE_INPUT");
+      }
+      const target = normalizeWatchTargetInput(input);
+      const session = await requireCollectionSession(target.collectionSessionId, { requireReady: true });
+      const normalizedTarget = await bindTargetCategoryToSession(target, session);
+      try {
+        return await repository.createConfirmedWatchTarget(normalizedTarget, { lookupId, expectedRevision: confirmation.expectedRevision });
+      } catch (error) {
+        if (error?.code === "23505") throw collectionError("该账号已有同行目标，请更新原目标", 409, "duplicate_competitor_target");
+        throw error;
+      }
+    },
+
+    async saveTargetProfile(id, input = {}) {
+      const targetId = positiveInteger(id, "同行目标 ID");
+      const lookupId = positiveInteger(input.lookupId, "主页确认结果 ID");
+      if (!Object.prototype.hasOwnProperty.call(input, "expectedProfileUid")
+        || !Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0
+        || Object.keys(input).some(key => !["lookupId", "expectedProfileUid", "expectedRevision"].includes(key))) {
+        throw collectionError("只可提交确认结果与资料版本，请刷新后重试", 409, "INVALID_PROFILE_SAVE_INPUT");
+      }
+      return repository.saveConfirmedTargetProfile({ targetId, lookupId,
+        expectedProfileUid: input.expectedProfileUid, expectedRevision: input.expectedRevision });
     },
 
     async updateWatchTarget(id, input = {}) {
@@ -827,9 +892,11 @@ function createCompetitorCollectionService({
       return serializeCollectionRun(created);
     },
 
-    async claimNextRun(input = {}) {
-      const { session, context } = await requireAuthorizedTerminalSessionContext(input);
-      const claimed = await repository.claimNextCollectionRun({
+      async claimNextRun(input = {}) {
+        const { session, context } = await requireAuthorizedTerminalSessionContext(input);
+        const claimed = await repository.claimNextCollectionRun({
+          supportsDirectProfile: [input.terminalCapabilities, input.pluginCapabilities]
+            .every(capabilities => Array.isArray(capabilities) && capabilities.includes("competitor-profile-direct-v1")),
         deviceId: context.device.id,
         collectionSessionId: session.id,
         claimTtlSeconds,

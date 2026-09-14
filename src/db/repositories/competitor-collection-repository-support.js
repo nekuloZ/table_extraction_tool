@@ -73,6 +73,10 @@ function collectionTargetSelect(whereClause = "") {
   return `
     SELECT
       target.*,
+      profile.uid AS profile_uid,
+      profile.metadata_revision::text AS profile_revision,
+      profile.profile_url AS confirmed_profile_url,
+      profile.avatar AS confirmed_profile_avatar,
       session.label AS collection_session_label,
       CASE
         WHEN session.status = 'ready'
@@ -91,6 +95,7 @@ function collectionTargetSelect(whereClause = "") {
       device.status AS session_device_status,
       device.last_seen_at AS session_device_last_seen_at
     FROM competitor_watch_targets target
+    LEFT JOIN competitor_profiles profile ON profile.uid = target.confirmed_profile_uid
     LEFT JOIN competitor_collection_sessions session
       ON session.id = target.collection_session_id
     LEFT JOIN browser_session_devices device

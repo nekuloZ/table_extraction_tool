@@ -172,7 +172,10 @@ test("领取按采集会话串行并写入 run 级 claim token", async () => {
       assert.match(statement, /run\.claim_deadline_at > \$3::timestamptz/i);
       assert.match(statement, /run\.trigger_type = 'scheduled'/i);
       assert.match(statement, /claim_token = md5/i);
-      assert.match(statement, /FOR UPDATE OF run SKIP LOCKED/i);
+      assert.match(statement, /FOR UPDATE OF target SKIP LOCKED/i);
+      assert.match(statement, /profile.uid = target.confirmed_profile_uid/i);
+      assert.match(statement, /target.collection_session_id = run.collection_session_id/i);
+      assert.match(statement, /jsonb_build_object\('confirmedProfile', candidate.confirmed_profile_snapshot\)/i);
       return { rows: [{ id: 82 }] };
     }
     if (statement.startsWith("SELECT run.*")) return { rows: [{ id: 82, status: "claimed", executor_device_id: "device-1", claim_token: "token-a" }] };
@@ -214,7 +217,7 @@ test("企业号查询领取和过期回收以 PostgreSQL 数据库时钟为准",
       assert.deepEqual(params, []);
       return { rows: [] };
     }
-    if (statement.startsWith("SELECT id FROM competitor_identity_lookups")) {
+    if (statement.startsWith("SELECT id, expected_profile_identity FROM competitor_identity_lookups")) {
       assert.match(statement, /expires_at > NOW\(\)/i);
       assert.deepEqual(params, [6]);
       return { rows: [{ id: 44 }] };

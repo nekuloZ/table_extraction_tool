@@ -112,7 +112,7 @@ function serializeCollectionSession(row) {
 function serializeWatchTarget(row) {
   if (!row) return null;
   const targetKind = rowText(row, "target_kind", "targetKind");
-  return { id: rowNumber(row, "id"), douyinAccountId: rowText(row, "douyin_account_id", "douyinAccountId"), canonicalPlatformUid: rowText(row, "canonical_platform_uid", "canonicalPlatformUid") || rowText(row, "douyin_account_id", "douyinAccountId"), name: rowText(row, "name", "targetName") || rowText(row, "target_name", "targetName"), targetKind, platformCategoryPath: row.platform_category_path || row.platformCategoryPath || {}, analysisSegment: rowText(row, "analysis_segment", "analysisSegment"), collectionSessionId: rowNumber(row, "collection_session_id", "collectionSessionId"), collectionSessionLabel: rowText(row, "collection_session_label", "collectionSessionLabel"), collectionSessionStatus: rowText(row, "collection_session_status", "collectionSessionStatus"), pageRoute: targetKind ? pageRouteForTargetKind(targetKind) : "", deletedAt: row.deleted_at || row.deletedAt || null, createdAt: row.created_at || row.createdAt || null, updatedAt: row.updated_at || row.updatedAt || null };
+  return { confirmedProfile: row.profile_uid ? { profileUid: row.profile_uid, revision: String(row.profile_revision), profileUrl: row.confirmed_profile_url || "", avatar: row.confirmed_profile_avatar || "" } : null, id: rowNumber(row, "id"), douyinAccountId: rowText(row, "douyin_account_id", "douyinAccountId"), canonicalPlatformUid: rowText(row, "canonical_platform_uid", "canonicalPlatformUid") || rowText(row, "douyin_account_id", "douyinAccountId"), name: rowText(row, "name", "targetName") || rowText(row, "target_name", "targetName"), targetKind, platformCategoryPath: row.platform_category_path || row.platformCategoryPath || {}, analysisSegment: rowText(row, "analysis_segment", "analysisSegment"), collectionSessionId: rowNumber(row, "collection_session_id", "collectionSessionId"), collectionSessionLabel: rowText(row, "collection_session_label", "collectionSessionLabel"), collectionSessionStatus: rowText(row, "collection_session_status", "collectionSessionStatus"), pageRoute: targetKind ? pageRouteForTargetKind(targetKind) : "", deletedAt: row.deleted_at || row.deletedAt || null, createdAt: row.created_at || row.createdAt || null, updatedAt: row.updated_at || row.updatedAt || null };
 }
 
 function serializeCollectionRun(row, { includeClaimToken = false } = {}) {
@@ -132,6 +132,12 @@ function serializeIdentityLookup(row, { includeClaimToken = false } = {}) {
   if (!row) return null;
   const serialized = { id: rowNumber(row, "id"), requestId: rowText(row, "request_id", "requestId"), collectionSessionId: rowNumber(row, "collection_session_id", "collectionSessionId"), accountName: rowText(row, "account_name", "accountName"), status: rowText(row, "status"), candidates: Array.isArray(row.candidates) ? row.candidates : [], errorCode: rowText(row, "error_code", "errorCode") || null, errorMessage: rowText(row, "error_message", "errorMessage") || null, expiresAt: row.expires_at || row.expiresAt || null, completedAt: row.completed_at || row.completedAt || null, createdAt: row.created_at || row.createdAt || null, updatedAt: row.updated_at || row.updatedAt || null };
   if (includeClaimToken) serialized.claimToken = rowText(row, "claim_token", "claimToken");
+  if (row.expected_profile_identity) {
+    serialized.purpose = "profile_confirmation";
+    serialized.watchTargetId = rowNumber(row, "watch_target_id");
+    serialized.expectedIdentity = row.expected_profile_identity;
+    serialized.confirmedProfile = row.confirmed_profile || null;
+  }
   return serialized;
 }
 

@@ -24,7 +24,7 @@ function compassClickTarget() {
   };
 }
 
-test("罗盘详情直接跳到 Buyin 达人主页时，不依赖旧详情接口回包", async () => {
+for (const finalConfirmation of [false, true]) test(`罗盘详情直达主页，finalConfirmation=${finalConfirmation}`, async () => {
   const compassUrl = "https://compass.jinritemai.com/shop/chance/rank-talent";
   const detailUrl = "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=v2_direct";
   const tabs = new Map([[1, { id: 1, windowId: 9, status: "complete", url: compassUrl }]]);
@@ -78,12 +78,13 @@ test("罗盘详情直接跳到 Buyin 达人主页时，不依赖旧详情接口�
         return {
           ok: true,
           data: {
-            detail: { profile: { name: "华强北高速吹风机源头工厂" } },
+            detail: { profile: { name: "华强北高速吹风机源头工厂" }, rankRecord: { canonicalPlatformUid: "author-1" } },
             clickTarget: compassClickTarget(),
           },
         };
       }
       if (message.type === "BUYIN_COMPETITOR_CAPTURE") {
+        assert.equal(finalConfirmation, false, "final confirmation must not capture live history");
         return {
           ok: true,
           data: {
@@ -95,11 +96,26 @@ test("罗盘详情直接跳到 Buyin 达人主页时，不依赖旧详情接口�
           },
         };
       }
+      if (message.type === "BUYIN_PROFILE_METADATA_READ") {
+        assert.equal(message.payload.expectedPageUid, "v2_direct");
+        return { ok: true, data: { pageUid: "v2_direct", profileUrl: detailUrl, name: "最终主页名称", avatar: "" } };
+      }
       throw new Error("unexpected message: " + message.type);
     },
     wait: () => new Promise((resolve) => setTimeout(resolve, 1)),
   });
 
+  if (finalConfirmation) {
+    const result = await controller.confirmProfileForLookup(tabs.get(1), {
+      purpose: "profile_confirmation", accountName: "华强北高速吹风机源头工厂",
+      expectedIdentity: { targetKind: "enterprise", canonicalPlatformUid: "author-1" },
+    }, "compass");
+    assert.deepEqual(result, { pageUid: "v2_direct", profileUrl: detailUrl, name: "最终主页名称",
+      avatar: "", targetKind: "enterprise", canonicalPlatformUid: "author-1", douyinAccountId: "" });
+    assert.equal(tabs.has(3), false, "owned detail tab closed");
+    assert.equal(tabs.has(1), true, "original session page preserved");
+    return;
+  }
   const outcome = await controller.captureCollectorTaskForTab(
     tabs.get(1),
     { id: 46328, triggerType: "manual", target: { name: "华强北高速吹风机源头工厂", targetKind: "enterprise" } },

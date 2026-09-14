@@ -1,5 +1,5 @@
 // 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.57";
+const BROWSER_EXTENSION_VERSION = "0.2.58";
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -329,6 +329,9 @@ const competitorPageMessageController = CompetitorPageMessageControllerApi.creat
   collectCompassCategoryCapability, collectDoudianAccountIdentity, captureCollectorTask,
   collectorTaskTarget, openCompassCompetitorDetail, collectCompassIdentityCandidates,
   openCompassIdentityCandidate, captureBuyinCompetitor,
+  readBuyinProfileMetadata: (expectedPageUid) => buyinProfilePageAdapter.readProfileMetadata(expectedPageUid),
+  hasProfileMetadataReader: () => typeof buyinProfilePageAdapter.readProfileMetadata === "function"
+    && typeof globalThis.CompetitorProfileUrl?.parsePersistentProfileUrl === "function",
 });
 
 function normalizeRuntimeMessageError(error) {

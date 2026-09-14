@@ -38,6 +38,41 @@ function createCollectionDispatcher({
   failIdentityLookupTask,
   pushRecent,
 } = {}) {
+  const profileCapability = "competitor-profile-confirmation-v1";
+  const directCapability = "competitor-profile-direct-v1";
+  const profileProbes = new Map();
+  const probeTtlMs = 30 * 1000;
+  const sessionProbeKey = session => JSON.stringify([session.containerId, session.remoteSessionId, session.revision]);
+  async function rememberProfileProbe(input) {
+    const containerId = normalizeText(input.containerId);
+    if (!containerId) return false;
+    profileProbes.delete(containerId);
+    if (Number(input.protocolVersion) !== collectionSessionProtocolVersion
+      || !Array.isArray(input.pluginCapabilities)
+      || !input.pluginCapabilities.some(value => value === profileCapability || value === directCapability)
+      || !["buyin", "compass"].includes(normalizeText(input.pageRoute))) return false;
+    try {
+      const session = await requireTerminalSession(containerId);
+      if (!session.remoteSessionId || session.state !== "ready"
+        || (input.collectionSessionId != null && Number(input.collectionSessionId) !== Number(session.remoteSessionId))) return false;
+      profileProbes.set(containerId, { key: sessionProbeKey(session), at: now().getTime(),
+        capabilities: input.pluginCapabilities.filter(value => value === profileCapability || value === directCapability) });
+      return true;
+    } catch (_) { return false; }
+  }
+  async function hasCurrentProfileProbe(session, capability = profileCapability) {
+    const probe = profileProbes.get(session.containerId);
+    if (!probe) return false;
+    const age = now().getTime() - probe.at;
+    try {
+      const current = await requireTerminalSession(session.containerId);
+      if (age >= 0 && age < probeTtlMs && current.state === "ready"
+        && Number(current.remoteSessionId) === Number(session.collectionSessionId)
+        && probe.key === sessionProbeKey(current)) return probe.capabilities.includes(capability);
+    } catch (_) {}
+    profileProbes.delete(session.containerId);
+    return false;
+  }
   function clearDispatchConfirm(task) {
     if (task?.dispatch?.timer) clearTimeout(task.dispatch.timer);
     if (task?.dispatch) task.dispatch.timer = null;
@@ -352,9 +387,10 @@ function createCollectionDispatcher({
   }
 
   async function claimForCollectionSession(session) {
-    if (getActiveSessionWork(session) || activeTasks.size) return null;
-    const run = await request("/api/competitors/collection/runs/claim", {
-      body: collectionSessionRequestContext(session),
+      if (getActiveSessionWork(session) || activeTasks.size) return null;
+      const run = await request("/api/competitors/collection/runs/claim", {
+        body: { ...collectionSessionRequestContext(session), terminalCapabilities: [directCapability],
+          pluginCapabilities: await hasCurrentProfileProbe(session, directCapability) ? [directCapability] : [] },
     });
     if (!run) return null;
     if (
@@ -363,18 +399,11 @@ function createCollectionDispatcher({
     ) {
       throw collectorRuntimeError("工作台返回的同行任务会话或领取凭据不匹配", "collector_runtime_session_mismatch", 409);
     }
-    await ensureSessionRegistryLoaded();
-    const attempt = await executionCoordinator.issue({
-      containerId: session.containerId,
-      remoteSessionId: session.collectionSessionId,
-      runId: Number(run.id),
-      kind: "collect",
-    });
     const task = {
       kind: "collect",
       run,
       session,
-      attempt,
+      attempt: null,
       state: "opening",
       startedAt: now().toISOString(),
       deadlineAt: new Date(now().getTime() + taskTimeoutMs).toISOString(),
@@ -382,6 +411,13 @@ function createCollectionDispatcher({
     setActiveSessionWork(task);
     notify();
     try {
+      await ensureSessionRegistryLoaded();
+      task.attempt = await executionCoordinator.issue({
+        containerId: session.containerId,
+        remoteSessionId: session.collectionSessionId,
+        runId: Number(run.id),
+        kind: "collect",
+      });
       await openCollectionContainer(session, { url: platformUrlForRun(run) });
       task.state = "ready";
       task.dispatch = { recoveries: 1, timer: null };
@@ -390,10 +426,10 @@ function createCollectionDispatcher({
       void reportCollectionProgress(task, "environment_ready");
       return serializeTask(task);
     } catch (error) {
-      task.errorCode = "RUNTIME_UNAVAILABLE";
+      task.errorCode = task.attempt ? "RUNTIME_UNAVAILABLE" : "LOCAL_ATTEMPT_START_FAILED";
       task.errorMessage = normalizeText(error?.message) || "无法打开同行采集会话";
       await failCollectionTask(Number(run.id), {
-        status: "retrying",
+        status: task.attempt ? "retrying" : "failed",
         errorCode: task.errorCode,
         errorMessage: task.errorMessage,
       });
@@ -403,25 +439,21 @@ function createCollectionDispatcher({
 
   async function claimIdentityLookupForCollectionSession(session) {
     if (getActiveSessionWork(session) || activeTasks.size) return null;
+    const supportsConfirmation = await hasCurrentProfileProbe(session);
     const lookup = await request("/api/competitors/collection/identity-lookups/claim", {
-      body: collectionSessionRequestContext(session),
+      body: { ...collectionSessionRequestContext(session),
+        terminalCapabilities: [profileCapability],
+        pluginCapabilities: supportsConfirmation ? [profileCapability] : [] },
     });
     if (!lookup) return null;
     if (Number(lookup.collectionSessionId) !== Number(session.collectionSessionId) || !normalizeText(lookup.claimToken)) {
       throw collectorRuntimeError("工作台返回的身份查询会话或领取凭据不匹配", "collector_runtime_identity_lookup_mismatch", 409);
     }
-    await ensureSessionRegistryLoaded();
-    const attempt = await executionCoordinator.issue({
-      containerId: session.containerId,
-      remoteSessionId: session.collectionSessionId,
-      runId: Number(lookup.id),
-      kind: "identity_lookup",
-    });
     const task = {
       kind: "identity_lookup",
       lookup,
       session,
-      attempt,
+      attempt: null,
       state: "opening",
       startedAt: now().toISOString(),
       deadlineAt: new Date(now().getTime() + taskTimeoutMs).toISOString(),
@@ -429,9 +461,18 @@ function createCollectionDispatcher({
     setActiveSessionWork(task);
     notify();
     try {
+      await ensureSessionRegistryLoaded();
+      task.attempt = await executionCoordinator.issue({
+        containerId: session.containerId,
+        remoteSessionId: session.collectionSessionId,
+        runId: Number(lookup.id),
+        kind: "identity_lookup",
+      });
       await browserLauncher.openContainer({
         containerId: session.containerId,
-        url: platformUrlForIdentityLookup(),
+        url: lookup.purpose === "profile_confirmation"
+          ? platformUrlForRun({ targetSnapshot: { targetKind: lookup.expectedIdentity?.targetKind } })
+          : platformUrlForIdentityLookup(),
         terminalSessionBootstrap: true,
       });
       task.state = "ready";
@@ -439,7 +480,7 @@ function createCollectionDispatcher({
       return task;
     } catch (error) {
       await failIdentityLookupTask(Number(lookup.id), {
-        errorCode: "RUNTIME_UNAVAILABLE",
+        errorCode: task.attempt ? "RUNTIME_UNAVAILABLE" : "LOCAL_ATTEMPT_START_FAILED",
         errorMessage: normalizeText(error?.message) || "无法打开罗盘企业号查询页面",
       });
       return null;
@@ -447,6 +488,7 @@ function createCollectionDispatcher({
   }
 
   async function takeNextCollectionTask(input = {}) {
+    const currentProbe = await rememberProfileProbe(input);
     const requestedSessionId = Number(input.collectionSessionId);
     const requestedContainerId = normalizeText(input.containerId);
     const hasRequestedSession = Number.isInteger(requestedSessionId) || Boolean(requestedContainerId);
@@ -461,7 +503,14 @@ function createCollectionDispatcher({
     ));
     if (!task) return null;
     const requestedPageRoute = normalizeText(input.pageRoute).toLowerCase();
-    const taskPageRoute = normalizeText(task.run.pageRoute || task.run.page_route).toLowerCase();
+    const direct = Boolean((task.run.targetSnapshot || task.run.target_snapshot || {}).confirmedProfile);
+    const taskPageRoute = direct ? "buyin" : normalizeText(task.run.pageRoute || task.run.page_route).toLowerCase();
+    if (direct && (!currentProbe || requestedContainerId !== task.session.containerId
+      || !await hasCurrentProfileProbe(task.session, directCapability))) {
+      await failCollectionTask(Number(task.run.id), { status: "failed", errorCode: "PROFILE_DIRECT_UPGRADE_REQUIRED",
+        errorMessage: "执行插件未通过当前会话直达能力复核，请升级后重试" });
+      return null;
+    }
     if (requestedPageRoute && taskPageRoute && requestedPageRoute !== taskPageRoute) return null;
     const reportedProtocol = Number(input.protocolVersion);
     const executorInfo = {
@@ -494,10 +543,12 @@ function createCollectionDispatcher({
   }
 
   async function takeNextIdentityLookupTask(input = {}) {
+    const currentProbe = await rememberProfileProbe(input);
     const requestedSessionId = Number(input.collectionSessionId);
     const requestedContainerId = normalizeText(input.containerId);
     const reportedProtocol = Number(input.protocolVersion);
-    if (normalizeText(input.pageRoute).toLowerCase() !== "compass") return null;
+    const pageRoute = normalizeText(input.pageRoute).toLowerCase();
+    if (!["buyin", "compass"].includes(pageRoute)) return null;
     const hasRequestedSession = Number.isInteger(requestedSessionId) || Boolean(requestedContainerId);
     const task = findActiveSessionWork((item) => (
       item.kind === "identity_lookup"
@@ -509,6 +560,17 @@ function createCollectionDispatcher({
       )
     ));
     if (!task) return null;
+    const finalConfirmation = task.lookup.purpose === "profile_confirmation";
+    const expectedRoute = finalConfirmation && task.lookup.expectedIdentity?.targetKind === "creator" ? "buyin" : "compass";
+    if (pageRoute !== expectedRoute) return null;
+    if (finalConfirmation && (!currentProbe || requestedContainerId !== task.session.containerId
+      || !await hasCurrentProfileProbe(task.session))) {
+      await failIdentityLookupTask(Number(task.lookup.id), {
+        errorCode: "PROFILE_CONFIRMATION_UPGRADE_REQUIRED",
+        errorMessage: "执行插件未通过当前会话能力复核，请更新后重试",
+      });
+      return null;
+    }
     if (Number.isFinite(reportedProtocol) && reportedProtocol !== collectionSessionProtocolVersion) {
       await failIdentityLookupTask(Number(task.lookup.id), {
         errorCode: "needs_upgrade",

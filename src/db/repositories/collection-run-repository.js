@@ -1,4 +1,5 @@
 const { withTransaction } = require("./transaction");
+const { collectionError } = require("../../domain/competitor-collection");
 const { createCollectionRunEventRepository } = require("./collection-run-event-repository");
 const {
   collectionRunSelect,
@@ -518,7 +519,7 @@ function createCollectionRunRepository(pool) {
       };
     },
 
-    async claimNextCollectionRun({ deviceId, collectionSessionId, claimTtlSeconds, now }) {
+    async claimNextCollectionRun({ deviceId, collectionSessionId, claimTtlSeconds, now, supportsDirectProfile = false }) {
       return withTransaction(pool, async (client) => {
         // 同一设备的不同独立 Profile 可以并行；同一 Profile 仍由事务锁串行领取。
         await client.query(
@@ -530,17 +531,25 @@ function createCollectionRunRepository(pool) {
         const result = await client.query(
           `
             WITH candidate AS (
-              SELECT run.id
+              SELECT run.id, CASE WHEN profile.uid IS NOT NULL THEN jsonb_build_object(
+                'profileUid', profile.uid, 'revision', profile.metadata_revision::text,
+                'profileUrl', profile.profile_url, 'avatar', profile.avatar,
+                'name', profile.name, 'targetKind', target.target_kind,
+                'canonicalPlatformUid', target.canonical_platform_uid,
+                'collectionSessionId', target.collection_session_id
+              ) ELSE NULL END AS confirmed_profile_snapshot
               FROM competitor_collection_runs run
               JOIN competitor_collection_sessions session
                 ON session.id = run.collection_session_id
               JOIN competitor_watch_targets target
                 ON target.id = run.watch_target_id
+              LEFT JOIN competitor_profiles profile ON profile.uid = target.confirmed_profile_uid
               WHERE run.status IN ('queued', 'retrying')
                 AND run.collection_session_id = $2
                 AND session.owner_device_id = $1
                 AND session.status IN ('ready', 'needs_login')
                 AND target.deleted_at IS NULL
+                AND target.collection_session_id = run.collection_session_id
                 AND (run.next_attempt_at IS NULL OR run.next_attempt_at <= $3::timestamptz)
                 AND (
                   (run.trigger_type = 'manual' AND run.claim_deadline_at > $3::timestamptz)
@@ -557,7 +566,8 @@ function createCollectionRunRepository(pool) {
                     AND active_run.claim_expires_at > $3::timestamptz
                 )
               ORDER BY run.queue_entered_at NULLS LAST, run.scheduled_for, run.id
-              FOR UPDATE OF run SKIP LOCKED
+              -- Match target deletion/save lock order; per-session advisory lock serializes claimers.
+              FOR UPDATE OF target SKIP LOCKED
               LIMIT 1
             )
             UPDATE competitor_collection_runs run
@@ -567,15 +577,23 @@ function createCollectionRunRepository(pool) {
                 claim_expires_at = $3::timestamptz + ($4::integer * INTERVAL '1 second'),
                 claim_token = md5(random()::text || clock_timestamp()::text || run.id::text),
                 attempt_count = run.attempt_count + 1,
+                target_snapshot = COALESCE(run.target_snapshot, '{}'::jsonb)
+                  || jsonb_build_object('confirmedProfile', candidate.confirmed_profile_snapshot),
                 progress = 'claimed',
                 updated_at = NOW()
             FROM candidate
             WHERE run.id = candidate.id
+              AND run.status IN ('queued', 'retrying')
             RETURNING run.id
           `,
           [deviceId, collectionSessionId, operationTime, claimTtlSeconds]
         );
-        return result.rows[0] ? getRun(client, result.rows[0].id) : null;
+          const claimed = result.rows[0] ? await getRun(client, result.rows[0].id) : null;
+          if (claimed?.target_snapshot?.confirmedProfile && supportsDirectProfile !== true) {
+            // Throw before COMMIT: token, attempt count and claim state all roll back.
+            throw collectionError("请升级采集终端及执行插件以支持主页直达", 409, "PROFILE_DIRECT_UPGRADE_REQUIRED");
+          }
+          return claimed;
       });
     },
 

@@ -11,6 +11,8 @@
       TerminalSessionPageEvidence,
       captureBuyinCollectorTask,
       captureCollectorTaskForTab,
+      confirmProfileForLookup,
+      supportsDirectProfile,
       chrome,
       collectorProtocolVersion,
       collectorSourceTypes,
@@ -30,6 +32,23 @@
 
     const sourceTypes = collectorSourceTypes || new Set(["buyin", "compass"]);
     const taskTabs = new Map();
+
+    async function probeProfileConfirmationCapabilities(tab) {
+      if (typeof confirmProfileForLookup !== "function") return [];
+      try {
+        await ensureCollectorContentScript(tab);
+        const response = await sendTabMessage(tab.id, { type: "PROFILE_CONFIRMATION_CAPABILITIES" });
+        const capabilities = response?.ok === true && Array.isArray(response.capabilities)
+          && response.capabilities.includes("competitor-profile-confirmation-v1")
+          ? ["competitor-profile-confirmation-v1"] : [];
+        if (capabilities.length && typeof captureCollectorTaskForTab === "function"
+          && supportsDirectProfile?.() === true) capabilities.push("competitor-profile-direct-v1");
+        return capabilities;
+      } catch (_) {
+        // A missing/stale page module must not be inferred from the installed version.
+        return [];
+      }
+    }
 
     function collectorSourceTypeForUrl(value) {
       try {
@@ -208,6 +227,7 @@
           return validation;
         }
         const identityLookup = await client.takeNextIdentityLookupTask({
+          pluginCapabilities: await probeProfileConfirmationCapabilities(tab),
           containerId: context.containerId,
           pageRoute,
           protocolVersion: collectorProtocolVersion,
@@ -215,6 +235,15 @@
         });
         if (identityLookup) {
           try {
+            if (identityLookup.purpose === "profile_confirmation") {
+              if (typeof confirmProfileForLookup !== "function") {
+                throw Object.assign(new Error("插件未加载最终主页确认执行器"),
+                  { code: "PROFILE_CONFIRMATION_UPGRADE_REQUIRED" });
+              }
+              const confirmedProfile = await confirmProfileForLookup(tab, identityLookup, pageRoute);
+              await client.completeIdentityLookupTask({ lookupId: identityLookup.id, confirmedProfile });
+              return identityLookup;
+            }
             if (pageRoute !== "compass") throw new Error("企业号查询必须在电商罗盘达人榜单页执行");
             await ensureCollectorContentScript(tab);
             await ensureCompassIdentityMainBridge(tab);
@@ -250,6 +279,7 @@
           return identityLookup;
         }
         const task = await client.takeNextCollectionTask({
+          pluginCapabilities: await probeProfileConfirmationCapabilities(tab),
           containerId: context.containerId,
           pageRoute,
           protocolVersion: collectorProtocolVersion,
@@ -377,6 +407,7 @@
     }
 
     return {
+      probeProfileConfirmationCapabilities,
       bootstrapTerminalSessionContext,
       collectorConnectionFromRow,
       collectorSourceTypeForUrl,

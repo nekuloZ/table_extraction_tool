@@ -1,9 +1,10 @@
 // Buyin 达人详情适配器：只读取公开概览、场景筛选和分页表格。
 (function initBuyinProfilePageAdapter(root, factory) {
-  const api = factory();
+  const api = factory(typeof module === "object" && module.exports
+    ? require("./competitor-profile-url") : root.CompetitorProfileUrl);
   if (typeof module === "object" && module.exports) module.exports = api;
   root.BuyinProfilePageAdapter = api;
-})(typeof globalThis === "object" ? globalThis : self, function createBuyinProfilePageAdapterApi() {
+})(typeof globalThis === "object" ? globalThis : self, function createBuyinProfilePageAdapterApi(profileUrlContract) {
   function create(dependencies = {}) {
     const {
       document: pageDocument = globalThis.document,
@@ -494,7 +495,19 @@
     }
     
 
-    return { collectBuyinProfileDetail };
+    function readProfileMetadata(expectedPageUid) {
+      const page = profileUrlContract?.parsePersistentProfileUrl(pageLocation.href);
+      if (!page || typeof expectedPageUid !== "string" || !expectedPageUid || page.uid !== expectedPageUid) {
+        throw Object.assign(new Error("最终达人主页与定位结果不一致"), { code: "PROFILE_CONFIRMATION_PAGE_MISMATCH" });
+      }
+      const name = inferBuyinProfileName();
+      if (!name) throw Object.assign(new Error("达人主页资料尚未加载"), { code: "PROFILE_METADATA_NOT_READY" });
+      // Do not pass a search result as fallback: these values must come from the open page.
+      return { pageUid: page.uid, profileUrl: page.profileUrl, name,
+        avatar: collectBuyinProfileAvatar({}, page.uid) || "" };
+    }
+
+    return { collectBuyinProfileDetail, readProfileMetadata };
   }
 
   return { create };

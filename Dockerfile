@@ -26,6 +26,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server.js data-processing.js ./
 COPY src ./src
+COPY extensions/qianchuan-material-capture/competitor-profile-url.js ./extensions/qianchuan-material-capture/competitor-profile-url.js
 COPY scripts ./scripts
 COPY --from=builder /build/dist ./frontend/dashboard/dist
 

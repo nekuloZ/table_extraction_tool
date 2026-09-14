@@ -32,6 +32,8 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     "comparison_accounts",
     "account_product_periods",
     "schedule_sheet_sync",
+    "competitor_profile_metadata",
+    "competitor_profile_confirmation",
   ]);
   assert.deepEqual(flattenMigrationGroups(MIGRATION_GROUPS), MIGRATIONS);
 

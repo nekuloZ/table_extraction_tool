@@ -298,6 +298,50 @@ function createCompetitorRepository(pool) {
       return result.rows[0] || null;
     },
 
+    // Internal primitive: caller must authorize the locating result, validate
+    // its identity and normalize metadata before entering the save transaction.
+    // Pass that transaction's client so target binding and this CAS commit
+    // together. No name matching, creation, or statistical projection here.
+    async updateConfirmedProfileMetadata({ profileUid, expectedRevision, name, avatar, profileUrl }, executor) {
+      if (!executor || typeof executor.query !== "function") {
+        throw new TypeError("Profile metadata update requires a transaction client");
+      }
+      if (typeof profileUid !== "string" || !profileUid.trim()
+        || !/^(0|[1-9][0-9]*)$/.test(String(expectedRevision))
+        || !["string", "number"].includes(typeof expectedRevision)
+        || (typeof expectedRevision === "number" && !Number.isSafeInteger(expectedRevision))) {
+        throw new TypeError("Invalid profile metadata identity or revision");
+      }
+      const result = await executor.query(
+        `
+          UPDATE competitor_profiles
+          SET name = $3,
+              avatar = COALESCE(NULLIF($4, ''), avatar),
+              profile_url = $5,
+              metadata_revision = metadata_revision + 1,
+              updated_at = NOW()
+          WHERE uid = $1 AND metadata_revision = $2::bigint
+          RETURNING uid, name, avatar, profile_url, metadata_revision, updated_at
+        `,
+        [profileUid, expectedRevision, name, avatar || "", profileUrl]
+      );
+      // null means missing profile or stale revision, never permission to upsert.
+      return result.rows[0] || null;
+    },
+
+    async updateCollectedProfile(profileUid, profile) {
+      if (typeof profileUid !== "string" || !profileUid.trim()) throw new Error("Invalid confirmed profile key");
+      const result = await pool.query(`
+        UPDATE competitor_profiles
+        SET summary = COALESCE(NULLIF($2, ''), summary),
+            overview = $3::jsonb, raw_payload = $4::jsonb,
+            last_scraped_at = NOW(), updated_at = NOW()
+        WHERE uid = $1 AND metadata_revision > 0
+        RETURNING *
+      `, [profileUid, profile.summary || "", JSON.stringify(profile.overview || {}), JSON.stringify(profile.rawPayload || {})]);
+      return result.rows[0] || null;
+    },
+
     async upsertProfile(profile) {
       // 身份优先级：buyin uid（当次会话）> 抖音号（跨会话稳定）> 详情页 URL > 名称+粉丝数 > 纯名称究底。
       // buyin uid 每次会话轮换、summary 是粉丝数会每天变化，两者都不能单独作为档案归属键。
@@ -320,11 +364,13 @@ function createCompetitorRepository(pool) {
               AND $4 <> ''
               AND LOWER(name) = LOWER($2)
               AND summary = $4
+              AND metadata_revision = 0
               AND ${douyinNoConflict}
             )
             OR (
               $2 <> ''
               AND LOWER(name) = LOWER($2)
+              AND metadata_revision = 0
               AND ${douyinNoConflict}
             )
           ORDER BY
@@ -364,11 +410,15 @@ function createCompetitorRepository(pool) {
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb, NOW())
           ON CONFLICT (uid)
           DO UPDATE SET
-            name = COALESCE(NULLIF(EXCLUDED.name, ''), competitor_profiles.name),
-            avatar = COALESCE(NULLIF(EXCLUDED.avatar, ''), competitor_profiles.avatar),
+            name = CASE WHEN competitor_profiles.metadata_revision > 0 THEN competitor_profiles.name
+              ELSE COALESCE(NULLIF(EXCLUDED.name, ''), competitor_profiles.name) END,
+            avatar = CASE WHEN competitor_profiles.metadata_revision > 0 THEN competitor_profiles.avatar
+              ELSE COALESCE(NULLIF(EXCLUDED.avatar, ''), competitor_profiles.avatar) END,
             summary = COALESCE(NULLIF(EXCLUDED.summary, ''), competitor_profiles.summary),
-            profile_url = COALESCE(NULLIF(EXCLUDED.profile_url, ''), competitor_profiles.profile_url),
-            douyin_account_id = COALESCE(NULLIF(EXCLUDED.douyin_account_id, ''), competitor_profiles.douyin_account_id),
+            profile_url = CASE WHEN competitor_profiles.metadata_revision > 0 THEN competitor_profiles.profile_url
+              ELSE COALESCE(NULLIF(EXCLUDED.profile_url, ''), competitor_profiles.profile_url) END,
+            douyin_account_id = CASE WHEN competitor_profiles.metadata_revision > 0 THEN competitor_profiles.douyin_account_id
+              ELSE COALESCE(NULLIF(EXCLUDED.douyin_account_id, ''), competitor_profiles.douyin_account_id) END,
             source_keyword = COALESCE(NULLIF(EXCLUDED.source_keyword, ''), competitor_profiles.source_keyword),
             manual_tags = competitor_profiles.manual_tags,
             overview = EXCLUDED.overview,

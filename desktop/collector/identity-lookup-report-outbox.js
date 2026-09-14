@@ -35,6 +35,7 @@ function createIdentityLookupReportOutbox({
           ...context,
           claimToken: report.claimToken,
           candidates: report.candidates,
+          ...(report.confirmedProfile ? { confirmedProfile: report.confirmedProfile } : {}),
         },
       });
     }
@@ -61,10 +62,12 @@ function createIdentityLookupReportOutbox({
   }
 
   async function releaseIdentityLookupTaskAfterDurable(task, state) {
-    await executionCoordinator.finalize({
-      attemptId: task.attempt.id,
-      revision: task.attempt.revision,
-    });
+    if (task.attempt) {
+      await executionCoordinator.finalize({
+        attemptId: task.attempt.id,
+        revision: task.attempt.revision,
+      });
+    }
     clearActiveSessionWork(task);
     task.state = state;
   }
@@ -155,6 +158,7 @@ function createIdentityLookupReportOutbox({
   async function finishIdentityLookupTask(lookupId, {
     status,
     candidates,
+    confirmedProfile,
     errorCode = "",
     errorMessage = "",
   } = {}) {
@@ -169,12 +173,26 @@ function createIdentityLookupReportOutbox({
       error.expose = true;
       throw error;
     }
+    if (status === "succeeded") {
+      const expected = task.lookup.expectedIdentity;
+      const isFinal = task.lookup.purpose === "profile_confirmation";
+      if ((isFinal && (!expected || !confirmedProfile
+        || confirmedProfile.targetKind !== expected.targetKind
+        || confirmedProfile.canonicalPlatformUid !== expected.canonicalPlatformUid))
+        || (!isFinal && confirmedProfile != null)) {
+        const error = new Error("最终主页确认与当前任务不一致，请重新定位");
+        error.code = "collector_runtime_profile_confirmation_mismatch";
+        error.status = 409;
+        throw error;
+      }
+    }
     const report = normalizePendingIdentityLookupReport({
       lookupId: id,
       session: task.session,
       claimToken: normalizeText(task.lookup.claimToken || task.lookup.claim_token),
       status,
       candidates,
+      confirmedProfile,
       errorCode,
       errorMessage,
       createdAt: now().toISOString(),
@@ -232,6 +250,7 @@ function createIdentityLookupReportOutbox({
     return finishIdentityLookupTask(lookupId, {
       status: "succeeded",
       candidates: Array.isArray(input.candidates) ? input.candidates : [],
+      confirmedProfile: input.confirmedProfile,
     });
   }
 

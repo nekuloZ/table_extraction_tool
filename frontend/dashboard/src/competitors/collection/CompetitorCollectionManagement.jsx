@@ -13,6 +13,7 @@ import { StatusPill } from "../../components/StatusPill";
 import { CompetitorTaskDrawer } from "../CompetitorTaskDrawer";
 import { RunEvidencePanel } from "./RunEvidencePanel";
 import { CollectionTargetLedger } from "./CollectionTargetLedger";
+import { ProfileConfirmationDrawer } from "./ProfileConfirmationDrawer";
 import {
   COLLECTION_INPUT_CLASS,
   FieldHint,
@@ -90,6 +91,7 @@ export function CompetitorCollectionManagement() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [drawer, setDrawer] = useState(null);
+  const [profileTarget, setProfileTarget] = useState(null);
   const [quickDouyinAccountId, setQuickDouyinAccountId] = useState("");
   const [quickEntryError, setQuickEntryError] = useState("");
   const [targetDraft, setTargetDraft] = useState(createCollectionTargetDraft());
@@ -358,6 +360,11 @@ export function CompetitorCollectionManagement() {
         platformCategoryPath: refreshPlatformCategoryPath(targetDraft.platformCategoryPath, categoryCatalog || {}),
       };
       const payload = validateCollectionTargetDraft(normalizedDraft, data.sessions);
+      if (!targetDraft.id) {
+        setDrawer(null);
+        setProfileTarget(payload);
+        return;
+      }
       const response = targetDraft.id
         ? await api.patch("/api/competitors/collection/targets/" + targetDraft.id, payload)
         : await api.post("/api/competitors/collection/targets", payload);
@@ -562,6 +569,7 @@ export function CompetitorCollectionManagement() {
         loading={loading}
         manualRunTargetId={manualRunTargetId}
         openTargetDrawer={openTargetDrawer}
+        openProfileUpdate={target => { setActionMenuTargetId(null); setProfileTarget(target); }}
         selectedTargetRow={selectedTargetRow}
         setActionMenuTargetId={setActionMenuTargetId}
         setSelectedTargetId={setSelectedTargetId}
@@ -590,6 +598,10 @@ export function CompetitorCollectionManagement() {
           <div className="flex justify-end gap-2 border-t border-ed-border pt-4"><SecondaryButton onClick={closeDrawer} disabled={saving}>取消</SecondaryButton><PrimaryButton onClick={saveTarget} disabled={saving || (targetDraft.targetKind === "enterprise" && !targetDraft.douyinAccountId)}>{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}{targetDraft.id ? "保存修改" : "创建同行"}</PrimaryButton></div>
         </div>
       </CompetitorTaskDrawer>
+      {profileTarget ? <ProfileConfirmationDrawer target={profileTarget}
+        onClose={() => { const isNew = !profileTarget.id; setProfileTarget(null); if (isNew) setDrawer({ mode: "target", editing: false }); }}
+        onSaved={receipt => { const isNew = !profileTarget.id; setProfileTarget(null); setNotice(isNew ? "同行已添加，后续采集直达主页。" : "资料已更新，历史记录与计划保留。");
+          if (isNew) discardTargetDraft(); setHighlightedTargetId(receipt.targetId); load({ quiet: true }); }} /> : null}
     </div>
   );
 }

@@ -94,7 +94,11 @@ function createCompetitorService({ repository }) {
       return rows.map(serializeSession);
     },
 
-    async importPayload(payload = {}) {
+    // The second argument is server-owned claim context, never read from payload.
+    async importPayload(payload = {}, confirmedProfile = null) {
+      if (confirmedProfile && (!normalizeText(confirmedProfile.profileUid) || Array.isArray(payload.items))) {
+        throw competitorError("Invalid confirmed profile projection", 409);
+      }
       if (Array.isArray(payload.items)) {
         const normalized = normalizeCompetitorSearchList(payload);
         const profiles = [];
@@ -112,7 +116,14 @@ function createCompetitorService({ repository }) {
         };
       }
       const normalized = normalizeCompetitorPayload(payload);
-      const profile = await repository.upsertProfile(normalized.profile);
+      const profile = confirmedProfile
+        ? await repository.updateCollectedProfile(confirmedProfile.profileUid, normalized.profile)
+        : await repository.upsertProfile(normalized.profile);
+      if (confirmedProfile && !profile) {
+        const error = competitorError("Confirmed profile no longer exists", 409);
+        error.code = "CONFIRMED_PROFILE_MISSING";
+        throw error;
+      }
       const profileUid = profile?.uid || normalized.profile.uid;
       const sessions = await repository.upsertSessions(
         normalized.sessions.map((session) => ({

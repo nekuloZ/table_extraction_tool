@@ -578,6 +578,8 @@ function createTerminalSessionRegistry({
 
   async function issueAttempt(input = {}) {
     assertWritable();
+    // 常驻终端签发前回收目标容器的过期锁，不能只依赖重启恢复。
+    await expireAttempts(now(), { containerId: requiredText(input.containerId, "浏览器容器", 160) });
     const active = state.attempts
       .map(normalizeAttempt)
       .find((attempt) => attempt.containerId === text(input.containerId) && ACTIVE_ATTEMPT_STATES.has(attempt.state));
@@ -648,7 +650,7 @@ function createTerminalSessionRegistry({
     return { accepted: true, attempt: { ...updated } };
   }
 
-  async function expireAttempts(referenceTime = now()) {
+  async function expireAttempts(referenceTime = now(), { containerId = "" } = {}) {
     assertWritable();
     const reference = referenceTime instanceof Date ? referenceTime : new Date(referenceTime);
     if (!Number.isFinite(reference.getTime())) {
@@ -657,6 +659,7 @@ function createTerminalSessionRegistry({
     const expired = [];
     for (let index = 0; index < state.attempts.length; index += 1) {
       const current = normalizeAttempt(state.attempts[index]);
+      if (containerId && current.containerId !== containerId) continue;
       if (!ACTIVE_ATTEMPT_STATES.has(current.state) || Date.parse(current.expiresAt) > reference.getTime()) continue;
       const updated = normalizeAttempt({ ...current, state: "expired", updatedAt: timestamp() });
       state.attempts[index] = updated;

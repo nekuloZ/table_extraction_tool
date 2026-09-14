@@ -1,6 +1,7 @@
 const fsPromises = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { parsePersistentProfileUrl } = require("../../extensions/qianchuan-material-capture/competitor-profile-url");
 
 const {
   createBrowserSessionLauncher,
@@ -359,7 +360,12 @@ function serializePendingCollectionReport(report = {}) {
 
 function platformUrlForRun(run = {}) {
   const pageRoute = normalizeText(run.pageRoute || run.page_route).toLowerCase();
-  const target = run.targetSnapshot || run.target_snapshot || {};
+    const target = run.targetSnapshot || run.target_snapshot || {};
+    if (target.confirmedProfile) {
+      const profile = parsePersistentProfileUrl(target.confirmedProfile.profileUrl);
+      if (!profile) throw collectorRuntimeError("保存的主页无效，请更新资料", "PROFILE_DIRECT_INVALID_SNAPSHOT");
+      return profile.profileUrl;
+    }
   const targetKind = normalizeText(target.targetKind || target.target_kind).toLowerCase();
   const douyinAccountId = normalizeText(target.douyinAccountId || target.douyin_account_id);
 
@@ -411,6 +417,8 @@ function normalizePendingIdentityLookupReport(input = {}) {
     claimToken: normalizeText(input.claimToken),
     status,
     candidates: status === "succeeded" ? candidates : [],
+    ...(status === "succeeded" && input.confirmedProfile != null
+      ? { confirmedProfile: normalizePendingProfileFields(input.confirmedProfile) } : {}),
     errorCode: normalizeText(input.errorCode).slice(0, 80),
     errorMessage: normalizeText(input.errorMessage).slice(0, 1000),
     createdAt: normalizeText(input.createdAt) || new Date().toISOString(),
@@ -420,6 +428,22 @@ function normalizePendingIdentityLookupReport(input = {}) {
     deliveryState: normalizeCollectionReportDeliveryState(input.deliveryState),
     conflictAt: normalizeText(input.conflictAt) || null,
   };
+}
+
+// Transport validation only; the server remains responsible for final URL/identity validation.
+function normalizePendingProfileFields(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw collectorRuntimeError("最终主页回执不正确", "collector_runtime_invalid_profile_report");
+  }
+  const fields = {};
+  for (const key of ["name", "targetKind", "canonicalPlatformUid", "douyinAccountId", "pageUid", "profileUrl", "avatar"]) {
+    const item = value[key] ?? "";
+    if (typeof item !== "string" || item.length > (["profileUrl", "avatar"].includes(key) ? 2048 : 120)) {
+      throw collectorRuntimeError("最终主页回执字段不正确", "collector_runtime_invalid_profile_report");
+    }
+    fields[key] = item;
+  }
+  return fields;
 }
 
 function serializePendingIdentityLookupReport(report = {}) {

@@ -5213,6 +5213,28 @@ const ACCOUNT_PRODUCT_PERIOD_MIGRATIONS = [
   `,
 ];
 
+// Additive foundation only. Existing targets are never matched by name here.
+const COMPETITOR_PROFILE_METADATA_MIGRATIONS = [
+  `ALTER TABLE competitor_profiles
+     ADD COLUMN IF NOT EXISTS metadata_revision BIGINT NOT NULL DEFAULT 0
+       CHECK (metadata_revision >= 0)`,
+  `ALTER TABLE competitor_watch_targets
+     ADD COLUMN IF NOT EXISTS confirmed_profile_uid TEXT
+       REFERENCES competitor_profiles(uid) ON DELETE SET NULL`,
+  `CREATE INDEX IF NOT EXISTS competitor_watch_targets_confirmed_profile_idx
+     ON competitor_watch_targets (confirmed_profile_uid)
+     WHERE confirmed_profile_uid IS NOT NULL`,
+];
+
+const COMPETITOR_PROFILE_CONFIRMATION_MIGRATIONS = [
+  `ALTER TABLE competitor_identity_lookups
+     ADD COLUMN IF NOT EXISTS watch_target_id BIGINT REFERENCES competitor_watch_targets(id),
+     ADD COLUMN IF NOT EXISTS confirmed_profile JSONB,
+     ADD COLUMN IF NOT EXISTS profile_save_receipt JSONB`,
+  `ALTER TABLE competitor_identity_lookups
+     ADD COLUMN IF NOT EXISTS expected_profile_identity JSONB`,
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
@@ -5237,6 +5259,8 @@ const MIGRATION_GROUPS = [
   { name: "comparison_accounts", migrations: COMPARISON_ACCOUNT_MIGRATIONS },
   { name: "account_product_periods", migrations: ACCOUNT_PRODUCT_PERIOD_MIGRATIONS },
   { name: "schedule_sheet_sync", migrations: SCHEDULE_SHEET_SYNC_MIGRATIONS },
+  { name: "competitor_profile_metadata", migrations: COMPETITOR_PROFILE_METADATA_MIGRATIONS },
+  { name: "competitor_profile_confirmation", migrations: COMPETITOR_PROFILE_CONFIRMATION_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);

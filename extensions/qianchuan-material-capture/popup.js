@@ -1,5 +1,5 @@
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
-const CONTENT_SCRIPT_FILES = ["content-page-state.js", "capture-lab-page-adapter.js", "live-dashboard-page-adapter.js", "competitor-page-message-controller.js", "competitor-category-page-adapter.js", "compass-competitor-page-adapter.js", "buyin-candidate-page-adapter.js", "buyin-search-page-adapter.js", "buyin-profile-page-adapter.js", "buyin-capture-coordinator.js", "content-script.js"];
+const CONTENT_SCRIPT_FILES = ["content-page-state.js", "capture-lab-page-adapter.js", "live-dashboard-page-adapter.js", "competitor-page-message-controller.js", "competitor-category-page-adapter.js", "compass-competitor-page-adapter.js", "buyin-candidate-page-adapter.js", "buyin-search-page-adapter.js", "competitor-profile-url.js", "buyin-profile-page-adapter.js", "buyin-capture-coordinator.js", "content-script.js"];
 const RUNTIME_MESSAGE_TIMEOUT_MS = 4000;
 const CAPTURE_RUN_MESSAGE_TIMEOUT_MS = 120000;
 const RECEIVER_MISSING_RE =

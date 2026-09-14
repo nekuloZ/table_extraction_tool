@@ -8,6 +8,7 @@ const {
   acquireCollectorProfileLock,
   createCollectorRuntime,
   readPendingCollectionReports,
+  readPendingIdentityLookupReports,
 } = require("../desktop/collector/collector-runtime");
 const { createTerminalSessionRegistry } = require("../desktop/collector/terminal-session-registry");
 
@@ -433,7 +434,11 @@ test("采集结果无法落盘时不发送也不释放唯一的内存证据", as
   }
 });
 
-test("企业号查询回执先落盘，网络失败后以同一 claim 自动重放", async () => {
+for (const finalConfirmation of [false, true]) test(`定位回执先落盘并重放，finalConfirmation=${finalConfirmation}`, async () => {
+  const confirmedProfile = { name: "水泵店", targetKind: "creator", canonicalPlatformUid: "dy-701",
+    douyinAccountId: "dy-701", pageUid: "page-701",
+    profileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=page-701",
+    avatar: "https://example.com/avatar.png" };
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "collector-runtime-identity-outbox-"));
   const pendingIdentityLookupReportPath = path.join(root, "pending-identity-lookups.json");
   const registry = await createReadyTerminalSessionRegistry(root, [
@@ -458,6 +463,8 @@ test("企业号查询回执先落盘，网络失败后以同一 claim 自动重�
           collectionSessionId: 71,
           claimToken: "identity-701",
           accountName: "水泵店",
+          ...(finalConfirmation ? { purpose: "profile_confirmation", expectedIdentity: {
+            targetKind: "creator", canonicalPlatformUid: "dy-701" } } : {}),
         });
       }
       if (url.includes("/runs/claim")) return jsonResponse(null);
@@ -465,6 +472,11 @@ test("企业号查询回执先落盘，网络失败后以同一 claim 自动重�
         completeRequests += 1;
         const persisted = JSON.parse(await fs.readFile(pendingIdentityLookupReportPath, "utf8"));
         durableBeforePost = persisted.reports.some((report) => report.lookupId === 701 && report.claimToken === "identity-701");
+        if (finalConfirmation) {
+          assert.deepEqual(body.confirmedProfile, confirmedProfile);
+          const restored = await readPendingIdentityLookupReports({ pendingReportPath: pendingIdentityLookupReportPath });
+          assert.deepEqual([...restored.values()][0].confirmedProfile, confirmedProfile, "reload preserves homepage and avatar");
+        }
         return completeRequests === 1 ? jsonResponse({}, 503) : jsonResponse({ id: 701, status: "succeeded" });
       }
       return jsonResponse({});
@@ -472,15 +484,24 @@ test("企业号查询回执先落盘，网络失败后以同一 claim 自动重�
   });
   try {
     await runtime.start();
-    const task = await runtime.takeNextIdentityLookupTask({
+    // Final execution is not enabled yet: inject its receipt to exercise transport only.
+    const task = finalConfirmation ? { id: 701 } : await runtime.takeNextIdentityLookupTask({
       collectionSessionId: 71,
       containerId: "session-71",
       pageRoute: "compass",
       protocolVersion: 3,
     });
     assert.equal(task.id, 701);
+    if (finalConfirmation) {
+      await assert.rejects(runtime.completeIdentityLookupTask(701, { candidates: [] }),
+        { code: "collector_runtime_profile_confirmation_mismatch" });
+      await assert.rejects(runtime.completeIdentityLookupTask(701, { confirmedProfile: { ...confirmedProfile, canonicalPlatformUid: "wrong" } }),
+        { code: "collector_runtime_profile_confirmation_mismatch" });
+      assert.equal(completeRequests, 0);
+    }
     const reported = await runtime.completeIdentityLookupTask(701, {
       candidates: [{ canonicalPlatformUid: "enterprise-701", name: "水泵店" }],
+      ...(finalConfirmation ? { confirmedProfile } : {}),
     });
     assert.equal(reported.status, "report_pending");
     assert.equal(durableBeforePost, true);

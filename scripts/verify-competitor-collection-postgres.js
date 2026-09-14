@@ -18,10 +18,43 @@ function gateConnectionString() {
   return value;
 }
 
+async function verifyProfileMetadata(pool) {
+  const client = await pool.connect();
+  const uid = `gate-metadata-${require("node:crypto").randomUUID()}`;
+  const repository = createCompetitorRepository(pool);
+  try {
+    await client.query("BEGIN");
+    await client.query(`INSERT INTO competitor_profiles
+      (uid, name, avatar, summary, overview, raw_payload, last_scraped_at)
+      VALUES ($1, 'before', 'https://example.test/old.png', 'keep summary',
+        '{"metric":42}'::jsonb, '{"keep":true}'::jsonb, '2026-09-01T00:00:00Z')`, [uid]);
+    const before = (await client.query("SELECT * FROM competitor_profiles WHERE uid = $1", [uid])).rows[0];
+    const input = { profileUid: uid, expectedRevision: "0", name: "after", avatar: "",
+      profileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=page-1" };
+    const saved = await repository.updateConfirmedProfileMetadata(input, client);
+    assert.equal(String(saved.metadata_revision), "1");
+    assert.equal(saved.avatar, before.avatar, "empty avatar preserves stored image");
+    assert.equal(await repository.updateConfirmedProfileMetadata(input, client), null, "stale revision must not overwrite");
+    assert.equal(await repository.updateConfirmedProfileMetadata({ ...input, profileUid: "missing-profile" }, client), null);
+    const after = (await client.query("SELECT * FROM competitor_profiles WHERE uid = $1", [uid])).rows[0];
+    for (const key of ["overview", "raw_payload", "summary", "last_scraped_at", "manual_tags", "created_at", "douyin_account_id"]) {
+      assert.deepEqual(after[key], before[key], `${key} must not change in metadata save`);
+    }
+    assert.equal(after.name, "after");
+    await client.query("ROLLBACK");
+    assert.equal((await pool.query("SELECT uid FROM competitor_profiles WHERE uid = $1", [uid])).rowCount, 0,
+      "caller rollback must undo the entire metadata transaction");
+  } finally {
+    await client.query("ROLLBACK").catch(() => {});
+    client.release();
+  }
+}
+
 async function main() {
   const pool = new Pool({ connectionString: gateConnectionString(), max: 3 });
   try {
     await migrate(pool);
+    await verifyProfileMetadata(pool);
     const noteColumn = await pool.query(`
       SELECT is_nullable, column_default
       FROM information_schema.columns
@@ -502,6 +535,146 @@ async function main() {
     assert.equal(replacement.session.status, "ready");
     assert.equal(replacement.session.id, readySecondSession.session.id, "已有独立容器只能更新自己的会话，不能隐式重绑旧会话");
     assert.equal((await repository.getCollectionWatchTarget(target.id)).collection_session_id, ready.session.id);
+    // Internal save path only: fixtures represent a future authenticated final
+    // page report, not a claim that today's terminal can generate that report.
+    const profileProof = { name: target.name, targetKind: target.target_kind,
+      canonicalPlatformUid: target.canonical_platform_uid, douyinAccountId: target.canonical_platform_uid,
+      pageUid: "gate-final-page", profileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=gate-final-page", avatar: "" };
+    const proof = (await pool.query(`INSERT INTO competitor_identity_lookups
+      (request_id, collection_session_id, account_name, watch_target_id, status, expires_at, confirmed_profile, executor_device_id)
+      VALUES ('gate-final-proof', $1, $2, $3, 'succeeded', NOW() + INTERVAL '10 minutes', $4::jsonb,
+        (SELECT owner_device_id FROM competitor_collection_sessions WHERE id = $1)) RETURNING *`,
+      [target.collection_session_id, target.name, target.id, JSON.stringify(profileProof)])).rows[0];
+    const saveInput = { targetId: Number(target.id), lookupId: Number(proof.id), expectedProfileUid: null, expectedRevision: 0 };
+    // Exercise the actual completion SQL, not just a prefilled succeeded row.
+    await pool.query(`UPDATE competitor_identity_lookups SET status = 'claimed',
+      confirmed_profile = NULL, expected_profile_identity = $2::jsonb,
+      claim_token = 'gate-final-claim', claim_expires_at = NOW() + INTERVAL '5 minutes' WHERE id = $1`,
+      [proof.id, JSON.stringify({ targetKind: profileProof.targetKind, canonicalPlatformUid: profileProof.canonicalPlatformUid })]);
+    const completion = { id: proof.id, deviceId: proof.executor_device_id, claimToken: "gate-final-claim", candidates: [] };
+    assert.equal(await repository.completeIdentityLookup(completion), null, "candidate-only result cannot complete final confirmation");
+    assert.equal(await repository.completeIdentityLookup({ ...completion, confirmedProfile: { ...profileProof, canonicalPlatformUid: "wrong" } }), null);
+    assert.equal(await repository.completeIdentityLookup({ ...completion, claimToken: "stale", confirmedProfile: profileProof }), null);
+    const completedProof = await repository.completeIdentityLookup({ ...completion, confirmedProfile: profileProof });
+    assert.deepEqual(completedProof.confirmed_profile, profileProof);
+    assert.equal(await repository.completeIdentityLookup({ ...completion, confirmedProfile: profileProof }), null, "repository replay cannot rewrite final metadata");
+    await assert.rejects(repository.saveConfirmedTargetProfile(saveInput), error => error.code === "PROFILE_CONFIRMATION_CONTEXT_MISMATCH",
+      "retired session cannot save old confirmation");
+    // Restore only this isolated fixture after the retirement assertions.
+    await pool.query("UPDATE competitor_collection_sessions SET status = 'ready' WHERE id = $1", [target.collection_session_id]);
+    const confirmationRequest = { targetId: Number(target.id), requestId: "gate-created-confirmation" };
+    const pendingConfirmation = await repository.createTargetProfileConfirmation(confirmationRequest);
+    assert.equal(pendingConfirmation.status, "queued");
+    assert.deepEqual(pendingConfirmation.expected_profile_identity,
+      { targetKind: target.target_kind, canonicalPlatformUid: target.canonical_platform_uid });
+    assert.equal((await repository.createTargetProfileConfirmation(confirmationRequest)).id, pendingConfirmation.id);
+    await repository.createIdentityLookup({ requestId: "gate-legacy-conflict", collectionSessionId: target.collection_session_id,
+      accountName: target.name, expiresAt: "2020-01-01T00:00:00Z" });
+    await assert.rejects(repository.createTargetProfileConfirmation({ ...confirmationRequest, requestId: "gate-legacy-conflict" }),
+      { code: "IDENTITY_LOOKUP_REQUEST_CONFLICT" });
+    const claimInput = { deviceId: proof.executor_device_id, collectionSessionId: target.collection_session_id, claimTtlSeconds: 120 };
+    await assert.rejects(repository.claimNextIdentityLookup(claimInput), { code: "PROFILE_CONFIRMATION_UPGRADE_REQUIRED" });
+    assert.equal((await repository.getIdentityLookup(pendingConfirmation.id)).status, "queued");
+    const claimedConfirmation = await repository.claimNextIdentityLookup({ ...claimInput, supportsProfileConfirmation: true });
+    assert.equal(claimedConfirmation.id, pendingConfirmation.id);
+    assert.equal(claimedConfirmation.status, "claimed");
+    const previousTarget = (await pool.query("SELECT * FROM competitor_watch_targets WHERE id = $1", [target.id])).rows[0];
+    const savedProof = await repository.saveConfirmedTargetProfile(saveInput);
+    assert.deepEqual(await repository.saveConfirmedTargetProfile(saveInput), savedProof, "repeat save returns original receipt");
+    const updatedTarget = (await pool.query("SELECT * FROM competitor_watch_targets WHERE id = $1", [target.id])).rows[0];
+    assert.equal(updatedTarget.confirmed_profile_uid, savedProof.profileUid);
+    const confirmedBefore = (await pool.query("SELECT * FROM competitor_profiles WHERE uid = $1", [savedProof.profileUid])).rows[0];
+    await createCompetitorRepository(pool).upsertProfile({
+      uid: savedProof.profileUid, name: "stale capture name", avatar: "https://example.test/stale.png",
+      profileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=stale",
+      douyinAccountId: "stale-identity", summary: "new metrics", overview: { freshMetric: 17 }, rawPayload: { capture: true },
+    });
+    const confirmedAfter = (await pool.query("SELECT * FROM competitor_profiles WHERE uid = $1", [savedProof.profileUid])).rows[0];
+    for (const key of ["name", "avatar", "profile_url", "douyin_account_id", "metadata_revision"]) {
+      assert.deepEqual(confirmedAfter[key], confirmedBefore[key], `legacy capture must preserve confirmed ${key}`);
+    }
+    assert.deepEqual(confirmedAfter.overview, { freshMetric: 17 }, "business data still updated");
+    for (const key of ["id", "collection_session_id", "canonical_platform_uid", "target_kind", "platform_category_path", "analysis_segment"]) {
+      assert.deepEqual(updatedTarget[key], previousTarget[key], `${key} must survive save`);
+    }
+    await pool.query("UPDATE competitor_identity_lookups SET profile_save_receipt = NULL WHERE id = $1", [proof.id]);
+    await assert.rejects(repository.saveConfirmedTargetProfile({ ...saveInput, expectedProfileUid: savedProof.profileUid }),
+      error => error.code === "PROFILE_REVISION_CONFLICT");
+    assert.equal((await pool.query("SELECT metadata_revision FROM competitor_profiles WHERE uid = $1", [savedProof.profileUid])).rows[0].metadata_revision, savedProof.revision);
+    await pool.query("UPDATE competitor_identity_lookups SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = $1", [proof.id]);
+    await assert.rejects(repository.saveConfirmedTargetProfile({ ...saveInput, expectedProfileUid: savedProof.profileUid, expectedRevision: Number(savedProof.revision) }),
+      error => error.code === "PROFILE_CONFIRMATION_EXPIRED");
+    const newIdentity = "gate-first-add";
+    const newProfile = { ...profileProof, canonicalPlatformUid: newIdentity, douyinAccountId: newIdentity,
+      pageUid: "gate-new-page", profileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=gate-new-page" };
+    const createInput = { requestId: "gate-first-add", collectionSessionId: Number(target.collection_session_id), accountName: target.name,
+      expectedIdentity: { targetKind: target.target_kind, canonicalPlatformUid: newIdentity } };
+    const [newLookup, repeatedLookup] = await Promise.all([
+      repository.createNewProfileConfirmation(createInput), repository.createNewProfileConfirmation(createInput),
+    ]);
+    assert.equal(newLookup.id, repeatedLookup.id);
+    assert.equal(newLookup.status, "queued");
+    await assert.rejects(repository.createNewProfileConfirmation({ ...createInput,
+      expectedIdentity: { ...createInput.expectedIdentity, canonicalPlatformUid: "wrong" } }),
+      { code: "IDENTITY_LOOKUP_REQUEST_CONFLICT" });
+    const newClaim = await repository.claimNextIdentityLookup({ deviceId: proof.executor_device_id,
+      collectionSessionId: target.collection_session_id, claimTtlSeconds: 120, supportsProfileConfirmation: true });
+    assert.equal(newClaim.id, newLookup.id);
+    await repository.completeIdentityLookup({ id: newLookup.id, deviceId: proof.executor_device_id,
+      claimToken: newClaim.claim_token, candidates: [], confirmedProfile: newProfile });
+    const newTarget = { canonicalPlatformUid: newIdentity, targetKind: target.target_kind, collectionSessionId: Number(target.collection_session_id),
+      name: "must not use client name", platformCategoryPath: target.platform_category_path,
+      capabilityRevision: target.capability_revision, analysisSegment: target.analysis_segment };
+    const newSave = { lookupId: Number(newLookup.id), expectedRevision: 0 };
+    await assert.rejects(repository.createConfirmedWatchTarget(newTarget, { ...newSave, expectedRevision: 9 }),
+      { code: "PROFILE_REVISION_CONFLICT" });
+    assert.equal((await pool.query("SELECT id FROM competitor_watch_targets WHERE canonical_platform_uid = $1", [newIdentity])).rowCount, 0,
+      "failed metadata save rolls back newly inserted target");
+    assert.equal((await repository.getIdentityLookup(newLookup.id)).watch_target_id, null);
+    const [firstAdd, duplicateAdd] = await Promise.all([
+      repository.createConfirmedWatchTarget(newTarget, newSave), repository.createConfirmedWatchTarget(newTarget, newSave),
+    ]);
+    assert.deepEqual(firstAdd, duplicateAdd, "concurrent double submit returns same receipt");
+    const addedTarget = await repository.getCollectionWatchTarget(firstAdd.targetId);
+    assert.equal(addedTarget.name, newProfile.name);
+    assert.equal(addedTarget.confirmed_profile_uid, firstAdd.profileUid);
+    assert.equal(addedTarget.profile_uid, firstAdd.profileUid);
+    assert.equal(addedTarget.profile_revision, firstAdd.revision);
+    assert.equal(addedTarget.confirmed_profile_url, newProfile.profileUrl);
+    assert.equal((await pool.query("SELECT id FROM competitor_watch_targets WHERE canonical_platform_uid = $1", [newIdentity])).rowCount, 1);
+    await assert.rejects(repository.createConfirmedWatchTarget({ ...newTarget, analysisSegment: "changed" }, newSave),
+      { code: "PROFILE_SAVE_RECEIPT_CONFLICT" });
+    const snapshotRun = (await repository.createManualCollectionRun({
+      watchTargetId: firstAdd.targetId, collectionSessionId: target.collection_session_id,
+      scheduledFor: new Date().toISOString(), businessDate: new Date().toISOString().slice(0, 10),
+    })).run;
+    await assert.rejects(repository.claimNextCollectionRun({
+      deviceId: proof.executor_device_id, collectionSessionId: target.collection_session_id, claimTtlSeconds: 120,
+    }), { code: "PROFILE_DIRECT_UPGRADE_REQUIRED" });
+    const refusedClaim = await repository.getCollectionRun(snapshotRun.id);
+    assert.equal(refusedClaim.status, "queued");
+    assert.equal(refusedClaim.attempt_count, snapshotRun.attempt_count);
+    assert.equal(refusedClaim.claim_token, snapshotRun.claim_token);
+    const snapshotClaim = await repository.claimNextCollectionRun({
+      supportsDirectProfile: true,
+      deviceId: proof.executor_device_id, collectionSessionId: target.collection_session_id, claimTtlSeconds: 120,
+    });
+    assert.equal(snapshotClaim.id, snapshotRun.id);
+    assert.equal(snapshotClaim.target_snapshot.confirmedProfile.profileUid, firstAdd.profileUid);
+    assert.equal(snapshotClaim.target_snapshot.confirmedProfile.revision, firstAdd.revision);
+    await pool.query("UPDATE competitor_profiles SET profile_url = $2, metadata_revision = metadata_revision + 1 WHERE uid = $1",
+      [firstAdd.profileUid, "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=after-claim"]);
+    assert.equal((await repository.getCollectionRun(snapshotRun.id)).target_snapshot.confirmedProfile.profileUrl, newProfile.profileUrl,
+      "active attempt snapshot must not follow profile changes");
+    await pool.query("UPDATE competitor_collection_runs SET status = 'retrying', claim_expires_at = NULL, next_attempt_at = NULL WHERE id = $1", [snapshotRun.id]);
+    const reclaimed = await repository.claimNextCollectionRun({
+      supportsDirectProfile: true,
+      deviceId: proof.executor_device_id, collectionSessionId: target.collection_session_id, claimTtlSeconds: 120,
+    });
+    assert.equal(reclaimed.id, snapshotRun.id);
+    assert.equal(reclaimed.target_snapshot.confirmedProfile.profileUrl,
+      "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=after-claim");
+    assert.notEqual(reclaimed.claim_token, snapshotClaim.claim_token);
     console.log("competitor-collection PostgreSQL gate passed");
   } finally {
     await pool.end();

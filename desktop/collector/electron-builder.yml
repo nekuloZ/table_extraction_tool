@@ -5,6 +5,7 @@ directories:
 files:
   - desktop/collector/**
   - src/domain/competitor-collection-result.js
+  - extensions/qianchuan-material-capture/competitor-profile-url.js
   - from: extensions/qianchuan-material-capture
     to: scripts/extension
     filter:

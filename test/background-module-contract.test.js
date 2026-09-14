@@ -1146,6 +1146,7 @@ test("MV3 后台按声明顺序装载模块并可完成本机启动", async () =
     "capture-executor-controller.js",
     "capture-upload-controller.js",
     "collector-task-runner.js",
+    "competitor-profile-url.js",
     "collector-page-capture-controller.js",
     "browser-capture-controller.js",
     "browser-session-context.js",

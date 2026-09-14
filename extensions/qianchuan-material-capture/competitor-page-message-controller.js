@@ -25,9 +25,27 @@
       collectCompassIdentityCandidates,
       openCompassIdentityCandidate,
       captureBuyinCompetitor,
+      readBuyinProfileMetadata,
+      hasProfileMetadataReader,
     } = dependencies;
 
     function handle(message, sendResponse) {
+      if (message?.type === "PROFILE_CONFIRMATION_CAPABILITIES") {
+        sendResponse({ ok: true, capabilities: typeof hasProfileMetadataReader === "function"
+          && hasProfileMetadataReader() === true ? ["competitor-profile-confirmation-v1"] : [] });
+        return true;
+      }
+      if (message?.type === "BUYIN_PROFILE_METADATA_READ") {
+        try {
+          if (!isBuyinDarenProfilePage() || isBuyinLoginPage() || isBuyinAccessDenied() || isBuyinWorkbenchMismatch()) {
+            throw Object.assign(new Error("当前页面不可确认达人资料"), { code: "PROFILE_PAGE_UNAVAILABLE" });
+          }
+          sendResponse({ ok: true, data: readBuyinProfileMetadata(message.payload?.expectedPageUid) });
+        } catch (error) {
+          sendResponse({ ok: false, error: error.message, code: error.code || "PROFILE_METADATA_NOT_READY" });
+        }
+        return true;
+      }
       if (message?.type === "COLLECTOR_TASK_PING") {
         sendResponse({
           ok: true,

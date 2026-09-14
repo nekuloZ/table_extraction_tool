@@ -352,10 +352,13 @@ function createCollectionReportOutbox({
   }
 
   async function releaseCollectionTaskAfterDurable(task, state) {
-    await executionCoordinator.finalize({
-      attemptId: task.attempt.id,
-      revision: task.attempt.revision,
-    });
+    // 签发失败没有自己的 attempt，不可释放旧任务的锁。
+    if (task.attempt) {
+      await executionCoordinator.finalize({
+        attemptId: task.attempt.id,
+        revision: task.attempt.revision,
+      });
+    }
     clearDispatchConfirm(task);
     clearActiveSessionWork(task);
     task.state = state;
