@@ -5235,6 +5235,12 @@ const COMPETITOR_PROFILE_CONFIRMATION_MIGRATIONS = [
      ADD COLUMN IF NOT EXISTS expected_profile_identity JSONB`,
 ];
 
+const COMPETITOR_AVATAR_STORAGE_MIGRATIONS = [
+  `ALTER TABLE competitor_profiles
+     ADD COLUMN IF NOT EXISTS avatar_object_key TEXT,
+     ADD COLUMN IF NOT EXISTS avatar_content_type TEXT`,
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
@@ -5261,6 +5267,7 @@ const MIGRATION_GROUPS = [
   { name: "schedule_sheet_sync", migrations: SCHEDULE_SHEET_SYNC_MIGRATIONS },
   { name: "competitor_profile_metadata", migrations: COMPETITOR_PROFILE_METADATA_MIGRATIONS },
   { name: "competitor_profile_confirmation", migrations: COMPETITOR_PROFILE_CONFIRMATION_MIGRATIONS },
+  { name: "competitor_avatar_storage", migrations: COMPETITOR_AVATAR_STORAGE_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);

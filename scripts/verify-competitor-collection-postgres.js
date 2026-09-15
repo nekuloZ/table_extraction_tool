@@ -41,6 +41,14 @@ async function verifyProfileMetadata(pool) {
       assert.deepEqual(after[key], before[key], `${key} must not change in metadata save`);
     }
     assert.equal(after.name, "after");
+    const asset = { objectKey: "gate/avatar.png", contentType: "image/png" };
+    const withAvatar = await repository.updateConfirmedProfileMetadata({ ...input, expectedRevision: 1, avatarAsset: asset }, client);
+    assert.equal(withAvatar.avatar, `/api/competitors/collection/avatars/${encodeURIComponent(uid)}?v=2`);
+    await repository.updateConfirmedProfileMetadata({ ...input, expectedRevision: 2 }, client);
+    const kept = (await client.query("SELECT * FROM competitor_profiles WHERE uid = $1", [uid])).rows[0];
+    assert.equal(kept.avatar_object_key, asset.objectKey, "missing avatar cannot clear the R2 key");
+    assert.equal(kept.avatar_content_type, asset.contentType);
+    assert.equal(kept.avatar, withAvatar.avatar);
     await client.query("ROLLBACK");
     assert.equal((await pool.query("SELECT uid FROM competitor_profiles WHERE uid = $1", [uid])).rowCount, 0,
       "caller rollback must undo the entire metadata transaction");
@@ -539,7 +547,7 @@ async function main() {
     // page report, not a claim that today's terminal can generate that report.
     const profileProof = { name: target.name, targetKind: target.target_kind,
       canonicalPlatformUid: target.canonical_platform_uid, douyinAccountId: target.canonical_platform_uid,
-      pageUid: "gate-final-page", profileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=gate-final-page", avatar: "" };
+      pageUid: "gate-final-page", profileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=gate-final-page", avatar: "https://p3.douyinpic.com/avatar.png" };
     const proof = (await pool.query(`INSERT INTO competitor_identity_lookups
       (request_id, collection_session_id, account_name, watch_target_id, status, expires_at, confirmed_profile, executor_device_id)
       VALUES ('gate-final-proof', $1, $2, $3, 'succeeded', NOW() + INTERVAL '10 minutes', $4::jsonb,
@@ -579,7 +587,11 @@ async function main() {
     assert.equal(claimedConfirmation.id, pendingConfirmation.id);
     assert.equal(claimedConfirmation.status, "claimed");
     const previousTarget = (await pool.query("SELECT * FROM competitor_watch_targets WHERE id = $1", [target.id])).rows[0];
-    const savedProof = await repository.saveConfirmedTargetProfile(saveInput);
+    const avatarAsset = { sourceUrl: profileProof.avatar, objectKey: "gate/confirmed-avatar.png", contentType: "image/png" };
+    await assert.rejects(repository.saveConfirmedTargetProfile({ ...saveInput, avatarAsset: { ...avatarAsset, sourceUrl: "https://p3.douyinpic.com/other.png" } }),
+      { code: "AVATAR_CONFIRMATION_MISMATCH" });
+    const savedProof = await repository.saveConfirmedTargetProfile({ ...saveInput, avatarAsset });
+    assert.deepEqual(await repository.getProfileAvatarAsset(savedProof.profileUid), { avatar_object_key: avatarAsset.objectKey, avatar_content_type: avatarAsset.contentType });
     assert.deepEqual(await repository.saveConfirmedTargetProfile(saveInput), savedProof, "repeat save returns original receipt");
     const updatedTarget = (await pool.query("SELECT * FROM competitor_watch_targets WHERE id = $1", [target.id])).rows[0];
     assert.equal(updatedTarget.confirmed_profile_uid, savedProof.profileUid);
@@ -625,7 +637,7 @@ async function main() {
     const newTarget = { canonicalPlatformUid: newIdentity, targetKind: target.target_kind, collectionSessionId: Number(target.collection_session_id),
       name: "must not use client name", platformCategoryPath: target.platform_category_path,
       capabilityRevision: target.capability_revision, analysisSegment: target.analysis_segment };
-    const newSave = { lookupId: Number(newLookup.id), expectedRevision: 0 };
+    const newSave = { lookupId: Number(newLookup.id), expectedRevision: 0, avatarAsset };
     await assert.rejects(repository.createConfirmedWatchTarget(newTarget, { ...newSave, expectedRevision: 9 }),
       { code: "PROFILE_REVISION_CONFLICT" });
     assert.equal((await pool.query("SELECT id FROM competitor_watch_targets WHERE canonical_platform_uid = $1", [newIdentity])).rowCount, 0,
@@ -641,6 +653,8 @@ async function main() {
     assert.equal(addedTarget.profile_uid, firstAdd.profileUid);
     assert.equal(addedTarget.profile_revision, firstAdd.revision);
     assert.equal(addedTarget.confirmed_profile_url, newProfile.profileUrl);
+    assert.equal(addedTarget.confirmed_profile_avatar, `/api/competitors/collection/avatars/${encodeURIComponent(firstAdd.profileUid)}?v=1`);
+    assert.deepEqual(await repository.getProfileAvatarAsset(firstAdd.profileUid), { avatar_object_key: avatarAsset.objectKey, avatar_content_type: avatarAsset.contentType });
     assert.equal((await pool.query("SELECT id FROM competitor_watch_targets WHERE canonical_platform_uid = $1", [newIdentity])).rowCount, 1);
     await assert.rejects(repository.createConfirmedWatchTarget({ ...newTarget, analysisSegment: "changed" }, newSave),
       { code: "PROFILE_SAVE_RECEIPT_CONFLICT" });

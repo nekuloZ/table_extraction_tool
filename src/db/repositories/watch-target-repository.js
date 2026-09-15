@@ -18,7 +18,7 @@ function createWatchTargetRepository(pool) {  async function getTarget(executor,
 
   return {
     // target must already have passed service category normalization. No public route yet.
-    async createConfirmedWatchTarget(target, { lookupId, expectedRevision }) {
+    async createConfirmedWatchTarget(target, { lookupId, expectedRevision, avatarAsset = null }) {
       if (!Number.isSafeInteger(lookupId) || lookupId <= 0 || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
         throw collectionError("确认结果或版本不正确", 409, "INVALID_PROFILE_SAVE_INPUT");
       }
@@ -53,7 +53,7 @@ function createWatchTargetRepository(pool) {  async function getTarget(executor,
         const created = await writes.createCollectionWatchTarget({ ...target, name: profile.name }, client);
         const targetId = Number(created.id);
         await client.query("UPDATE competitor_identity_lookups SET watch_target_id = $2 WHERE id = $1", [lookupId, targetId]);
-        const saved = await writes.saveConfirmedTargetProfile({ targetId, lookupId, expectedProfileUid: null, expectedRevision }, client);
+        const saved = await writes.saveConfirmedTargetProfile({ targetId, lookupId, expectedProfileUid: null, expectedRevision, avatarAsset }, client);
         const receipt = { ...saved, creationInput };
         await client.query("UPDATE competitor_identity_lookups SET profile_save_receipt = $2::jsonb WHERE id = $1", [lookupId, JSON.stringify(receipt)]);
         return receipt;
@@ -62,7 +62,7 @@ function createWatchTargetRepository(pool) {  async function getTarget(executor,
     // Not exposed through HTTP until authenticated final-page reporting and
     // projection revision protection are wired. Lock order: target -> lookup
     // -> profile. Only server-held confirmation data supplies saved metadata.
-    async saveConfirmedTargetProfile({ targetId, lookupId, expectedProfileUid = null, expectedRevision }, executor = null) {
+    async saveConfirmedTargetProfile({ targetId, lookupId, expectedProfileUid = null, expectedRevision, avatarAsset = null }, executor = null) {
       if (!Number.isSafeInteger(targetId) || targetId <= 0 || !Number.isSafeInteger(lookupId) || lookupId <= 0
         || !Number.isSafeInteger(expectedRevision) || expectedRevision < 0
         || !(expectedProfileUid === null || (typeof expectedProfileUid === "string" && expectedProfileUid.length > 0))) {
@@ -108,8 +108,12 @@ function createWatchTargetRepository(pool) {  async function getTarget(executor,
         if (stored.douyin_account_id && profile.douyinAccountId && stored.douyin_account_id !== profile.douyinAccountId) {
           throw collectionError("确认账号与原资料不一致", 409, "PROFILE_CONFIRMATION_IDENTITY_MISMATCH");
         }
+        if (avatarAsset && (avatarAsset.sourceUrl !== profile.avatar || !avatarAsset.objectKey
+          || !["image/png", "image/jpeg", "image/webp"].includes(avatarAsset.contentType))) {
+          throw collectionError("头像与确认资料不一致", 409, "AVATAR_CONFIRMATION_MISMATCH");
+        }
         const saved = await createCompetitorRepository(pool).updateConfirmedProfileMetadata({
-          profileUid: stored.uid, expectedRevision, name: profile.name, avatar: profile.avatar, profileUrl: profile.profileUrl,
+          profileUid: stored.uid, expectedRevision, name: profile.name, avatar: "", profileUrl: profile.profileUrl, avatarAsset,
         }, client);
         if (!saved) throw collectionError("资料版本已变化，请刷新后重试", 409, "PROFILE_REVISION_CONFLICT");
         await client.query(`UPDATE competitor_watch_targets SET confirmed_profile_uid = $2,
@@ -118,6 +122,11 @@ function createWatchTargetRepository(pool) {  async function getTarget(executor,
         await client.query("UPDATE competitor_identity_lookups SET profile_save_receipt = $2::jsonb WHERE id = $1", [lookupId, JSON.stringify(result)]);
         return result;
       });
+    },
+
+    async getProfileAvatarAsset(profileUid) {
+      const result = await pool.query("SELECT avatar_object_key, avatar_content_type FROM competitor_profiles WHERE uid = $1", [profileUid]);
+      return result.rows[0] || null;
     },
 
     async listCollectionWatchTargets({ includeDeleted = false } = {}) {

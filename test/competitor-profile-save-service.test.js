@@ -39,11 +39,12 @@ test("confirmation creation accepts only target and request references", async (
 test("profile save passes references only, never client metadata", async () => {
   const calls = [];
   const service = createCompetitorCollectionService({ browserSessionContainerService: {}, repository: {
+    async getIdentityLookup() { return { status: "succeeded", result_valid: true, profile_save_receipt: { targetId: 4 } }; },
     async saveConfirmedTargetProfile(input) { calls.push(input); return { targetId: input.targetId }; },
   } });
   const request = { lookupId: 10, expectedProfileUid: null, expectedRevision: 0 };
   assert.deepEqual(await service.saveTargetProfile(4, request), { targetId: 4 });
-  assert.deepEqual(calls, [{ targetId: 4, ...request }]);
+  assert.deepEqual(calls, [{ targetId: 4, ...request, avatarAsset: null }]);
   for (const input of [{ ...request, profileUrl: "https://untrusted.test" }, { ...request, avatar: "client image" },
     { ...request, expectedRevision: -1 }, { ...request, expectedRevision: "0" }, { lookupId: 10, expectedRevision: 0 }]) {
     await assert.rejects(service.saveTargetProfile(4, input), error => error.code === "INVALID_PROFILE_SAVE_INPUT");
@@ -54,6 +55,7 @@ test("profile save passes references only, never client metadata", async () => {
 test("transaction errors reach caller unchanged", async () => {
   const failure = Object.assign(new Error("stale"), { code: "PROFILE_REVISION_CONFLICT" });
   const service = createCompetitorCollectionService({ browserSessionContainerService: {}, repository: {
+    async getIdentityLookup() { return { status: "succeeded", result_valid: true, profile_save_receipt: { targetId: 4 } }; },
     async saveConfirmedTargetProfile() { throw failure; },
   } });
   await assert.rejects(service.saveTargetProfile(4, { lookupId: 10, expectedProfileUid: "profile-1", expectedRevision: 3 }), error => error === failure);

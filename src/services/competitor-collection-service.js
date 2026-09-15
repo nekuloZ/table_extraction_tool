@@ -1,5 +1,5 @@
 const { toShanghaiDate } = require("../db/time");
-const { normalizeLookupProfileConfirmation } = require("../domain/competitor-confirmed-profile");
+const { normalizeLookupProfileConfirmation, resolveTargetProfileConfirmation } = require("../domain/competitor-confirmed-profile");
 const collectionPresentation = require("./competitor-collection-presentation");
 const {
   validateCollectionResultSnapshot,
@@ -47,6 +47,7 @@ function createCompetitorCollectionService({
   repository,
   browserSessionContainerService,
   competitorService = null,
+  avatarService = null,
   now = () => new Date(),
   claimTtlSeconds = 15 * 60,
 } = {}) {
@@ -75,6 +76,33 @@ function createCompetitorCollectionService({
     serializeWatchTarget,
     targetInputFromRow,
   } = collectionPresentation;
+
+  async function prepareProfileAvatar(lookupId, { targetId = null, target = null } = {}) {
+    const lookup = await repository.getIdentityLookup(lookupId);
+    if (!lookup || lookup.status !== "succeeded" || lookup.result_valid !== true) {
+      throw collectionError("确认结果已失效，请重新确认资料", 409, "PROFILE_CONFIRMATION_EXPIRED");
+    }
+    // Repository still validates the original receipt, context and CAS. Replays
+    // must not depend on the old CDN link or upload another image.
+    if (lookup.profile_save_receipt) return null;
+    let profile;
+    if (targetId) {
+      profile = resolveTargetProfileConfirmation(await repository.getCollectionWatchTarget(targetId), lookup);
+    } else {
+      profile = normalizeLookupProfileConfirmation(lookup, lookup.confirmed_profile);
+      if (!profile || lookup.watch_target_id != null || profile.canonicalPlatformUid !== target.canonicalPlatformUid
+        || profile.targetKind !== target.targetKind || Number(lookup.collection_session_id) !== Number(target.collectionSessionId)) {
+        throw collectionError("确认结果与目标不一致", 409, "PROFILE_CONFIRMATION_CONTEXT_MISMATCH");
+      }
+    }
+    const session = await requireCollectionSession(lookup.collection_session_id);
+    if (!lookup.executor_device_id || lookup.executor_device_id !== session.owner_device_id) {
+      throw collectionError("确认会话已变化", 409, "PROFILE_CONFIRMATION_CONTEXT_MISMATCH");
+    }
+    if (!profile.avatar) return null;
+    if (!avatarService) throw collectionError("头像存储尚未就绪，请稍后重试", 503, "AVATAR_STORAGE_UNAVAILABLE");
+    return avatarService.prepare(profile.avatar);
+  }
 
   async function requireCollectionSession(sessionId, { allowDisabled = false, requireReady = false } = {}) {
     const session = await repository.getCollectionSession(sessionId);
@@ -697,7 +725,8 @@ function createCompetitorCollectionService({
       const session = await requireCollectionSession(target.collectionSessionId, { requireReady: true });
       const normalizedTarget = await bindTargetCategoryToSession(target, session);
       try {
-        return await repository.createConfirmedWatchTarget(normalizedTarget, { lookupId, expectedRevision: confirmation.expectedRevision });
+          const avatarAsset = await prepareProfileAvatar(lookupId, { target: normalizedTarget });
+          return await repository.createConfirmedWatchTarget(normalizedTarget, { lookupId, expectedRevision: confirmation.expectedRevision, avatarAsset });
       } catch (error) {
         if (error?.code === "23505") throw collectionError("该账号已有同行目标，请更新原目标", 409, "duplicate_competitor_target");
         throw error;
@@ -712,8 +741,17 @@ function createCompetitorCollectionService({
         || Object.keys(input).some(key => !["lookupId", "expectedProfileUid", "expectedRevision"].includes(key))) {
         throw collectionError("只可提交确认结果与资料版本，请刷新后重试", 409, "INVALID_PROFILE_SAVE_INPUT");
       }
+      const avatarAsset = await prepareProfileAvatar(lookupId, { targetId });
       return repository.saveConfirmedTargetProfile({ targetId, lookupId,
-        expectedProfileUid: input.expectedProfileUid, expectedRevision: input.expectedRevision });
+        expectedProfileUid: input.expectedProfileUid, expectedRevision: input.expectedRevision, avatarAsset });
+    },
+
+    async getProfileAvatar(profileUid) {
+      if (typeof profileUid !== "string" || !profileUid.trim() || profileUid.length > 1024 || /[\u0000-\u001f]/.test(profileUid)) {
+        throw collectionError("头像资料标识不正确", 400, "INVALID_PROFILE_UID");
+      }
+      if (!avatarService) throw collectionError("头像存储尚未就绪", 503, "AVATAR_STORAGE_UNAVAILABLE");
+      return avatarService.read(await repository.getProfileAvatarAsset(profileUid));
     },
 
     async updateWatchTarget(id, input = {}) {

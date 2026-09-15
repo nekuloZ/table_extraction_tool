@@ -3,6 +3,15 @@ const express = require("express");
 function createCompetitorCollectionRouter({ service, readModel = null }) {
   const router = express.Router();
 
+  router.get("/avatars/:profileUid", async (req, res, next) => {
+    try {
+      const image = await service.getProfileAvatar(req.params.profileUid);
+      res.set({ "Content-Type": image.contentType, "Cache-Control": "private, no-cache",
+        "X-Content-Type-Options": "nosniff" });
+      res.send(image.buffer);
+    } catch (error) { next(error); }
+  });
+
   router.post("/profile-confirmations", async (req, res, next) => {
     try {
       res.status(201).json({ data: await service.createNewProfileConfirmation(req.body || {}) });

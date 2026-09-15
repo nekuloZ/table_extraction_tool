@@ -55,7 +55,7 @@ function createIdentityLookupRepository(pool) {  return {
       });
     },
     async getIdentityLookup(id) {
-      const result = await pool.query(`SELECT * FROM competitor_identity_lookups WHERE id = $1`, [id]);
+      const result = await pool.query(`SELECT *, expires_at > clock_timestamp() AS result_valid FROM competitor_identity_lookups WHERE id = $1`, [id]);
       return result.rows[0] || null;
     },
 

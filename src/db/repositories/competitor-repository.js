@@ -302,7 +302,7 @@ function createCompetitorRepository(pool) {
     // its identity and normalize metadata before entering the save transaction.
     // Pass that transaction's client so target binding and this CAS commit
     // together. No name matching, creation, or statistical projection here.
-    async updateConfirmedProfileMetadata({ profileUid, expectedRevision, name, avatar, profileUrl }, executor) {
+    async updateConfirmedProfileMetadata({ profileUid, expectedRevision, name, avatar, profileUrl, avatarAsset = null }, executor) {
       if (!executor || typeof executor.query !== "function") {
         throw new TypeError("Profile metadata update requires a transaction client");
       }
@@ -317,13 +317,16 @@ function createCompetitorRepository(pool) {
           UPDATE competitor_profiles
           SET name = $3,
               avatar = COALESCE(NULLIF($4, ''), avatar),
+              avatar_object_key = COALESCE($6, avatar_object_key),
+              avatar_content_type = COALESCE($7, avatar_content_type),
               profile_url = $5,
               metadata_revision = metadata_revision + 1,
               updated_at = NOW()
           WHERE uid = $1 AND metadata_revision = $2::bigint
           RETURNING uid, name, avatar, profile_url, metadata_revision, updated_at
         `,
-        [profileUid, expectedRevision, name, avatar || "", profileUrl]
+        [profileUid, expectedRevision, name, avatarAsset ? `/api/competitors/collection/avatars/${encodeURIComponent(profileUid)}?v=${BigInt(expectedRevision) + 1n}` : (avatar || ""),
+          profileUrl, avatarAsset?.objectKey || null, avatarAsset?.contentType || null]
       );
       // null means missing profile or stale revision, never permission to upsert.
       return result.rows[0] || null;

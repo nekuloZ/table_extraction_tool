@@ -307,12 +307,13 @@ function targetInput(collectionSessionId, overrides = {}) {
   };
 }
 
-async function setup() {
+async function setup(avatarService = null) {
   const repository = createRepository();
   const service = createCompetitorCollectionService({
     repository,
     browserSessionContainerService: browserContext(),
     now: () => new Date("2026-08-05T04:05:00.000Z"),
+    avatarService,
   });
   const session = await service.projectTerminalSession(terminalInput());
   await service.reportSessionValidation(confirmationInput(session.id));
@@ -810,11 +811,16 @@ test("final profile completion requires server expectation and exact identity", 
 });
 
 test("first confirmed target uses category validation and reference-only save", async () => {
-  const { repository, service, session } = await setup();
+  const avatarAsset = { sourceUrl: "https://p3.douyinpic.com/avatar.png", objectKey: "avatar-test/key", contentType: "image/png" };
+  const { repository, service, session } = await setup({ async prepare(url) { assert.equal(url, avatarAsset.sourceUrl); return avatarAsset; } });
   const calls = [];
+  repository.identityLookups.set(4, { status: "succeeded", result_valid: true, watch_target_id: null, collection_session_id: session.id,
+    executor_device_id: DEVICE_ID, expected_profile_identity: { targetKind: "creator", canonicalPlatformUid: "44566369745" },
+    confirmed_profile: { targetKind: "creator", canonicalPlatformUid: "44566369745", name: "目标",
+      pageUid: "page1", profileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=page1", avatar: avatarAsset.sourceUrl } });
   repository.createConfirmedWatchTarget = async (target, confirmation) => { calls.push({ target, confirmation }); return { targetId: 100 }; };
   assert.deepEqual(await service.createWatchTargetFromConfirmation(targetInput(session.id), { lookupId: 4, expectedRevision: 0 }), { targetId: 100 });
-  assert.deepEqual(calls[0].confirmation, { lookupId: 4, expectedRevision: 0 });
+  assert.deepEqual(calls[0].confirmation, { lookupId: 4, expectedRevision: 0, avatarAsset });
   assert.equal(calls[0].target.collectionSessionId, session.id);
   await assert.rejects(service.createWatchTargetFromConfirmation(targetInput(session.id),
     { lookupId: 4, expectedRevision: 0, profileUrl: "https://example.com" }), { code: "INVALID_PROFILE_SAVE_INPUT" });

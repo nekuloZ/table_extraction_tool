@@ -15,7 +15,7 @@ test("metadata update uses caller transaction and exact profile revision", async
     assert.match(sql, /metadata_revision = metadata_revision \+ 1/);
     assert.match(sql, /avatar = COALESCE\(NULLIF\(\$4, ''\), avatar\)/);
     assert.doesNotMatch(sql, /overview|raw_payload|last_scraped_at|manual_tags|summary|douyin_account_id|INSERT|LOWER\(/);
-    assert.deepEqual(values, [input.profileUid, "3", input.name, "", input.profileUrl]);
+    assert.deepEqual(values, [input.profileUid, "3", input.name, "", input.profileUrl, null, null]);
     return { rows: [row] };
   } });
   assert.equal(result, row);

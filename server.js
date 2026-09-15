@@ -121,6 +121,7 @@ const {
   createCompetitorCollectionScheduler,
 } = require("./src/services/competitor-collection-scheduler");
 const { createR2Storage } = require("./src/storage/r2");
+const { createCompetitorAvatarService } = require("./src/services/competitor-avatar-service");
 const {
   createCollaborationEventHub,
 } = require("./src/realtime/collaboration-events");
@@ -334,6 +335,7 @@ async function start() {
     repository: database.competitorCollectionRepository,
     browserSessionContainerService,
     competitorService,
+    avatarService: createCompetitorAvatarService({ storage }),
   });
   const competitorCollectionReadModel = createCompetitorCollectionReadModel({
     service: competitorCollectionService,

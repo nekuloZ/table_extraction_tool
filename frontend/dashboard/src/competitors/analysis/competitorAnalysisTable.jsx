@@ -170,7 +170,7 @@ function CompetitorIdentityCell({ row, classificationState, onEditNote, onToggle
   const hasEvidence = Array.isArray(row.detailRows) && row.detailRows.length > 0;
   return (
     <span className="flex min-w-0 items-start gap-2">
-      <ProfileAvatar src={row.profileAvatar} name={row.displayName} />
+      <ProfileAvatar key={row.profileAvatar} src={row.profileAvatar} name={row.displayName} />
       <span className="min-w-0 flex-1 leading-tight">
         <span className="flex min-w-0 items-start gap-1.5">
           <strong className="min-w-0 flex-1 break-words font-semibold leading-5 text-ed-ink">{row.displayName}</strong>
