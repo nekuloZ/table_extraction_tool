@@ -1,3 +1,5 @@
+const { parsePersistentProfileUrl } = require('../../extensions/qianchuan-material-capture/competitor-profile-url');
+
 const RESULT_SNAPSHOT_SCHEMA_VERSION = 1;
 const RESULT_SNAPSHOT_MAX_BYTES = 512 * 1024;
 const COLLECTION_SOURCE_TYPES = new Set(["buyin", "compass"]);
@@ -28,9 +30,14 @@ function contractViolation(reason) {
 }
 
 function expectedPageRoute(run = {}) {
+  const target = run.target_snapshot || run.targetSnapshot || {};
+  // Match terminal navigation: a frozen final profile overrides the legacy search route.
+  // Only the trusted run snapshot selects this route, never the submitted result.
+  if (target.confirmedProfile) {
+    return parsePersistentProfileUrl(target.confirmedProfile.profileUrl) ? "buyin" : "";
+  }
   const explicitRoute = rowText(run, "page_route", "pageRoute").toLowerCase();
   if (COLLECTION_SOURCE_TYPES.has(explicitRoute)) return explicitRoute;
-  const target = run.target_snapshot || run.targetSnapshot || {};
   const targetKind = rowText(target, "target_kind", "targetKind").toLowerCase();
   if (targetKind === "creator") return "buyin";
   if (targetKind === "enterprise") return "compass";
