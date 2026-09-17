@@ -1597,6 +1597,7 @@ function createLiveDataSheetService({
           expected_revision: input.expectedRevision,
         });
         if (!next) throw sheetRevisionConflict();
+        await syncMappedQianchuanSheet({ client, liveSheet: next });
         await recalculateDependents(next, transactionRepository, client);
         return next;
       });

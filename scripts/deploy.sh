@@ -62,9 +62,20 @@ fi
 echo "当前版本: $current_version -> 新版本: $new_version"
 
 # 更新版本文件并提交
+require_clean_release_tree() {
+  local changes
+  changes="$(git status --porcelain --untracked-files=normal)"
+  if [[ -n "$changes" ]]; then
+    echo "发布工作树不干净；请在独立、已提交的发布树验证部署。未自动清理或提交业务修改。" >&2
+    exit 1
+  fi
+}
+require_clean_release_tree
 echo "$new_version" > VERSION
 git add VERSION
-git commit -m "chore(release): bump version to $new_version" || true
+if ! git diff --cached --quiet -- VERSION; then
+  git commit -m "chore(release): bump version to $new_version"
+fi
 
 commit="$(git rev-parse --short HEAD)"
 full_commit="$(git rev-parse HEAD)"
@@ -75,9 +86,14 @@ echo "部署 commit: $commit ($full_commit)"
 git status --short
 npm run build:dashboard
 npm run test:serial
+require_clean_release_tree
+if [[ "$(git rev-parse HEAD)" != "$full_commit" ]]; then
+  echo "验证期间 HEAD 已变化，请重新验证固定提交后部署。" >&2
+  exit 1
+fi
 
 mkdir -p .runtime
-git archive --format=tar --output ".runtime/table-extraction-$commit.tar" HEAD
+git archive --format=tar --output ".runtime/table-extraction-$commit.tar" "$full_commit"
 remote_script=".runtime/table-extraction-deploy-$commit.sh"
 cat > "$remote_script" <<'REMOTE'
 #!/usr/bin/env bash
@@ -127,12 +143,18 @@ sudo docker compose -p "$project" -f "$release/compose.yaml" build app
 sudo docker compose -p "$project" -f "$release/compose.yaml" up -d --no-deps app
 
 # 健康检查
+healthy=false
 for _ in $(seq 1 30); do
-  if curl -fsS "http://127.0.0.1:$port/health"; then
+  if curl -fsS --connect-timeout 3 --max-time 5 "http://127.0.0.1:$port/health"; then
+    healthy=true
     break
   fi
   sleep 2
 done
+if [[ "$healthy" != true ]]; then
+  echo "健康检查失败；未切换 release 链接或 manifest。新容器已启动，请检查并按部署文档回滚。" >&2
+  exit 1
+fi
 
 # 切换当前版本软链接
 sudo ln -sfn "$release" /opt/table-extraction-current

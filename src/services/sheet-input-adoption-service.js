@@ -793,7 +793,7 @@ function createSheetInputAdoptionService({
       sheetId,
       { expectedRevision },
       async ({ client, sheet, lockedSheets }) => {
-        if (!canWriteSheet(sheet) && statusOf(sheet) !== "completed") {
+        if (!canWriteSheet(sheet)) {
           throw sheetError("目标数据单不可恢复历史版本", {
             status: 409,
             code: "SHEET_METRIC_VERSION_TARGET_READ_ONLY",
@@ -877,6 +877,11 @@ function createSheetInputAdoptionService({
           throw sheetError("目标数据单不可签发插件输入 token", {
             status: 404,
             code: "SHEET_INPUT_TARGET_NOT_FOUND",
+          });
+        }
+        if (!canWriteSheet(sheet)) {
+          throw sheetError("目标数据单已停用或只读", {
+            status: 409, code: "SHEET_INPUT_TARGET_READ_ONLY",
           });
         }
         return inputService.issuePluginToken({

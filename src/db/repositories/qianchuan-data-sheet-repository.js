@@ -4,6 +4,17 @@ function jsonObject(value) {
     : {};
 }
 
+// 场次身份只读父单；指标和审核状态仍来自千川子单。
+const LIVE_SOURCE_FIELDS = `
+  source.schedule_entry_id AS live_source_schedule_entry_id,
+  source.status AS live_source_status,
+  source.occurrence_state AS live_source_occurrence_state,
+  source.has_actual_input AS live_source_has_actual_input,
+  source.segment_no AS segment_no,
+  source.account_id AS account_id,
+  (source.id IS NULL AND sheet.live_data_sheet_id IS NOT NULL) AS live_source_missing
+`;
+
 function createQianchuanDataSheetRepository(pool) {
   return {
     withClient(client) {
@@ -12,10 +23,11 @@ function createQianchuanDataSheetRepository(pool) {
     async listByBusinessDate(businessDate) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM qianchuan_data_sheets
-          WHERE business_date = $1
-          ORDER BY start_minute, room_name, id
+          SELECT sheet.*, ${LIVE_SOURCE_FIELDS}
+          FROM qianchuan_data_sheets AS sheet
+          LEFT JOIN live_data_sheets AS source ON source.id = sheet.live_data_sheet_id
+          WHERE sheet.business_date = $1
+          ORDER BY sheet.start_minute, sheet.room_name, sheet.id
         `,
         [businessDate]
       );
@@ -90,10 +102,9 @@ function createQianchuanDataSheetRepository(pool) {
         `
           SELECT
             sheet.*,
-            source.schedule_entry_id AS live_source_schedule_entry_id,
             source.occurrence_state,
             source.has_actual_input,
-            (source.id IS NULL AND sheet.live_data_sheet_id IS NOT NULL) AS live_source_missing
+            ${LIVE_SOURCE_FIELDS}
           FROM qianchuan_data_sheets AS sheet
           LEFT JOIN live_data_sheets AS source
             ON source.id = sheet.live_data_sheet_id
@@ -188,8 +199,7 @@ function createQianchuanDataSheetRepository(pool) {
         `
           SELECT
             sheet.*,
-            source.schedule_entry_id AS live_source_schedule_entry_id,
-            (source.id IS NULL AND sheet.live_data_sheet_id IS NOT NULL) AS live_source_missing
+            ${LIVE_SOURCE_FIELDS}
           FROM qianchuan_data_sheets AS sheet
           LEFT JOIN live_data_sheets AS source
             ON source.id = sheet.live_data_sheet_id
@@ -471,6 +481,19 @@ function createQianchuanDataSheetRepository(pool) {
           RETURNING *
         `,
         [id]
+      );
+      return result.rows[0] || null;
+    },
+
+    // 父单停用只同步场次状态，保留千川指标、确认时间、备注和所有版本证据。
+    async markNotStartedFromLive(id, reason) {
+      const result = await pool.query(
+        `UPDATE qianchuan_data_sheets
+         SET status = 'not_started', not_started_reason = $2,
+             updated_at = NOW(), revision = revision + 1
+         WHERE id = $1
+         RETURNING *`,
+        [id, reason]
       );
       return result.rows[0] || null;
     },

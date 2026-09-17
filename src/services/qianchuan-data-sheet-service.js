@@ -47,7 +47,7 @@ const {
   QIANCHUAN_HOURLY_METRIC_SOURCES,
 } = require("../domain/qianchuan-hourly-metrics");
 const { createStorageEvidenceVerifier } = require("./sheet-input-evidence");
-const { historyClassification, partitionSheetsByHistory } = require("./sheet-history-classifier");
+const { isNotStartedSheet, historyClassification, partitionSheetsByHistory } = require("./sheet-history-classifier");
 const { buildDayIntegrity } = require("./sheet-day-integrity");
 const { withTransaction } = require("../db/repositories/transaction");
 const {
@@ -59,24 +59,7 @@ const HOURLY_METRICS_REPAIR_CALCULATION_VERSION = "qianchuan-hourly-metrics-v1";
 const LIVE_CONTEXT_SYNC_CALCULATION_VERSION = "qianchuan-live-context-sync-v1";
 
 function classifyQianchuanHistory(sheet) {
-  const sourceMissing =
-    sheet.live_source_missing === true || sheet.liveSourceMissing === true;
-  const hasSourceSchedule =
-    Object.prototype.hasOwnProperty.call(sheet, "live_source_schedule_entry_id") ||
-    Object.prototype.hasOwnProperty.call(sheet, "liveSourceScheduleEntryId");
-  const sourceScheduleEntryId = Object.prototype.hasOwnProperty.call(
-    sheet,
-    "live_source_schedule_entry_id"
-  )
-    ? sheet.live_source_schedule_entry_id
-    : sheet.liveSourceScheduleEntryId;
-  return historyClassification(sheet, {
-    liveSheet: sourceMissing
-      ? null
-      : !hasSourceSchedule
-        ? undefined
-        : { schedule_entry_id: sourceScheduleEntryId },
-  });
+  return historyClassification(sheet);
 }
 
 function serializeSheet(row) {
@@ -1104,6 +1087,20 @@ function createQianchuanDataSheetService({
         : transactionRepository?.getByLiveDataSheetId
           ? await transactionRepository.getByLiveDataSheetId(liveDataSheetId)
           : null);
+    if (isNotStartedSheet(liveSheet)) {
+      if (!qianchuanSheet) return null;
+      if (isNotStartedSheet(qianchuanSheet)) return qianchuanSheet;
+      if (!transactionRepository?.markNotStartedFromLive) {
+        throw sheetError("千川场次状态同步不可用", {
+          status: 503, code: "QIANCHUAN_LIVE_STATE_SYNC_UNAVAILABLE",
+        });
+      }
+      const stopped = await transactionRepository.markNotStartedFromLive(
+        qianchuanSheet.id, String(readField(liveSheet, "not_started_reason") || "父直播场次已停用")
+      );
+      if (!stopped) throw sheetRevisionConflict();
+      return stopped;
+    }
     if (!qianchuanSheet) {
       // 千川的稳定身份只来自父直播实际场次。旧版按排班号补绑会把历史单
       // 重新接回业务链，且让插件在主场/续播之间取错目标，因此只创建新子单。
@@ -1160,7 +1157,15 @@ function createQianchuanDataSheetService({
           ? await liveDataSheetRepository.listByIds(liveSheetIds)
           : [];
       const liveById = new Map(liveRows.map((row) => [Number(row.id), row]));
-      const partitioned = partitionSheetsByHistory(rows, (sheet) => ({
+      const visibleRows = rows.filter((sheet) => {
+        const parent = liveById.get(Number(sheet.live_data_sheet_id ?? sheet.liveDataSheetId));
+        return !isNotStartedSheet(parent) &&
+          !isNotStartedSheet({
+            status: readField(sheet, "live_source_status"),
+            occurrence_state: readField(sheet, "live_source_occurrence_state"),
+          });
+      });
+      const partitioned = partitionSheetsByHistory(visibleRows, (sheet) => ({
         liveSheet: liveById.get(Number(sheet.live_data_sheet_id ?? sheet.liveDataSheetId)) || null,
       }));
       sortSheetsByStartAndRoom(partitioned.current);
