@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/api";
 import { refreshDataSheetPendingMessages } from "@/hooks/useDataSheetPendingMessages";
 import { isSheetRevisionConflict } from "@/sheets/revisionConflict";
@@ -9,8 +9,27 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
   const [error, setError] = useState(null);
   const [revisionConflict, setRevisionConflict] = useState(null);
   const requestSequence = useRef(0);
+  // Scope is a visit, not just an ID: switching A → B → A must retire A's old callbacks.
+  const selection = useMemo(() => ({}), [apiBase, selectedSheet?.id]);
+  const activeSelection = useRef(null);
+  useLayoutEffect(() => {
+    activeSelection.current = selection;
+    setReview(null);
+    setError(null);
+    setLoading(false);
+    setRevisionConflict(null);
+    return () => {
+      activeSelection.current = null;
+      requestSequence.current++;
+    };
+  }, [selection]);
+  const isCurrentSelection = useCallback(
+    () => activeSelection.current === selection,
+    [selection]
+  );
 
   const refreshReview = useCallback(async () => {
+    if (!isCurrentSelection()) return null;
     const sheetId = Number(selectedSheet?.id);
     if (!Number.isInteger(sheetId) || sheetId <= 0) {
       setReview(null);
@@ -22,19 +41,19 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
     setError(null);
     try {
       const result = await api.get(`${apiBase}/${sheetId}/review`);
-      if (sequence !== requestSequence.current) return null;
+      if (!isCurrentSelection() || sequence !== requestSequence.current) return null;
       setReview(result.data || null);
       return result.data || null;
     } catch (nextError) {
-      if (sequence === requestSequence.current) {
+      if (isCurrentSelection() && sequence === requestSequence.current) {
         setReview(null);
         setError(nextError);
       }
       throw nextError;
     } finally {
-      if (sequence === requestSequence.current) setLoading(false);
+      if (isCurrentSelection() && sequence === requestSequence.current) setLoading(false);
     }
-  }, [apiBase, selectedSheet?.id, selectedSheet?.revision]);
+  }, [apiBase, isCurrentSelection, selectedSheet?.id, selectedSheet?.revision]);
 
   useEffect(() => {
     void refreshReview().catch(() => {});
@@ -45,16 +64,19 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
   }, [apiBase, selectedSheet?.id, selectedSheet?.revision]);
 
   const refreshAfterMutation = useCallback(async () => {
+    if (!isCurrentSelection()) return;
     await Promise.all([refreshDay?.(), refreshReview()]);
+    if (!isCurrentSelection()) return;
     refreshDataSheetPendingMessages();
-  }, [refreshDay, refreshReview]);
+  }, [isCurrentSelection, refreshDay, refreshReview]);
   const reportRevisionConflict = useCallback((nextError) => {
+    if (!isCurrentSelection()) return false;
     if (isSheetRevisionConflict(nextError)) {
       setRevisionConflict({ message: nextError.message || "版本已更新" });
       return true;
     }
     return false;
-  }, []);
+  }, [isCurrentSelection]);
   const runMutation = useCallback(async (run) => {
     try {
       return await run();
@@ -64,10 +86,12 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
     }
   }, [reportRevisionConflict]);
   const refreshAfterConflict = useCallback(async () => {
+    if (!isCurrentSelection()) return;
     await Promise.all([refreshDay?.(), refreshReview()]);
+    if (!isCurrentSelection()) return;
     setRevisionConflict(null);
     refreshDataSheetPendingMessages();
-  }, [refreshDay, refreshReview]);
+  }, [isCurrentSelection, refreshDay, refreshReview]);
 
   const prepareOcr = useCallback(async (file) => {
     const sheetId = Number(selectedSheet?.id);
@@ -85,16 +109,10 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
     await refreshReview().catch(() => {});
   }, [refreshReview]);
 
-  const submitOcr = useCallback(async ({ previewId, basePatch }) => {
-    const sheetId = Number(selectedSheet?.id);
-    if (!Number.isInteger(sheetId) || !previewId) return null;
+  const submitAndAdoptCandidate = useCallback(async (sheetId, candidateUrl, payload) => {
     try {
       return await runMutation(async () => {
-        const candidate = await api.post(`${apiBase}/${sheetId}/ocr-inputs`, {
-          previewId,
-          basePatch,
-          expectedRevision: selectedSheet.revision,
-        });
+        const candidate = await api.post(candidateUrl, payload);
         const inputVersionId = Number(candidate.data?.inputVersionId);
         if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) {
           return candidate.data || null;
@@ -108,7 +126,7 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
             expectedRevision:
               Number.isInteger(latestRevision) && latestRevision > 0
                 ? latestRevision
-                : selectedSheet.revision,
+                : payload.expectedRevision,
           }
         );
         await refreshAfterMutation();
@@ -118,42 +136,27 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
       await refreshCandidateAfterAdoptionFailure();
       throw error;
     }
-  }, [apiBase, refreshAfterMutation, refreshCandidateAfterAdoptionFailure, runMutation, selectedSheet]);
+  }, [apiBase, refreshAfterMutation, refreshCandidateAfterAdoptionFailure, runMutation]);
+
+  const submitOcr = useCallback(async ({ previewId, basePatch }) => {
+    const sheetId = Number(selectedSheet?.id);
+    if (!Number.isInteger(sheetId) || !previewId) return null;
+    return submitAndAdoptCandidate(sheetId, `${apiBase}/${sheetId}/ocr-inputs`, {
+      previewId,
+      basePatch,
+      expectedRevision: selectedSheet.revision,
+    });
+  }, [apiBase, selectedSheet, submitAndAdoptCandidate]);
 
   const submitManual = useCallback(async ({ basePatch, reason }) => {
     const sheetId = Number(selectedSheet?.id);
     if (!Number.isInteger(sheetId)) return null;
-    try {
-      return await runMutation(async () => {
-        const candidate = await api.post(`${apiBase}/${sheetId}/manual-inputs`, {
-          basePatch,
-          reason,
-          expectedRevision: selectedSheet.revision,
-        });
-        const inputVersionId = Number(candidate.data?.inputVersionId);
-        if (!Number.isInteger(inputVersionId) || inputVersionId <= 0) {
-          return candidate.data || null;
-        }
-        const latestRevision = Number(
-          candidate.data?.sheet?.revision ?? candidate.data?.revision
-        );
-        const result = await api.post(
-          `${apiBase}/${sheetId}/input-candidates/${inputVersionId}/adopt`,
-          {
-            expectedRevision:
-              Number.isInteger(latestRevision) && latestRevision > 0
-                ? latestRevision
-                : selectedSheet.revision,
-          }
-        );
-        await refreshAfterMutation();
-        return result.data || null;
-      });
-    } catch (error) {
-      await refreshCandidateAfterAdoptionFailure();
-      throw error;
-    }
-  }, [apiBase, refreshAfterMutation, refreshCandidateAfterAdoptionFailure, runMutation, selectedSheet]);
+    return submitAndAdoptCandidate(sheetId, `${apiBase}/${sheetId}/manual-inputs`, {
+      basePatch,
+      reason,
+      expectedRevision: selectedSheet.revision,
+    });
+  }, [apiBase, selectedSheet, submitAndAdoptCandidate]);
 
   const adoptCandidate = useCallback(async (inputVersionId) => {
     const sheetId = Number(selectedSheet?.id);
