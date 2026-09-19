@@ -14,6 +14,7 @@ import { StreamersView } from "./views/StreamersView";
 import { StreamerDetailView } from "./views/StreamerDetailView";
 import { StreamerComparisonView } from "./views/StreamerComparisonView";
 import { ComparisonView } from "./views/ComparisonView";
+import { AccountBenchmarkView } from "./views/AccountBenchmarkView";
 import { CompetitorsView } from "./views/CompetitorsView";
 import { BrowserSessionsView } from "./views/BrowserSessionsView";
 import { QianchuanPlansView } from "./views/QianchuanPlansView";
@@ -24,6 +25,7 @@ const isDemo = import.meta.env.VITE_DEMO_MODE;
 const createRouter = isDemo ? createHashRouter : createBrowserRouter;
 
 const routes = [
+  { path: "/account-benchmark", element: <AccountBenchmarkView /> },
   { path: "/login", element: <LoginView /> },
   {
     path: "/",

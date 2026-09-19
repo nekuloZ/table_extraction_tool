@@ -1146,7 +1146,11 @@ async function exerciseCompetitorAnalysis(page, item, baseUrl, outputDir) {
 
   await page.focus('#competitor-analysis-tab');
   await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(() => document.querySelector('#competitor-benchmark-tab')?.getAttribute('aria-selected') === 'true');
+  await page.keyboard.press('ArrowRight');
   await page.waitForFunction(() => document.querySelector('#competitor-collection-tab')?.getAttribute('aria-selected') === 'true');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction(() => document.querySelector('#competitor-benchmark-tab')?.getAttribute('aria-selected') === 'true');
   await page.keyboard.press('ArrowLeft');
   await page.waitForFunction(() => document.querySelector('#competitor-analysis-tab')?.getAttribute('aria-selected') === 'true');
   await page.keyboard.press('End');

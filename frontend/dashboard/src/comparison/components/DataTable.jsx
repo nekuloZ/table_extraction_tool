@@ -374,6 +374,7 @@ export default function DataTable({
   showExpandToggle = true,
   getRowClassName,
   getRowKey,
+  isRowPinned,
   maxHeight = "",
   viewportFit,
   expandedRowKeys,
@@ -562,8 +563,11 @@ export default function DataTable({
     [availableFilters, filterValues, sourceRows]
   );
   const sortedRows = useMemo(
-    () => sortRows(filteredRows, columns, sortKey, sortDirection),
-    [filteredRows, columns, sortKey, sortDirection]
+    () => typeof isRowPinned === "function"
+      ? [...filteredRows.filter(isRowPinned),
+         ...sortRows(filteredRows.filter(row => !isRowPinned(row)), columns, sortKey, sortDirection)]
+      : sortRows(filteredRows, columns, sortKey, sortDirection),
+    [filteredRows, columns, sortKey, sortDirection, isRowPinned]
   );
   const activeFilterCount = Object.values(filterValues).filter(Boolean).length;
   const hasTableTools = settingsEnabled || availableFilters.length > 0;

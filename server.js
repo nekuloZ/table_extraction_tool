@@ -1,4 +1,7 @@
 const { createApp } = require("./src/app");
+const { createAccountBenchmarkRepository } = require("./src/db/repositories/account-benchmark-repository");
+const { createAccountBenchmarkService } = require("./src/services/account-benchmark-service");
+const { createAccountBenchmarkRouter } = require("./src/routes/account-benchmark");
 const { createPluginSheetAccessRepository } = require("./src/db/repositories/plugin-sheet-access-repository");
 const { createPluginSheetAccessService } = require("./src/services/plugin-sheet-access-service");
 const { createPluginSheetAccessRouter } = require("./src/routes/plugin-sheet-access");
@@ -391,6 +394,15 @@ async function start() {
   const app = createApp({
     config,
     ...employeeAuth,
+    accountBenchmarkRouter: createAccountBenchmarkRouter({
+      service: createAccountBenchmarkService({
+        repository: createAccountBenchmarkRepository({
+          pool: database.pool,
+          productRepository: database.accountProductPeriodRepository,
+          liveRepository: database.liveDataSheetRepository,
+        }),
+      }),
+    }),
     snapshotRouter,
     scheduleRouter,
     scheduleShareRouter,

@@ -24,6 +24,7 @@ function createApp({
   liveMonitorRouter,
   browserSessionContainerRouter,
   liveComparisonRouter,
+  accountBenchmarkRouter,
   streamerComparisonRouter,
   competitorsRouter,
   quickRepliesRouter,
@@ -153,6 +154,9 @@ function createApp({
   if (streamerComparisonRouter) {
     app.use("/api/streamer-comparison", streamerComparisonRouter);
   }
+  if (accountBenchmarkRouter) {
+    app.use("/api/account-benchmark", accountBenchmarkRouter);
+  }
   if (competitorsRouter) {
     app.use("/api/competitors", competitorsRouter);
   }
@@ -176,6 +180,7 @@ function createApp({
     "/live-data",
     "/live-comparison",
     "/streamer-comparison",
+    "/account-benchmark",
     "/qianchuan-data",
     "/qianchuan-data.html",
     "/qianchuan-materials",

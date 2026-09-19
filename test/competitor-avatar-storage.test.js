@@ -9,7 +9,9 @@ const { createCompetitorAvatarService, downloadAvatar, validateAvatarUrl, inspec
 const { createCompetitorCollectionService } = require("../src/services/competitor-collection-service");
 const { createCompetitorCollectionRouter } = require("../src/routes/competitor-collection");
 const { MIGRATION_GROUPS } = require("../src/db/migrations");
-const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB1sAAAAASUVORK5CYII=", "base64");
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWOokNOtkNNlgFAAFo4DDeBZ0YkAAAAASUVORK5CYII=", "base64");
+const jpeg = Buffer.from("/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABAb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCRgDLJ/9k=", "base64");
+const webp = Buffer.from("UklGRjQAAABXRUJQVlA4ICgAAABwAQCdASoCAAIAAUAmJaACdAFAAAD+98RdJdLkN/+Zo/+SP/YHqoAA", "base64");
 const sourceUrl = "https://p3-sign.douyinpic.com/aweme/avatar.png?x-expires=100&x-signature=private";
 
 function fakeGet(replies, visited = []) {
@@ -79,7 +81,7 @@ test("avatar download rejects expired, oversized, disguised and non-image respon
   await assert.rejects(downloadAvatar(sourceUrl, { get: fakeGet(["timeout"]), timeoutMs: 10 }), { code: "AVATAR_DOWNLOAD_TIMEOUT" });
   await assert.rejects(downloadAvatar(sourceUrl, { get: fakeGet(Array.from({ length: 3 }, () => ({ status: 302, headers: { location: sourceUrl } }))) }),
     { code: "AVATAR_REDIRECT_LIMIT" });
-  assert.throws(() => inspectAvatar(Buffer.alloc(0)), { code: "AVATAR_IMAGE_REJECTED" });
+  await assert.rejects(inspectAvatar(Buffer.alloc(0)), { code: "AVATAR_IMAGE_REJECTED" });
 });
 
 function fixture({ kind = "creator", download = async () => ({ buffer: png }), storageFailure = false } = {}) {
@@ -145,6 +147,67 @@ test("download/storage failure does not invoke metadata save or leak provider de
       return true;
     });
     assert.equal(f.writes(), 0);
+  }
+});
+
+test("truncated avatar pixels are rejected before object upload and profile save", async () => {
+  // Preserve the IHDR dimensions and the start of IDAT, but truncate pixel data.
+  // Exercise the real downloader and services with only external I/O replaced.
+  const f = fixture({
+    download: url => downloadAvatar(url, { get: fakeGet([{ body: png.subarray(0, png.indexOf("IDAT") + 6) }]) }),
+  });
+  let failure;
+  try { await f.service.saveTargetProfile(4, saveInput); }
+  catch (error) { failure = error; }
+  assert.deepEqual({
+    code: failure?.code || null,
+    uploadedObjects: f.objects.size,
+    metadataWrites: f.writes(),
+  }, {
+    code: "AVATAR_IMAGE_REJECTED",
+    uploadedObjects: 0,
+    metadataWrites: 0,
+  });
+});
+
+for (const [contentType, buffer] of [["image/png", png], ["image/jpeg", jpeg], ["image/webp", webp]]) {
+  test(`${contentType}: complete pixels survive download, encrypted storage and HTTP read`, async () => {
+    const f = fixture({ download: url => downloadAvatar(url, {
+      get: fakeGet([{ body: buffer, headers: { "content-type": contentType } }]),
+    }) });
+    await f.service.saveTargetProfile(4, saveInput);
+    const response = await request(f.app).get("/api/competitors/collection/avatars/profile1").expect(200);
+    assert.equal(response.headers["content-type"], contentType);
+    assert.deepEqual(response.body, buffer, "validation does not transcode the original image");
+    assert.equal(f.objects.size, 1);
+    assert.equal(f.writes(), 1);
+  });
+}
+
+test("corrupt pixel data cannot replace a previously saved avatar", async () => {
+  const corrupt = Buffer.from(png);
+  corrupt[png.indexOf("IDAT") + 4] ^= 0xff;
+  // Header-only checks still succeed; the pixel decoder must reject the update.
+  assert.deepEqual(require("image-size").imageSize(corrupt), require("image-size").imageSize(png));
+  const replies = [{ body: png }, { body: corrupt }];
+  const f = fixture({ download: url => downloadAvatar(url, { get: fakeGet(replies) }) });
+  await f.service.saveTargetProfile(4, saveInput);
+  const oldAsset = await f.repository.getProfileAvatarAsset("profile1");
+  f.lookup.profile_save_receipt = null;
+  f.lookup.confirmed_profile.avatar = "https://p3-sign.douyinpic.com/new-avatar.png";
+  await assert.rejects(f.service.saveTargetProfile(4, { ...saveInput, expectedRevision: 2 }), { code: "AVATAR_IMAGE_REJECTED" });
+  assert.equal(f.objects.size, 1);
+  assert.equal(f.writes(), 1);
+  assert.deepEqual(await f.repository.getProfileAvatarAsset("profile1"), oldAsset);
+  const response = await request(f.app).get("/api/competitors/collection/avatars/profile1").expect(200);
+  assert.deepEqual(response.body, png);
+});
+
+test("full avatar validation retains byte and dimension limits", async () => {
+  await assert.rejects(inspectAvatar(Buffer.alloc(MAX_AVATAR_BYTES + 1)), { code: "AVATAR_IMAGE_REJECTED" });
+  for (const [width, height] of [[4097, 1], [1, 4097]]) {
+    const buffer = await require("sharp")({ create: { width, height, channels: 3, background: "red" } }).png().toBuffer();
+    await assert.rejects(inspectAvatar(buffer), { code: "AVATAR_IMAGE_REJECTED" });
   }
 });
 

@@ -2,6 +2,7 @@ const https = require("node:https");
 const dns = require("node:dns");
 const { BlockList } = require("node:net");
 const { imageSize } = require("image-size");
+const sharp = require("sharp");
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const AVATAR_TIMEOUT_MS = 10000;
@@ -38,7 +39,7 @@ function publicLookup(hostname, options, callback) {
   });
 }
 
-function inspectAvatar(buffer) {
+async function inspectAvatar(buffer) {
   if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > MAX_AVATAR_BYTES) throw avatarError("AVATAR_IMAGE_REJECTED");
   let dimensions;
   try { dimensions = imageSize(buffer); } catch (_) { throw avatarError("AVATAR_IMAGE_REJECTED"); }
@@ -46,6 +47,12 @@ function inspectAvatar(buffer) {
   if (!contentType || !dimensions.width || !dimensions.height || dimensions.width > 4096 || dimensions.height > 4096) {
     throw avatarError("AVATAR_IMAGE_REJECTED");
   }
+  try {
+    // Dimensions alone accept truncated or corrupt pixel data. Decode every
+    // frame before saving while retaining the original image bytes and format.
+    await sharp(buffer, { failOn: "warning", limitInputPixels: 4096 * 4096, animated: true })
+      .raw().toBuffer();
+  } catch (_) { throw avatarError("AVATAR_IMAGE_REJECTED"); }
   return { buffer, contentType, extension: dimensions.type };
 }
 
@@ -82,10 +89,10 @@ async function downloadAvatar(value, { get = https.get, timeoutMs = AVATAR_TIMEO
             else chunks.push(chunk);
           });
           response.on("aborted", () => fail(avatarError("AVATAR_DOWNLOAD_FAILED")));
-          response.on("end", () => {
+          response.on("end", async () => {
             clearTimeout(timer);
             try {
-              const image = inspectAvatar(Buffer.concat(chunks));
+              const image = await inspectAvatar(Buffer.concat(chunks));
               if (image.contentType !== contentType) throw avatarError("AVATAR_IMAGE_REJECTED");
               resolve(image);
             } catch (error) { fail(error); }
@@ -107,7 +114,7 @@ function createCompetitorAvatarService({ storage, download = downloadAvatar }) {
       try {
         validateAvatarUrl(sourceUrl);
         const image = await download(sourceUrl);
-        const verified = inspectAvatar(image.buffer);
+        const verified = await inspectAvatar(image.buffer);
         const objectKey = await storage.uploadBuffer({ buffer: verified.buffer,
           filename: `competitor-avatar.${verified.extension}`, contentType: verified.contentType });
         if (typeof objectKey !== "string" || !objectKey) throw avatarError();
@@ -122,7 +129,7 @@ function createCompetitorAvatarService({ storage, download = downloadAvatar }) {
         throw Object.assign(new Error("尚未保存头像文件，请更新资料"), { status: 404, code: "AVATAR_NOT_FOUND", expose: true });
       }
       try {
-        const image = inspectAvatar(await storage.downloadBuffer(asset.avatar_object_key));
+        const image = await inspectAvatar(await storage.downloadBuffer(asset.avatar_object_key));
         if (image.contentType !== asset.avatar_content_type) throw avatarError();
         return image;
       } catch (_) {

@@ -105,7 +105,8 @@ test("同行路由壳保持两个工作面挂载，并保留 Tab 返回状态", 
   assert.match(view, /ArrowRight|ArrowLeft|Home|End/);
   assert.match(view, /aria-controls=\{tab\.panelId\}/);
   assert.match(view, /hidden=\{!isAnalysis\}/);
-  assert.match(view, /hidden=\{isAnalysis\}/);
+  assert.match(view, /hidden=\{activeTab !== "collection"\}/);
+  assert.match(view, /hidden=\{!isBenchmark\}/);
   assert.match(view, /onOpenCollection=\{openCollection\}/);
   assert.doesNotMatch(view, /\{isAnalysis \? null : <CompetitorCollectionManagement \/>\}/);
   assert.doesNotMatch(view, /api\.get\("\/api\/competitors/);
@@ -116,7 +117,7 @@ test("同行路由壳保持两个工作面挂载，并保留 Tab 返回状态", 
 test("同行分析复用直播对比的宽屏正文，采集管理保留原有宽度", () => {
   const view = fs.readFileSync(viewFile, "utf8");
 
-  assert.match(view, /layoutWidthClass = isAnalysis \? "max-w-\[1680px\]" : "max-w-7xl"/);
+  assert.match(view, /layoutWidthClass = isAnalysis \|\| isBenchmark \? "max-w-\[1680px\]" : "max-w-7xl"/);
   assert.match(view, /className=\{`mx-auto flex \$\{layoutWidthClass\} w-full flex-col gap-4 md:gap-5`\}/);
 });
 test("同行分析复用 DataTable，并按确认版展示父行和单场证据", () => {
