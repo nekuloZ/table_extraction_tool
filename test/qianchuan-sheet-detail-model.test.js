@@ -56,24 +56,14 @@ const metricVersionMetricsFile = path.join(
   "sheets",
   "MetricVersionMetrics.jsx"
 );
-const listFile = path.join(
+const timelineFile = path.join(
   __dirname,
   "..",
   "frontend",
   "dashboard",
   "src",
-  "qianchuan-data",
-  "components",
-  "SheetList.jsx"
-);
-const progressHeaderFile = path.join(
-  __dirname,
-  "..",
-  "frontend",
-  "dashboard",
-  "src",
-  "components",
-  "SheetListProgressHeader.jsx"
+  "sheets",
+  "AccountSheetTimeline.jsx"
 );
 const viewFile = path.join(
   __dirname,
@@ -359,22 +349,19 @@ test("千川数据单详情组件读取模型结果而不是内联状态判断",
   assert.doesNotMatch(detail, /sheet\.status === "completed"\s*\?/);
 });
 
-test("千川列表只描述直播场次子单，不保留排班直连文案", () => {
+test("千川日视图使用账号直播链，详情保持直播场次子单语义", () => {
   const detail = fs.readFileSync(detailFile, "utf8");
-  const list = fs.readFileSync(listFile, "utf8");
-  const progressHeader = fs.readFileSync(progressHeaderFile, "utf8");
+  const timeline = fs.readFileSync(timelineFile, "utf8");
   const view = fs.readFileSync(viewFile, "utf8");
 
   assert.match(detail, /实际直播场次/);
   assert.doesNotMatch(detail, /按排班时段选择/);
-  assert.match(list, /对应直播场次生成后，会自动出现在这里。/);
-  assert.doesNotMatch(list, /正在生成当天千川数据单/);
-  assert.doesNotMatch(list, /排班未生成千川数据单/);
-  assert.doesNotMatch(list, /前往排班/);
-  assert.match(list, /SheetListProgressHeader/);
-  assert.match(progressHeader, /当天进度/);
-  assert.match(list, /SheetStatusPresentation/);
-  assert.match(list, /rounded-lg border p-2/);
+  assert.match(view, /<AccountSheetTimeline\b/);
+  assert.match(view, /rows=\{accountTimelineRows\}/);
+  assert.match(view, /onSelectSheet=\{handleDayAccountSheetSelect\}/);
+  assert.doesNotMatch(view, /\bSheetList\b|\bSheetListProgressHeader\b/);
+  assert.match(timeline, /sheetStatusPresentation\(sheet.status, statusMeta\)/);
+  assert.match(timeline, /onSelectSheet\?\.\(sheet\)/);
   assert.doesNotMatch(view, /张千川单/);
   assert.doesNotMatch(view, /场排班/);
   assert.doesNotMatch(view, /按排班顺序补齐/);

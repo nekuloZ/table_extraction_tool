@@ -100,12 +100,12 @@ test("接播审计链保持中性，缺失标红且已修正字段标黄", () =>
   assert.match(metrics, /isCorrectedValue \? "text-ed-warning" : "text-ed-ink"/);
 });
 
-test("两类数据单列表只保留领域事实操作，移除通用数据单 CRUD", () => {
+test("两类数据单工作面只保留领域事实操作，移除通用数据单 CRUD", () => {
   const liveHook = source("live-data", "hooks", "useSheets.js");
   const qianchuanHook = source("qianchuan-data", "hooks", "useSheets.js");
   const liveDetail = source("live-data", "components", "SheetDetail.jsx");
   const destructive = source("sheets", "SheetDestructiveActions.jsx");
-  const qianchuanList = source("qianchuan-data", "components", "SheetList.jsx");
+  const qianchuanView = source("views", "QianchuanDataView.jsx");
 
   for (const hook of [liveHook, qianchuanHook]) {
     assert.doesNotMatch(hook, /createSheet/);
@@ -115,7 +115,7 @@ test("两类数据单列表只保留领域事实操作，移除通用数据单 C
   }
   assert.match(liveDetail, /canDeleteActualSegment/);
   assert.match(destructive, /删除续播数据单/);
-  assert.doesNotMatch(qianchuanList, /新增数据单/);
+  assert.doesNotMatch(qianchuanView, /新增数据单/);
 });
 
 test("数据单视图把审核动作传给对应领域详情，不通过通知气泡直接写入", () => {
@@ -155,8 +155,7 @@ test("直播与千川通过同一数据单域标签切换，并使用紧凑分�
   const tabs = source("sheets", "DataSheetDomainTabs.jsx");
   const liveView = source("views", "LiveDataView.jsx");
   const qianchuanView = source("views", "QianchuanDataView.jsx");
-  const qianchuanList = source("qianchuan-data", "components", "SheetList.jsx");
-  const progressHeader = source("components", "SheetListProgressHeader.jsx");
+  const timeline = source("sheets", "AccountSheetTimeline.jsx");
   const sidebar = source("components", "Sidebar.jsx");
   const metrics = source("sheets", "MetricVersionMetrics.jsx");
 
@@ -169,11 +168,12 @@ test("直播与千川通过同一数据单域标签切换，并使用紧凑分�
   assert.match(qianchuanView, /SheetWorkbenchView/);
   assert.match(liveView, /domain: "live"/);
   assert.match(qianchuanView, /domain: "qianchuan"/);
-  assert.match(qianchuanList, /lg:w-\[280px\]/);
-  assert.match(qianchuanList, /SheetListProgressHeader/);
-  assert.match(progressHeader, /当天进度/);
-  assert.doesNotMatch(liveView, /<SheetList/);
-  assert.doesNotMatch(liveView, /SheetListProgressHeader/);
+  for (const view of [liveView, qianchuanView]) {
+    assert.match(view, /<AccountSheetTimeline\b/);
+    assert.match(view, /<SheetWeekGrid\b/);
+    assert.doesNotMatch(view, /\bSheetList\b|\bSheetListProgressHeader\b/);
+  }
+  assert.match(timeline, /sheetStatusPresentation\(sheet.status, statusMeta\)/);
   assert.doesNotMatch(sidebar, /to: "\/qianchuan-data", label: "千川数据"/);
   assert.match(metrics, /buildMetricLedgerGroups/);
   assert.match(metrics, /MetricGroupAnchors/);

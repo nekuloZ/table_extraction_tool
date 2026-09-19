@@ -9,6 +9,23 @@ function source(...parts) {
   return fs.readFileSync(path.join(root, ...parts), "utf8");
 }
 
+test("旧数据单列表及专属进度头已移除，两域保留直播链和周视图入口", () => {
+  for (const parts of [
+    ["live-data", "components", "SheetList.jsx"],
+    ["qianchuan-data", "components", "SheetList.jsx"],
+    ["components", "SheetListProgressHeader.jsx"],
+  ]) {
+    assert.equal(fs.existsSync(path.join(root, ...parts)), false, parts.join("/"));
+  }
+  for (const viewName of ["LiveDataView.jsx", "QianchuanDataView.jsx"]) {
+    const view = source("views", viewName);
+    assert.match(view, /<AccountSheetTimeline\b/);
+    assert.match(view, /<SheetWeekGrid\b/);
+    assert.match(view, /onSelectSheet=\{handleDayAccountSheetSelect\}/);
+    assert.doesNotMatch(view, /\bSheetList\b|\bSheetListProgressHeader\b/);
+  }
+});
+
 test("账号直播链区分读取失败、空数据，并且失败后可使用现有刷新流程重试", () => {
   const liveView = source("views", "LiveDataView.jsx");
   const timeline = source("sheets", "AccountSheetTimeline.jsx");
