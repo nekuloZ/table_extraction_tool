@@ -11,6 +11,32 @@ const fixture = import(dataUrl(fs.readFileSync(path.join(dir, "productComparison
   .replace('"./comparisonChains"', JSON.stringify(legacyUrl))));
 const scope = { productId: "901", accountId: "1", startDate: "2026-08-16", endDate: "2026-08-22" };
 
+for (const source of ["live", "qianchuan"]) {
+  test(source + " demo passes the production analysis contract with traceable object evidence", async () => {
+    const { normalizeComparisonChains } = await import(pathToFileURL(path.join(dir, "../../comparison/chainsModel.js")));
+    const f = await fixture;
+    const data = normalizeComparisonChains(f.buildDemoProductChains({ ...scope, source }), { requireAnalysis: true });
+    for (const period of [data, data.baseline]) {
+      assert.equal(period.analysis.version, 1);
+      assert.ok(period.analysis.streamerTotals.length > 0);
+      const segments = period.accounts.flatMap(a => a.dates.flatMap(d => d.chains.flatMap(c => c.segments)));
+      const ids = segments.filter(s => s.inScope).map(s => s.sourceSheetId);
+      assert.deepEqual(period.analysis.sourceSheetIds, ids);
+      assert.deepEqual(period.summary.accountTotals[0].sourceSheetIds, ids);
+      assert.ok(segments.every(s => s.productId === 901 && s.accountId === 1));
+      assert.ok(segments.every(s => s.businessDate >= period.startDate && s.businessDate <= period.endDate));
+      assert.equal(period.analysis.dailyAccountTotals[0].groupKey,
+        period.summary.accountTotals[0].groupKey + ":" + period.endDate);
+      assert.deepEqual(period.analysis.streamerTotals.flatMap(row => row.sourceSheetIds), ids);
+    }
+    assert.ok(data.analysis.sourceSheetIds.every(id => !data.baseline.analysis.sourceSheetIds.includes(id)));
+    const empty = normalizeComparisonChains(f.buildDemoProductChains({ ...scope, source, productId: "902" }), { requireAnalysis: true });
+    assert.deepEqual(empty.analysis.sourceSheetIds, []);
+    assert.deepEqual(empty.analysis.streamerTotals, []);
+    assert.deepEqual(empty.baseline.accounts, []);
+  });
+}
+
 test("视觉样本显式定义经营品和正式账号生效期，不读取房间归品", async () => {
   const f = await fixture;
   assert.deepEqual(f.DEMO_OPERATING_PRODUCTS.map(p => p.id), [901]);

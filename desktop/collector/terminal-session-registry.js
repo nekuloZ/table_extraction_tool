@@ -1,6 +1,7 @@
 const fsPromises = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { setTimeout: delay } = require("node:timers/promises");
 
 const TERMINAL_SESSION_REGISTRY_VERSION = 1;
 const TERMINAL_SESSION_STATES = new Set([
@@ -224,7 +225,17 @@ async function writeAtomic(fileSystem, destination, contents) {
   await fileSystem.mkdir(path.dirname(destination), { recursive: true });
   const temporary = `${destination}.tmp`;
   await fileSystem.writeFile(temporary, contents, "utf8");
-  await fileSystem.rename(temporary, destination);
+  // 文件替换可能被短暂占用；只重试替换，不删除原文件或重写快照。
+  const retryDelays = [25, 50, 100, 200];
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await fileSystem.rename(temporary, destination);
+      return;
+    } catch (error) {
+      if (!["EPERM", "EBUSY"].includes(error?.code) || attempt >= retryDelays.length) throw error;
+      await delay(retryDelays[attempt]);
+    }
+  }
 }
 
 function createTerminalSessionRegistry({
@@ -237,6 +248,7 @@ function createTerminalSessionRegistry({
   let state = defaultRegistryState();
   let loaded = false;
   let repairRequired = null;
+  let pendingWrite = Promise.resolve();
 
   function timestamp() {
     return now().toISOString();
@@ -255,7 +267,11 @@ function createTerminalSessionRegistry({
   }
 
   async function persist() {
-    await writeAtomic(fileSystem, targetPath, JSON.stringify(state, null, 2) + "\n");
+    const contents = JSON.stringify(state, null, 2) + "\n";
+    // 按调用顺序保存快照，避免等待 rename 时后续保存覆盖同一个 .tmp。
+    const writing = pendingWrite.then(() => writeAtomic(fileSystem, targetPath, contents));
+    pendingWrite = writing.catch(() => {});
+    await writing;
   }
 
   async function migrateLegacy() {

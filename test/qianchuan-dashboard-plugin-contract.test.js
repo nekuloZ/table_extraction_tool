@@ -43,7 +43,8 @@ test("千川业务全屏按 DOM 读取 36 个原始字段，并接入同一数�
   assert.match(contentScript, /当前排班/);
   assert.match(contentScript, /\["compass", "qianchuan"\]\.includes\(source\?\.sourceType\)/);
   assert.match(submissionController, /route: "\/api\/qianchuan-data-sheets"/);
-  assert.match(submissionController, /input-submission-targets/);
+  assert.match(submissionController, /pluginSheetAccess\.operation/);
+  assert.doesNotMatch(submissionController, /input-submission-targets/);
   assert.match(submissionController, /\$\{route\}\/input-submissions/);
   assert.doesNotMatch(submissionController, /structured-import/);
   assert.doesNotMatch(submissionController, /input-submission-token/);

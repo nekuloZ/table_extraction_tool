@@ -202,6 +202,7 @@ function createMemoryCaptureRepository() {
   let nextArtifactId = 1;
 
   return {
+    async getMaterialTargetAccountId() { return 41; },
     executors,
     tasks,
     artifacts,
@@ -220,6 +221,9 @@ function createMemoryCaptureRepository() {
         page_kind: input.pageKind,
         capabilities: input.capabilities,
         secret_hash: input.secretHash,
+        device_id: input.deviceId,
+        connection_id: input.connectionId,
+        authorized_account_id: 41,
         status: "idle",
         last_seen_url: input.lastSeenUrl,
         last_seen_title: input.lastSeenTitle,
@@ -276,6 +280,7 @@ function createMemoryCaptureRepository() {
         id: nextTaskId,
         target_type: input.targetType,
         target_id: input.targetId,
+        target_account_id: 41,
         executor_id: input.executorId,
         business_date: input.businessDate,
         room_name: input.roomName,
@@ -360,6 +365,7 @@ test("执行器可以领取素材任务并上传到对应素材数据单", async
   });
 
   const executor = await captureService.registerExecutor({
+    deviceId: "fixture-device", deviceCredential: "fixture-device-proof", connectionId: 1,
     name: "水泵小号素材执行器",
     executorType: "qianchuan_material",
     roomName: "水泵直播间",
@@ -375,6 +381,7 @@ test("执行器可以领取素材任务并上传到对应素材数据单", async
   assert.equal(task.executorId, executor.id);
 
   const claimed = await captureService.claimTask({
+    deviceId: "fixture-device", deviceCredential: "fixture-device-proof",
     executorId: executor.id,
     secret: executor.secret,
     pageUrl:
@@ -385,6 +392,7 @@ test("执行器可以领取素材任务并上传到对应素材数据单", async
   assert.equal(claimed.qianchuanUrl.includes("adId=1862258135453860"), true);
 
   const result = await captureService.uploadTask({
+    deviceId: "fixture-device", deviceCredential: "fixture-device-proof",
     taskId: task.id,
     executorId: executor.id,
     secret: executor.secret,
@@ -395,6 +403,8 @@ test("执行器可以领取素材任务并上传到对应素材数据单", async
       tabs: [
         {
           tabType: "video",
+          materialContext: { roomName: "foreign-room", accountName: "foreign-account" },
+          captureTaskId: 999,
           records: [
             {
               title: "水泵素材",
@@ -413,6 +423,8 @@ test("执行器可以领取素材任务并上传到对应素材数据单", async
   assert.equal(result.task.status, "succeeded");
   assert.equal(materialRepository.batches.length, 1);
   assert.equal(materialRepository.batches[0].executor_capture_task_id, task.id);
+  assert.equal(materialRepository.batches[0].account_name, "小号");
+  assert.equal(materialRepository.batches[0].capture_task_id, null);
   assert.equal(materialRepository.items[0].material_id, "7644889236895678498");
   assert.equal(captureRepository.artifacts.length, 1);
 });

@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const { hashBrowserSessionCredential } = require("../domain/browser-session-device");
 
 const EXECUTOR_TYPES = new Set([
   "live_console",
@@ -45,6 +46,13 @@ function normalizeText(value) {
   return String(value || "").trim();
 }
 
+function deviceProof(input) {
+  const deviceId = normalizeText(input.deviceId);
+  const credential = normalizeText(input.deviceCredential);
+  if (!deviceId || !credential) throw captureError("设备凭据不完整，请在已授权电脑重新登记执行器", 401);
+  return { deviceId, deviceCredentialHash: hashBrowserSessionCredential(credential) };
+}
+
 function normalizeExecutorType(value) {
   const type = normalizeText(value);
   if (!EXECUTOR_TYPES.has(type)) {
@@ -66,6 +74,8 @@ function serializeExecutor(row, secret = null) {
   return {
     id: Number(row.id),
     secret,
+    deviceId: String(row.device_id || ""),
+    connectionId: row.connection_id == null ? null : Number(row.connection_id),
     name: String(row.name || ""),
     executorType: String(row.executor_type || ""),
     roomName: String(row.room_name || ""),
@@ -131,7 +141,9 @@ function createCaptureService({
   qianchuanMaterialService,
   now = () => new Date(),
 }) {
-  async function requireExecutor(executorId, secret) {
+  async function requireExecutor(input) {
+    const { executorId, secret } = input;
+    const proof = deviceProof(input);
     const id = Number(executorId);
     if (!Number.isInteger(id) || id <= 0 || !secret) {
       throw captureError("执行器凭证不完整", 401);
@@ -139,8 +151,9 @@ function createCaptureService({
     const executor = await repository.getExecutorByCredential({
       executorId: id,
       secretHash: hashSecret(secret),
+      ...proof,
     });
-    if (!executor) throw captureError("执行器不存在或密钥无效", 401);
+    if (!executor) throw captureError("执行器凭据、设备授权或连接归属无效；旧执行器需重新登记", 401);
     return executor;
   }
 
@@ -169,6 +182,7 @@ function createCaptureService({
       executorType: "qianchuan_material",
       roomName: sheet.room_name,
       accountName: sheet.account_name,
+      accountId: await repository.getMaterialTargetAccountId(sheet.id),
     });
     const tabs = ["live_room", "video", "aigc"];
     const task = await repository.createTask({
@@ -223,6 +237,11 @@ function createCaptureService({
     },
 
     async registerExecutor(input = {}) {
+      const proof = deviceProof(input);
+      const connectionId = Number(input.connectionId);
+      if (!Number.isSafeInteger(connectionId) || connectionId <= 0) {
+        throw captureError("请选择明确的数据连接 ID");
+      }
       const executorType = normalizeExecutorType(input.executorType);
       const roomName = normalizeText(input.roomName);
       const accountName = normalizeText(input.accountName);
@@ -243,14 +262,17 @@ function createCaptureService({
           ? input.capabilities
           : ["js_capture"],
         secretHash: hashSecret(secret),
+        ...proof,
+        connectionId,
         lastSeenUrl: input.pageUrl,
         lastSeenTitle: input.pageTitle,
       });
+      if (!row) throw captureError("设备未授权或数据连接不属于当前电脑", 403);
       return serializeExecutor(row, secret);
     },
 
     async heartbeat(input = {}) {
-      const executor = await requireExecutor(input.executorId, input.secret);
+      const executor = await requireExecutor(input);
       const status = normalizeText(input.status || "idle");
       const row = await repository.updateExecutorHeartbeat({
         executorId: executor.id,
@@ -265,7 +287,7 @@ function createCaptureService({
     },
 
     async claimTask(input = {}) {
-      const executor = await requireExecutor(input.executorId, input.secret);
+      const executor = await requireExecutor(input);
       await repository.updateExecutorHeartbeat({
         executorId: executor.id,
         status: "online",
@@ -315,11 +337,14 @@ function createCaptureService({
     },
 
     async uploadTask(input = {}) {
-      const executor = await requireExecutor(input.executorId, input.secret);
+      const executor = await requireExecutor(input);
       const task = await repository.getTask(input.taskId);
       if (!task) throw captureError("采集任务不存在", 404);
       if (Number(task.executor_id) !== Number(executor.id)) {
         throw captureError("该任务不属于当前执行器", 403);
+      }
+      if (!task.target_account_id || Number(task.target_account_id) !== Number(executor.authorized_account_id)) {
+        throw captureError("采集目标不属于执行器的已绑定账号", 403);
       }
       if (task.status !== "running") {
         throw captureError("采集任务状态不允许上传", 409);
@@ -341,6 +366,9 @@ function createCaptureService({
           for (const tab of input.payload?.tabs || []) {
             const saved = await qianchuanMaterialService.importMaterials({
               ...tab,
+              // Scope is server-owned; a tab cannot override it or borrow another protocol's task.
+              materialContext: null,
+              captureTaskId: null,
               qianchuanDataSheetId: Number(task.target_id),
               executorCaptureTaskId: Number(task.id),
               source: "extension",
@@ -381,11 +409,14 @@ function createCaptureService({
     },
 
     async failTask(input = {}) {
-      const executor = await requireExecutor(input.executorId, input.secret);
+      const executor = await requireExecutor(input);
       const task = await repository.getTask(input.taskId);
       if (!task) throw captureError("采集任务不存在", 404);
       if (Number(task.executor_id) !== Number(executor.id)) {
         throw captureError("该任务不属于当前执行器", 403);
+      }
+      if (!task.target_account_id || Number(task.target_account_id) !== Number(executor.authorized_account_id)) {
+        throw captureError("采集目标不属于执行器的已绑定账号", 403);
       }
       const updated = await repository.markTaskFailed({
         id: task.id,

@@ -1,7 +1,11 @@
 const fsPromises = require("node:fs/promises");
 const path = require("node:path");
+// Packaged scripts/extension is also the Native Host's shared module location.
+const collectionDiagnosticsPath = require('node:fs').existsSync(path.join(__dirname, '../../scripts/extension/collection-request-diagnostics.js'))
+  ? '../../scripts/extension/collection-request-diagnostics' : '../../extensions/qianchuan-material-capture/collection-request-diagnostics';
+const collectionRequestDiagnostics = require(collectionDiagnosticsPath);
 const { randomUUID } = require("node:crypto");
-const { parsePersistentProfileUrl } = require("../../extensions/qianchuan-material-capture/competitor-profile-url");
+const { parsePersistentProfileUrl, MAX_PROFILE_UID_LENGTH } = require("../../extensions/qianchuan-material-capture/competitor-profile-url");
 
 const {
   createBrowserSessionLauncher,
@@ -438,7 +442,8 @@ function normalizePendingProfileFields(value) {
   const fields = {};
   for (const key of ["name", "targetKind", "canonicalPlatformUid", "douyinAccountId", "pageUid", "profileUrl", "avatar"]) {
     const item = value[key] ?? "";
-    if (typeof item !== "string" || item.length > (["profileUrl", "avatar"].includes(key) ? 2048 : 120)) {
+    const maxLength = key === "pageUid" ? MAX_PROFILE_UID_LENGTH : (["profileUrl", "avatar"].includes(key) ? 2048 : 120);
+    if (typeof item !== "string" || item.length > maxLength) {
       throw collectorRuntimeError("最终主页回执字段不正确", "collector_runtime_invalid_profile_report");
     }
     fields[key] = item;
@@ -632,6 +637,7 @@ function createCollectorRuntime({
   const activeSessionWork = new Map();
   const activeTerminalConfirmations = new Map();
   const recentTasks = [];
+  const recentCollectionDiagnostics = collectionRequestDiagnostics.createRecent({ now: () => now().getTime() });
   let started = false;
   let pollingController = null;
   let pollTimer = null;
@@ -787,6 +793,7 @@ function createCollectorRuntime({
         .filter((report) => report.deliveryState === "conflict")
         .map(serializePendingIdentityLookupReport),
       recentTasks: [...recentTasks],
+      collectionRequestDiagnostics: recentCollectionDiagnostics.read(),
       lastPollAt: pollingController?.getLastPollAt() || null,
       lastError,
       sessionRegistryRepairRequired: registryStatus.repairRequired,
@@ -1051,6 +1058,7 @@ function createCollectorRuntime({
   });
 
   recoveryController = createCollectorRuntimeRecovery({
+    isContainerRunning: browserLauncher.isContainerRunning?.bind(browserLauncher),
     now,
     activeTasks,
     activeSessionWork,
@@ -1105,6 +1113,7 @@ function createCollectorRuntime({
   });
 
   collectionDispatcher = createCollectionDispatcher({
+    observeCollectionRequest: (trace, context) => recentCollectionDiagnostics.add(trace, context),
     getActiveSessionWork,
     setActiveSessionWork,
     clearActiveSessionWork,

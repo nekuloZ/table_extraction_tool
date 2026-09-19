@@ -9,6 +9,11 @@ function maskIp(value) {
 }
 
 function createAuditContext(request, secret) {
+  // employee is installed by the server access middleware, never taken from
+  // headers/body. Keep the admitted identity even if a long write finishes later.
+  const employee = request.employee;
+  const hasEmployee = typeof employee?.id === "string" && /^[1-9]\d{0,18}$/.test(employee.id) &&
+    BigInt(employee.id) <= 9223372036854775807n && typeof employee.name === "string";
   const ip = String(request.ip || "").trim();
   const key = String(secret || "").trim();
   const fingerprint = ip && key
@@ -17,6 +22,8 @@ function createAuditContext(request, secret) {
   return {
     ipFingerprint: fingerprint,
     ipMask: maskIp(ip),
+    employeeUserId: hasEmployee ? employee.id : null,
+    employeeName: hasEmployee ? employee.name.slice(0, 200) : null,
   };
 }
 

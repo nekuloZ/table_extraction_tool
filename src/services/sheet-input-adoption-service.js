@@ -353,7 +353,7 @@ function createSheetInputAdoptionService({
     );
   }
 
-  async function submitPlugin(input) {
+  async function submitPlugin(input, admission = {}) {
     let token;
     try {
       token = inputService.verifyPluginToken(input.operationToken);
@@ -396,6 +396,7 @@ function createSheetInputAdoptionService({
       });
     }
     const captureContext =
+      admission.captureContext ||
       input?.sourceMetadata?.executionContext?.captureContext ||
       input?.rawPayload?.capture?.captureContext ||
       null;

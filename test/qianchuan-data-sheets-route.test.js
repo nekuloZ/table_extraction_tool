@@ -7,9 +7,10 @@ const {
   createQianchuanDataSheetsRouter,
 } = require("../src/routes/qianchuan-data-sheets");
 
-function createRouter(service = {}) {
+function createRouter(service = {}, inputAdmission) {
   return createQianchuanDataSheetsRouter({
     service,
+    inputAdmission,
     config: { maxUploadBytes: 8 * 1024 * 1024, uploadRateLimit: 30 },
   });
 }
@@ -157,7 +158,7 @@ test("千川数据单 API 只接受版本化插件输入，并拒绝旧结构化
       calls.push(input);
       return { accepted: true, status: 201, sheet: { id: 82, status: "needs_review" } };
     },
-  });
+  }, { async admit(_type, input) { return { input }; } });
   const app = createApp({ config: { trustProxy: false }, qianchuanDataSheetRouter: router });
   const response = await request(app)
     .post("/api/qianchuan-data-sheets/input-submissions")

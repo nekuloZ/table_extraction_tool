@@ -1,4 +1,6 @@
 const http = require("node:http");
+const requestDiagnostics = require(require('node:fs').existsSync(require('node:path').join(__dirname, 'extension/collection-request-diagnostics.js'))
+  ? './extension/collection-request-diagnostics' : '../extensions/qianchuan-material-capture/collection-request-diagnostics');
 
 const DEFAULT_COLLECTOR_RUNTIME_ENDPOINT = "http://127.0.0.1:17892";
 
@@ -139,7 +141,7 @@ function createCollectorRuntimeClient({
       return request(`/v2/terminal-sessions/${encodeURIComponent(String(containerId || ""))}`, { method: "DELETE" });
     },
     takeNextCollectionTask(input = {}) {
-      return request("/v2/collection-tasks/next", { method: "POST", body: input });
+      return request("/v2/collection-tasks/next", { method: "POST", body: requestDiagnostics.withObservation(input, 'http_client') });
     },
     takeNextIdentityLookupTask(input = {}) {
       return request("/v2/identity-lookups/next", { method: "POST", body: input });

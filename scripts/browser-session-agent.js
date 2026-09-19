@@ -260,6 +260,32 @@ async function installBrowserSessionAgent({
   };
 }
 
+// Terminal updates scripts only. Never copy Electron as node.exe or rewrite registration/data.
+async function syncBrowserSessionAgentScripts({ packageRoot = __dirname,
+  agentRoot = defaultBrowserSessionAgentRoot(), fileSystem = fsPromises } = {}) {
+  const hash = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
+  try {
+    const sources = await Promise.all(BROWSER_SESSION_AGENT_FILES.filter(name => name.endsWith('.js')).map(async name => ({
+      name, source: path.join(packageRoot, name), destination: path.join(agentRoot, name),
+      sha256: hash(await fileSystem.readFile(path.join(packageRoot, name))),
+    })));
+    const files = [];
+    for (const file of sources) {
+      let installedHash = null;
+      try { installedHash = hash(await fileSystem.readFile(file.destination)); } catch (_) {}
+      const changed = installedHash !== file.sha256;
+      if (changed) await fileSystem.copyFile(file.source, file.destination);
+      if (hash(await fileSystem.readFile(file.destination)) !== file.sha256) throw new Error('hash mismatch');
+      files.push({ name: file.name, sha256: file.sha256, changed, verified: true });
+    }
+    return { files };
+  } catch (_error) {
+    const error = new Error('内置采集代理脚本同步或校验失败，请检查安装目录权限后重试');
+    error.code = 'COLLECTOR_AGENT_SYNC_FAILED';
+    throw error;
+  }
+}
+
 async function startLegacyBrowserSessionAgent({
   agentRoot = defaultBrowserSessionAgentRoot(),
   port = 17891,
@@ -331,6 +357,7 @@ module.exports = {
   copyBrowserSessionAgentFile,
   defaultBrowserSessionAgentRoot,
   installBrowserSessionAgent,
+  syncBrowserSessionAgentScripts,
   installBrowserSessionExtension,
   readBrowserSessionExtensionVersion,
   repairBrowserSessionContainerConfig,

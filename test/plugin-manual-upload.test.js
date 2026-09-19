@@ -20,6 +20,21 @@ function harness({ profileId = "qianchuan_dashboard", accountId = 41, stale = fa
     submissionsKey: "submissions", autoUploadRecordsKey: "records", autoUploadRecordsSchemaVersion: 2,
     getCaptureLabExecutors: async () => [executor],
     listRecentDataSheetsForScope: async () => { throw new Error("manual must not query automatic date window"); },
+    pluginSheetAccess: {
+      async uploadHeaders() {
+        return { "x-collector-device-id": "fixture-device", "x-collector-device-credential": "fixture-proof" };
+      },
+      async sheet(input) {
+        assert.equal(input.sheetId, 71);
+        requests.push({ path: "/api/plugin-sheet-access/sheet", options: { body: input } });
+        return sheet;
+      },
+      async operation(input) {
+        assert.equal(input.sheetId, 71);
+        assert.equal(input.captureContext.connectionId, 9);
+        return { sheetId: 71, token: "selected-71", submissionKey: "manual-71", inputSchemaVersion: "qianchuan-v1" };
+      },
+    },
     getLiveDashboardBridgeStates: async () => ({}),
     findLiveDashboardState: () => ({ lastSeenAt: capturedAt, snapshot: {
       capturedAt, metrics: { totalCost: 100 }, completeness: { readyForStructuredImport: true },
@@ -31,10 +46,6 @@ function harness({ profileId = "qianchuan_dashboard", accountId = 41, stale = fa
     errorWithFailureNode: (error, failureNode) => Object.assign(error, { failureNode }),
     requestJson: async (path, options = {}) => {
       requests.push({ path, options });
-      if (path === `${route}/71`) return sheet;
-      if (path === `${route}/input-submission-targets?date=2020-01-01`) return { targets: [{
-        sheetId: 71, token: "selected-71", submissionKey: "manual-71", inputSchemaVersion: "qianchuan-v1",
-      }] };
       if (path === `${route}/input-submissions`) return { protected: protectedResult, sheet: { id: 71, status: "completed" } };
       throw new Error(`unexpected request: ${path}`);
     },
@@ -49,6 +60,9 @@ test("千川人工上传直接按历史数据单 ID 获取凭据，不依赖最�
   assert.equal(result.status, "submitted");
   const upload = requests.find(({ path }) => path.endsWith("/input-submissions"));
   assert.equal(upload.options.body.operationToken, "selected-71");
+  assert.deepEqual(upload.options.headers, {
+    "x-collector-device-id": "fixture-device", "x-collector-device-credential": "fixture-proof",
+  });
   assert.equal(upload.options.body.sourceMetadata.executionContext.triggerType, "manual");
 });
 

@@ -735,7 +735,14 @@ test("终端显式确认类目：首次初始化平台目录，后续只读取�
       requests.push({ url, body: options.body ? JSON.parse(options.body) : null });
       if (url.includes("/terminal/sessions/project")) return jsonResponse({ id: 41 });
       if (url.includes("/terminal-containers/project")) return jsonResponse({ id: "isolated-category-validation" });
-      if (url.includes("/platform-category-catalog")) return jsonResponse({ available: catalogAvailable });
+      if (url.includes("/platform-category-catalog")) {
+        assert.equal(options.method, "POST");
+        const proof = JSON.parse(options.body);
+        assert.ok(proof.installationId);
+        assert.ok(proof.deviceCredential);
+        assert.ok(!url.includes(proof.deviceCredential));
+        return jsonResponse({ available: catalogAvailable });
+      }
       if (url.includes("/runs/claim")) return jsonResponse(null);
       return jsonResponse({});
     },

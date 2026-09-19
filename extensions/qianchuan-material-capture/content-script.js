@@ -1,5 +1,21 @@
-// 唯一插件版本源：必须与 manifest.json 同步，心跳与页面诊断都从这里读取。
-const BROWSER_EXTENSION_VERSION = "0.2.58";
+// manifest 是唯一版本源；页面初始化、心跳和后台探测不得各自维护版本常量。
+(function initializeContentScript() {
+const BROWSER_EXTENSION_VERSION = chrome.runtime.getManifest().version;
+const initializationKey = "__jarvisContentScriptInitialization";
+const previousInitialization = globalThis[initializationKey];
+if (previousInitialization) {
+  if (previousInitialization.version === BROWSER_EXTENSION_VERSION
+    && previousInitialization.status === "ready" && chrome.runtime?.id) return;
+  throw new Error("CONTENT_SCRIPT_REFRESH_REQUIRED");
+}
+const initialization = { version: BROWSER_EXTENSION_VERSION, status: "initializing" };
+globalThis[initializationKey] = initialization;
+const initializationCleanup = [];
+function registerPageListener(target, type, listener, options) {
+  target.addEventListener(type, listener, options);
+  initializationCleanup.push(() => target.removeEventListener(type, listener, options));
+}
+try {
 
 const BindingWizardStateApi = globalThis.BrowserSessionBindingWizardState;
 const BindingWizardViewApi = globalThis.BrowserSessionBindingWizardView;
@@ -329,7 +345,7 @@ const competitorPageMessageController = CompetitorPageMessageControllerApi.creat
   collectCompassCategoryCapability, collectDoudianAccountIdentity, captureCollectorTask,
   collectorTaskTarget, openCompassCompetitorDetail, collectCompassIdentityCandidates,
   openCompassIdentityCandidate, captureBuyinCompetitor,
-  readBuyinProfileMetadata: (expectedPageUid) => buyinProfilePageAdapter.readProfileMetadata(expectedPageUid),
+  readBuyinProfileMetadata: (expectedPageUid, requireAvatar) => buyinProfilePageAdapter.readProfileMetadata(expectedPageUid, requireAvatar),
   hasProfileMetadataReader: () => typeof buyinProfilePageAdapter.readProfileMetadata === "function"
     && typeof globalThis.CompetitorProfileUrl?.parsePersistentProfileUrl === "function",
 });
@@ -1633,7 +1649,7 @@ function postDashboardBridgeResponse(requestId, response) {
 
 function setupDashboardBridge() {
   if (!isWorkbenchCompetitorPage()) return;
-  window.addEventListener("message", (event) => {
+  registerPageListener(window, "message", (event) => {
     if (event.source !== window) return;
     const data = event.data || {};
     if (data.source !== DASHBOARD_BRIDGE_SOURCE || !data.type || !data.requestId) {
@@ -1832,7 +1848,7 @@ function ensureLiveDashboardDrawer() {
   refs.bindingWizardPrimary.addEventListener("click", () => runLiveDashboardBindingWizardPrimaryAction());
   refs.bindingWizardCheck.addEventListener("click", () => refreshLiveDashboardBindingWizard({ manual: true }));
   refs.bindingWizardCancel.addEventListener("click", () => cancelLiveDashboardBindingWizard());
-  document.addEventListener("visibilitychange", () => {
+  registerPageListener(document, "visibilitychange", () => {
     if (document.visibilityState === "visible") {
       scheduleLiveDashboardBindingWizardPoll();
       setLiveDashboardAutoUploadRefresh(
@@ -2419,25 +2435,7 @@ function renderLiveDashboardManualDataSheets() {
 }
 
 function liveDashboardAutoUploadStatusPresentation(status = "") {
-  const value = String(status || "idle");
-  const labels = {
-    waiting_end: ["等待本段结束", ""],
-    scheduled: ["等待自动上传", ""],
-    due_now: ["即将上传", "warn"],
-    retrying: ["自动重试中", "warn"],
-    preparing_snapshot: ["正在准备快照", "warn"],
-    waiting_snapshot: ["等待页面数据", "warn"],
-    submitting: ["正在上传", "warn"],
-    submitted: ["上传成功", "good"],
-    protected: ["已人工确认", "good"],
-    recovered_manually: ["已手动恢复", "good"],
-    attention: ["需要人工处理", "bad"],
-    failed: ["上传失败", "bad"],
-    unready: ["页面尚未就绪", "bad"],
-    unbound: ["尚未绑定", "bad"],
-    idle: ["暂无待上传数据单", ""],
-  };
-  return labels[value] || ["等待自动上传", ""];
+  return globalThis.SheetSubmissionPresentation.present(status);
 }
 
 async function collectCompassIdentityCandidates(accountName) {
@@ -3473,36 +3471,7 @@ async function unbindLiveDashboardSource({ trigger = null } = {}) {
 
 async function deleteLiveDashboardSource() {
   const refs = liveDashboardDrawer?.refs;
-  const source = selectedLiveDashboardDataSource();
-  if (!refs || !source?.id) return;
-  const label = [
-    liveDashboardSourceTypeLabel(source.sourceType),
-    source.roomName,
-    source.accountName,
-  ].filter(Boolean).join(" · ");
-  const confirmed = globalThis.confirm(
-    "确定删除“" + label + "”数据连接吗？\n删除后需重新添加并绑定，已有业务数据不会被删除。"
-  );
-  if (!confirmed) return;
-  refs.sourceDelete.disabled = true;
-  refs.sourceConfigStatus.textContent = "正在删除数据连接…";
-  try {
-    await sendRuntimeMessage({
-      type: "BROWSER_SESSION_CONNECTION_DELETE",
-      payload: { sourceId: source.id },
-    });
-    liveDashboardBindingState.selectedSourceId = "";
-    liveDashboardBindingState.rebindRequiredSourceId = "";
-    liveDashboardBindingState.selectedManualDataSheetId = "";
-    persistLiveDashboardSelectedSource().catch(() => {});
-    liveDashboardSourceDraft = {};
-    await loadLiveDashboardBinding();
-    liveDashboardDrawer.setView("data");
-  } catch (error) {
-    refs.sourceConfigStatus.textContent = error.message || "删除连接失败";
-  } finally {
-    refs.sourceDelete.disabled = false;
-  }
+  if (refs) refs.sourceConfigStatus.textContent = "删除连接请登录工作台操作；插件仅支持解除绑定";
 }
 
 function renderLiveDashboardSourceConfig() {
@@ -3612,6 +3581,9 @@ function renderLiveDashboardSourceConfig() {
   refs.sourceSave.textContent = isRebind ? "确认重新绑定当前页" : "连接当前页";
   refs.sourceSave.disabled = !matchesCurrentPage || !hasSelectedAccount;
   refs.sourceDelete.hidden = !liveDashboardSourceDraft.id;
+  refs.sourceDelete.disabled = true;
+  refs.sourceDelete.textContent = "删除请到工作台";
+  refs.sourceDelete.title = "请登录工作台管理数据连接；本插件可解除绑定";
   refs.sourceUnbind.hidden = !isBound;
   let policyText = "默认浏览器就是当前 Chrome，会直接保存本页网址与登录态。";
   let policyWarn = false;
@@ -4083,8 +4055,8 @@ function setupLiveDashboardStateSync() {
   loadLiveDashboardBinding().catch(() => {});
   if (!currentLiveDashboardBridge()) return;
   syncLiveDashboardState().catch(() => {});
-  document.addEventListener(LIVE_DASHBOARD_BASE_INFO_EVENT, scheduleLiveDashboardStateSync);
-  document.addEventListener(QIANCHUAN_DASHBOARD_NETWORK_EVENT, scheduleLiveDashboardStateSync);
+  registerPageListener(document, LIVE_DASHBOARD_BASE_INFO_EVENT, scheduleLiveDashboardStateSync);
+  registerPageListener(document, QIANCHUAN_DASHBOARD_NETWORK_EVENT, scheduleLiveDashboardStateSync);
   liveDashboardBridgeTimer = setInterval(() => {
     syncLiveDashboardState().catch(() => {});
   }, LIVE_DASHBOARD_BRIDGE_INTERVAL_MS);
@@ -4102,7 +4074,7 @@ function setupLiveDashboardStateSync() {
       characterData: true,
     });
   }
-  window.addEventListener(
+  registerPageListener(window,
     "beforeunload",
     () => {
       if (liveDashboardBridgeTimer) clearInterval(liveDashboardBridgeTimer);
@@ -4119,6 +4091,15 @@ function setupLiveDashboardStateSync() {
   );
 }
 
+initializationCleanup.push(() => {
+  for (const timer of [liveDashboardBridgeTimer, liveDashboardSessionRefreshTimer,
+    liveDashboardStatusRefreshTimer, liveDashboardAutoUploadRefreshTimer]) {
+    if (timer) clearInterval(timer);
+  }
+  if (liveDashboardBridgeDebounce) clearTimeout(liveDashboardBridgeDebounce);
+  liveDashboardBridgeObserver?.disconnect();
+  liveDashboardDrawer?.host?.remove();
+});
 setupBrowserSessionPairing();
 setupDashboardBridge();
 setupLiveDashboardStateSync();
@@ -4193,7 +4174,7 @@ function collectDoudianAccountIdentity() {
   };
 }
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+const contentMessageListener = (message, sender, sendResponse) => {
   if (message?.type === "LIVE_DASHBOARD_DRAWER_OPEN") {
     Promise.resolve()
       .then(async () => {
@@ -4320,7 +4301,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     });
   }
   return true;
-});
+};
+chrome.runtime.onMessage.addListener(contentMessageListener);
+initializationCleanup.push(() => chrome.runtime.onMessage.removeListener(contentMessageListener));
 
 if (isQianchuanCapturePage()) {
   const sendExecutorHeartbeat = () =>
@@ -4333,7 +4316,8 @@ if (isQianchuanCapturePage()) {
       },
     }).catch(() => {});
   sendExecutorHeartbeat();
-  window.setInterval(sendExecutorHeartbeat, HEARTBEAT_INTERVAL_MS);
+  const heartbeatTimer = window.setInterval(sendExecutorHeartbeat, HEARTBEAT_INTERVAL_MS);
+  initializationCleanup.push(() => window.clearInterval(heartbeatTimer));
 }
 
 function formatLiveDashboardAttemptTime(value) {
@@ -4387,3 +4371,15 @@ function liveDashboardAutomaticAttemptText(submission = {}) {
   }
   return parts.join(" · ");
 }
+initialization.status = "ready";
+} catch (error) {
+  let cleaned = true;
+  for (const cleanup of initializationCleanup.reverse()) {
+    try { cleanup(); } catch (_) { cleaned = false; }
+  }
+  if (cleaned) delete globalThis[initializationKey];
+  else initialization.status = "failed";
+  // 不把页面错误原文带到后台日志；失败的初始化可以在清理后重试。
+  throw new Error("CONTENT_SCRIPT_INITIALIZATION_FAILED");
+}
+})();

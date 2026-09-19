@@ -52,7 +52,7 @@ function createMemoryRepository() {
             : workstation.status,
       };
       devices.set(workstationId, merged);
-      devices.delete(legacyDeviceId);
+      devices.set(legacyDeviceId, { ...legacy, status: "revoked" });
       for (const [id, installation] of installations.entries()) {
         if (installation.device_id === legacyDeviceId) {
           installations.set(id, { ...installation, device_id: workstationId });
@@ -60,7 +60,15 @@ function createMemoryRepository() {
       }
       return merged;
     },
-    async registerInstallation({ container, installation }) {
+    // Memory fixture for service behavior; real atomicity is covered by the PostgreSQL gate.
+    async registerAuthenticatedInstallation({ container, installation, device, previousCredentialHash }) {
+      const old = installations.get(installation.id);
+      if (old && old.device_id !== device.id && devices.get(old.device_id)?.credential_hash !== previousCredentialHash) {
+        return { status: "migration_proof_required" };
+      }
+      const registered = await this.registerDevice(device);
+      if (registered.status === "credential_conflict") return registered;
+      installation = { ...installation, deviceId: device.id };
       const containerRow = { id: container.id, label: container.label, mode: container.mode };
       const installationRow = {
         id: installation.id,
@@ -70,7 +78,10 @@ function createMemoryRepository() {
       };
       containers.set(container.id, containerRow);
       installations.set(installation.id, installationRow);
-      return { container: containerRow, installation: installationRow };
+      const savedDevice = old && old.device_id !== device.id
+        ? await this.mergeLegacyDeviceIntoWorkstation({ legacyDeviceId: old.device_id, workstationId: device.id })
+        : registered.device;
+      return { status: "registered", container: containerRow, installation: installationRow, device: savedDevice };
     },
     async getInstallation(id) {
       return installations.get(id) || null;
@@ -130,7 +141,7 @@ async function register(service, suffix = "a") {
   });
 }
 
-async function registerOnWorkstation(service, suffix, workstationId = "workstation-office") {
+async function registerOnWorkstation(service, suffix, workstationId = "workstation-office", previousDeviceCredential = "") {
   return service.registerInstallation({
     container: { id: `container-${suffix}`, label: `浏览器${suffix}`, mode: "isolated" },
     installation: {
@@ -138,6 +149,7 @@ async function registerOnWorkstation(service, suffix, workstationId = "workstati
       containerId: `container-${suffix}`,
       extensionVersion: "0.1.25",
     },
+    previousDeviceCredential,
     device: {
       id: workstationId,
       label: "运营电脑",
@@ -198,11 +210,11 @@ test("旧版浏览器实例授权在升级后自动并入电脑授权", async ()
 
   await register(service, "a");
   await service.authorizeDevice({ deviceId: "installation-a" });
-  const upgraded = await registerOnWorkstation(service, "a");
+  const upgraded = await registerOnWorkstation(service, "a", "workstation-office", "secret-a");
 
   assert.equal(upgraded.installation.deviceId, "workstation-office");
   assert.equal(upgraded.device.status, "authorized");
-  assert.equal(await repository.getDevice("installation-a"), null);
+  assert.equal((await repository.getDevice("installation-a")).status, "revoked");
 });
 
 test("结构化提交缺少设备凭据时拒绝上传", async () => {

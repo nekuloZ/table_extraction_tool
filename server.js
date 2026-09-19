@@ -1,5 +1,9 @@
 const { createApp } = require("./src/app");
+const { createPluginSheetAccessRepository } = require("./src/db/repositories/plugin-sheet-access-repository");
+const { createPluginSheetAccessService } = require("./src/services/plugin-sheet-access-service");
+const { createPluginSheetAccessRouter } = require("./src/routes/plugin-sheet-access");
 const { loadConfig } = require("./src/config");
+const { createEmployeeAuthRuntime } = require("./src/auth/employee-runtime");
 const { createDatabase } = require("./src/db");
 const path = require("node:path");
 const { createTencentOcr } = require("./src/ocr/tencent");
@@ -133,6 +137,7 @@ const { createCollaborationNotifier } = require("./src/collaboration/notifier");
 async function start() {
   const config = loadConfig();
   const database = createDatabase({ connectionString: config.databaseUrl });
+  const employeeAuth = createEmployeeAuthRuntime({ config: config.employeeAuth, pool: database.pool });
   const storage = createR2Storage(config.r2);
   const ocr = createTencentOcr(config.tencent);
   const collaborationEventHub = createCollaborationEventHub();
@@ -205,10 +210,21 @@ async function start() {
     storage,
     collaboration: collaborationNotifier
   });
+  const { createPluginInputAdmissionService } = require("./src/services/plugin-input-admission-service");
+  const inputAdmission = createPluginInputAdmissionService({
+    browserSessionContainerService,
+  });
   const liveDataSheetRouter = createLiveDataSheetsRouter({
+    inputAdmission,
     service: liveDataSheetService,
     config,
     collaboration: collaborationNotifier,
+  });
+  const pluginSheetAccessRouter = createPluginSheetAccessRouter({
+    service: createPluginSheetAccessService({
+      repository: createPluginSheetAccessRepository(database.pool),
+      browserSessionContainerService, liveDataSheetService, qianchuanDataSheetService,
+    }),
   });
   let scheduleProjectionWorker = null;
   const larkMessenger = createLarkOpenApiService({
@@ -267,6 +283,7 @@ async function start() {
     service: scheduleShareService,
   });
   const qianchuanDataSheetRouter = createQianchuanDataSheetsRouter({
+    inputAdmission,
     service: qianchuanDataSheetService,
     config,
     collaboration: collaborationNotifier,
@@ -295,11 +312,17 @@ async function start() {
   const captureLabService = createCaptureLabService({
     repository: database.captureLabRepository,
   });
+  const { createPluginUploadAccessService } = require("./src/services/plugin-upload-access-service");
+  const pluginUploadAccess = createPluginUploadAccessService({
+    repository: createPluginSheetAccessRepository(database.pool),
+    browserSessionContainerService, captureLabService, qianchuanMaterialService,
+  });
   const liveMonitorService = createLiveMonitorService({
     captureLabRepository: database.captureLabRepository,
   });
   const qianchuanMaterialsRouter = createQianchuanMaterialsRouter({
     service: qianchuanMaterialService,
+    uploadAccess: pluginUploadAccess,
     captureService,
     collaboration: collaborationNotifier,
   });
@@ -310,6 +333,7 @@ async function start() {
   const captureRouter = createCaptureRouter({ service: captureService });
   const captureLabRouter = createCaptureLabRouter({
     service: captureLabService,
+    uploadAccess: pluginUploadAccess,
     config,
   });
   const liveMonitorRouter = createLiveMonitorRouter({
@@ -366,11 +390,13 @@ async function start() {
   });
   const app = createApp({
     config,
+    ...employeeAuth,
     snapshotRouter,
     scheduleRouter,
     scheduleShareRouter,
     scheduleSheetSyncRouter: createScheduleSheetSyncRouter(createScheduleSheetSyncRuntime({ pool: database.pool })),
     liveDataSheetRouter,
+    pluginSheetAccessRouter,
     qianchuanDataSheetRouter,
     sheetPendingMessagesRouter,
     qianchuanMaterialsRouter,

@@ -41,12 +41,13 @@
         text === "详情" ||
         text === "添加达人库" ||
         text === "在线沟通" ||
+        /^(巨量百应(?:Buyin)?|Buyin|抖音电商[·・ ]*精选联盟)$/i.test(text.replace(/\s/g, "")) ||
         /^(首页|推商品|找达人|管合作|看数据)$/.test(text) ||
         /粉丝|履约分|带货评价|关联企业|签约机构|达人简介/.test(text)
       );
     }
     
-    function inferBuyinProfileName() {
+    function inferBuyinProfileName(allowDocumentTitle = true) {
       const selectors = [
         '[class*="info-card"] [class*="title"]',
         '[class*="info-wrapper"] [class*="title"]',
@@ -71,6 +72,7 @@
         .find((text) => !isInvalidBuyinProfileName(text) && text.length <= 40);
       if (line) return line;
     
+      if (!allowDocumentTitle) return "";
       const title = normalizeInlineText(pageDocument.title).replace(/[-_].*$/, "");
       return isInvalidBuyinProfileName(title) ? "" : title;
     }
@@ -495,16 +497,31 @@
     }
     
 
-    function readProfileMetadata(expectedPageUid) {
-      const page = profileUrlContract?.parsePersistentProfileUrl(pageLocation.href);
+    function readProfileMetadata(expectedPageUid, requireAvatar = false) {
+      const page = profileUrlContract?.parseNavigationProfileUrl(pageLocation.href);
       if (!page || typeof expectedPageUid !== "string" || !expectedPageUid || page.uid !== expectedPageUid) {
         throw Object.assign(new Error("最终达人主页与定位结果不一致"), { code: "PROFILE_CONFIRMATION_PAGE_MISMATCH" });
       }
-      const name = inferBuyinProfileName();
-      if (!name) throw Object.assign(new Error("达人主页资料尚未加载"), { code: "PROFILE_METADATA_NOT_READY" });
+      const cards = Array.from(pageDocument.querySelectorAll('.auxo-dorami-info-card-wrapper'))
+        .filter(card => typeof isVisible !== 'function' || isVisible(card));
+      if (cards.length !== 1) throw Object.assign(new Error("账号资料卡尚未就绪或存在多个候选"), { code: "PROFILE_METADATA_NOT_READY" });
+      const card = cards[0];
+      const name = normalizeInlineText(card.querySelector('.auxo-dorami-info-card-title-content .auxo-dorami-atom-text')?.textContent);
+      if (isInvalidBuyinProfileName(name)) throw Object.assign(new Error("达人主页资料尚未加载"), { code: "PROFILE_METADATA_NOT_READY" });
       // Do not pass a search result as fallback: these values must come from the open page.
-      return { pageUid: page.uid, profileUrl: page.profileUrl, name,
-        avatar: collectBuyinProfileAvatar({}, page.uid) || "" };
+      const image = card.querySelector('.auxo-dorami-info-card-avatar img:not([data-author-level])');
+      let avatar = '';
+      // Only the avatar slot in this same card is authoritative; never use title suffix badges or page-wide images.
+      for (const value of [image?.currentSrc, image?.getAttribute('src'), image?.getAttribute('data-src')]) {
+        if (!value) continue;
+        try {
+          const candidate = new UrlImplementation(value, pageLocation.href);
+          if (['https:', 'http:'].includes(candidate.protocol) && !candidate.username && !candidate.password
+            && !/empty|placeholder/i.test(candidate.pathname)) { avatar = candidate.href; break; }
+        } catch (_) {}
+      }
+      if (requireAvatar && !avatar) throw Object.assign(new Error("达人主页头像尚未加载"), { code: "PROFILE_METADATA_NOT_READY" });
+      return { pageUid: page.uid, profileUrl: page.profileUrl, name, avatar };
     }
 
     return { collectBuyinProfileDetail, readProfileMetadata };

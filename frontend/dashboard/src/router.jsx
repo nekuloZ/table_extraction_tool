@@ -18,11 +18,13 @@ import { CompetitorsView } from "./views/CompetitorsView";
 import { BrowserSessionsView } from "./views/BrowserSessionsView";
 import { QianchuanPlansView } from "./views/QianchuanPlansView";
 import { CommentAnalysisView } from "./views/CommentAnalysisView";
+import { LoginView } from "./views/LoginView";
 
 const isDemo = import.meta.env.VITE_DEMO_MODE;
 const createRouter = isDemo ? createHashRouter : createBrowserRouter;
 
 const routes = [
+  { path: "/login", element: <LoginView /> },
   {
     path: "/",
     element: <Navigate to="/live-data" replace />,

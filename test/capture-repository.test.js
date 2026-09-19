@@ -3,6 +3,22 @@ const assert = require("node:assert/strict");
 const { createCaptureRepository } = require("../src/db/repositories/capture-repository");
 const { createFakePool } = require("../test-support/fake-pool.cjs");
 
+test("executor registration uses one scoped insert and does not persist raw device credentials", async () => {
+  const fake = createFakePool(() => ({ rows: [] }));
+  const result = await createCaptureRepository(await fake.pool.connect()).createExecutor({
+    executorType: "qianchuan_material", roomName: "fixture-room", accountName: "fixture-account",
+    deviceId: "fixture-device", deviceCredentialHash: "hashed-proof", connectionId: 42,
+    secretHash: "hashed-secret",
+  });
+  assert.equal(result, null);
+  assert.equal(fake.calls.length, 1);
+  assert.match(fake.calls[0].statement, /INSERT INTO capture_executors/);
+  assert.match(fake.calls[0].statement, /connection\.owner_device_id = device\.id/);
+  assert.match(fake.calls[0].statement, /device\.status = 'authorized'/);
+  assert.match(fake.calls[0].statement, /connection\.connection_id = \$12/);
+  assert.deepEqual(fake.calls[0].params.slice(-3), ["fixture-device", "hashed-proof", 42]);
+});
+
 test("采集仓库没有可领取任务时提交事务并释放连接", async () => {
   const fake = createFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };

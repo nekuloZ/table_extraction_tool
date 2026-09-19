@@ -1,4 +1,6 @@
 const path = require("node:path");
+const requestDiagnostics = require(require('node:fs').existsSync(path.join(__dirname, 'extension/collection-request-diagnostics.js'))
+  ? './extension/collection-request-diagnostics' : '../extensions/qianchuan-material-capture/collection-request-diagnostics');
 
 const { createBrowserSessionLauncher } = require("./browser-session-launcher");
 const { loadOrCreateBrowserSessionWorkstationIdentity } = require("./browser-session-workstation");
@@ -253,7 +255,7 @@ function createBrowserSessionNativeHost({
       );
     }
     if (action === "takeNextCollectionTask") {
-      return collectorRuntimeClient.takeNextCollectionTask(payload.session || payload);
+      return collectorRuntimeClient.takeNextCollectionTask(requestDiagnostics.withObservation(payload.session || payload, 'native_host'));
     }
     if (action === "takeNextIdentityLookupTask") {
       return collectorRuntimeClient.takeNextIdentityLookupTask(payload.session || payload);
@@ -280,7 +282,10 @@ function createBrowserSessionNativeHost({
       });
     }
     if (action === "completeIdentityLookupTask") {
-      return collectorRuntimeClient.completeIdentityLookupTask(payload.lookupId, { candidates: payload.candidates || [] });
+      return collectorRuntimeClient.completeIdentityLookupTask(payload.lookupId, {
+        candidates: payload.candidates || [],
+        ...(payload.confirmedProfile != null ? { confirmedProfile: payload.confirmedProfile } : {}),
+      });
     }
     if (action === "failIdentityLookupTask") {
       return collectorRuntimeClient.failIdentityLookupTask(payload.lookupId, {

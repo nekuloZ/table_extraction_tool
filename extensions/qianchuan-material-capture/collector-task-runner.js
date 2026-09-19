@@ -32,6 +32,78 @@
 
     const sourceTypes = collectorSourceTypes || new Set(["buyin", "compass"]);
     const taskTabs = new Map();
+    const logger = dependencies.logger || console;
+    const waitForReceiptRetry = dependencies.wait || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+    // Codes emitted by Native Host and its localhost HTTP client for transient transport failures.
+    const retryableReceiptErrors = new Set(['browser_session_agent_unavailable', 'collector_runtime_offline',
+      'collector_runtime_invalid_response']);
+    // Only controlled diagnostics cross the receipt/log boundary; page errors may contain login URLs.
+    const identityErrors = new Map([
+      ["IDENTITY_LOOKUP_FAILED", ["page", "账号定位失败"]],
+      ["PROFILE_CONFIRMATION_UPGRADE_REQUIRED", ["initialization", "请更新主页确认执行器"]],
+      ["CONTENT_SCRIPT_REFRESH_REQUIRED", ["initialization", "页面脚本需要重新加载"]],
+      ["CONTENT_SCRIPT_INITIALIZATION_FAILED", ["initialization", "页面脚本初始化失败"]],
+      ["CONTENT_SCRIPT_NOT_READY", ["initialization", "页面脚本尚未就绪"]],
+      ["CONTENT_DOCUMENT_UNAVAILABLE", ["initialization", "无法确认当前页面文档"]],
+      ["CONTENT_DOCUMENT_CHANGED", ["initialization", "初始化期间页面已跳转，请重新核验"]],
+      ["PROFILE_PAGE_UNAVAILABLE", ["entry", "当前页面与目标类型不符"]],
+      ["PROFILE_CONFIRMATION_SEARCH_FAILED", ["search", "账号搜索执行失败"]],
+      ["PROFILE_CONFIRMATION_SEARCH_UNAVAILABLE", ["search", "账号搜索未返回可确认结果"]],
+      ["PROFILE_CONFIRMATION_IDENTITY_MISMATCH", ["search_identity", "搜索结果未能确认目标账号"]],
+      ["PROFILE_CONFIRMATION_PAGE_MISMATCH", ["entry", "主页地址或身份校验失败"]],
+      ["PROFILE_METADATA_NOT_READY", ["metadata", "主页资料尚未就绪"]],
+      ["compass_detail_redirect_unresolved", ["entry", "无法确认详情入口的最终主页"]],
+      ["COMPASS_DETAIL_TARGET_PREPARE_TIMEOUT", ["entry", "详情入口准备超时"]],
+      ["COMPASS_DETAIL_DEBUGGER_UNAVAILABLE", ["entry", "无法读取详情入口导航"]],
+      ["COMPASS_DETAIL_CLICK_NOT_DELIVERED", ["entry", "详情入口点击未送达"]],
+      ["COMPASS_DETAIL_NO_TRANSITION", ["entry", "详情入口未发生有效跳转"]],
+    ]);
+
+    function identityFailure(error) {
+      const errorCode = identityErrors.has(error?.code) ? error.code : "IDENTITY_LOOKUP_FAILED";
+      const [defaultStage, message] = identityErrors.get(errorCode);
+      const stage = errorCode === "PROFILE_CONFIRMATION_PAGE_MISMATCH"
+        && ["entry", "final_url", "final_identity", "metadata_identity"].includes(error?.stage)
+        ? error.stage : defaultStage;
+      return { errorCode, errorMessage: `${message} [stage=${stage}]`, stage };
+    }
+
+    async function deliverIdentityResult(client, lookup, tab, result, failure) {
+      let delivery = "unknown";
+      let attempts = 0;
+      const resultStatus = failure ? "failed" : "succeeded";
+      // Preserve one result for this execution; retries never reread or mutate the page result.
+      const receipt = JSON.stringify(failure
+        ? { lookupId: lookup.id, errorCode: failure.errorCode, errorMessage: failure.errorMessage }
+        : { lookupId: lookup.id, ...result });
+      while (attempts < 3) {
+        attempts += 1;
+        try {
+          const response = failure
+            ? await client.failIdentityLookupTask(JSON.parse(receipt))
+            : await client.completeIdentityLookupTask(JSON.parse(receipt));
+          if (Number(response?.id) === Number(lookup.id)) {
+            if (response?.status === resultStatus) delivery = "delivered";
+            else if (["report_pending", "report_persist_failed"].includes(response?.status)) delivery = response.status;
+          }
+          // Terminal owns both pending states, including its in-memory persist-failure recovery.
+          // An invalid/contradictory ACK stays unknown; it does not authorize another write.
+          break;
+        } catch (error) {
+          // A lost ACK is ambiguous: resend only this receipt, and stop on rejection (including 404).
+          if (!retryableReceiptErrors.has(error?.code) || attempts === 3) break;
+          await waitForReceiptRetry(500 * attempts);
+        }
+      }
+      const version = String(chrome.runtime?.getManifest?.()?.version || "");
+      const diagnostic = {
+        lookupId: collectorRunId(lookup), tabId: collectorRunId(tab),
+        pluginVersion: /^\d+(\.\d+){1,3}$/.test(version) ? version : "unknown",
+        stage: "receipt", resultStatus, delivery, attempts,
+        ...(failure ? { pageStage: failure.stage, errorCode: failure.errorCode } : {}),
+      };
+      logger[delivery === "delivered" ? "info" : "warn"]("[identity-lookup] receipt", diagnostic);
+    }
 
     async function probeProfileConfirmationCapabilities(tab) {
       if (typeof confirmProfileForLookup !== "function") return [];
@@ -234,6 +306,8 @@
           pluginVersion: String(chrome.runtime?.getManifest?.()?.version || ""),
         });
         if (identityLookup) {
+          let result;
+          let failure;
           try {
             if (identityLookup.purpose === "profile_confirmation") {
               if (typeof confirmProfileForLookup !== "function") {
@@ -241,50 +315,39 @@
                   { code: "PROFILE_CONFIRMATION_UPGRADE_REQUIRED" });
               }
               const confirmedProfile = await confirmProfileForLookup(tab, identityLookup, pageRoute);
-              await client.completeIdentityLookupTask({ lookupId: identityLookup.id, confirmedProfile });
-              return identityLookup;
+              result = { confirmedProfile };
+            } else {
+              if (pageRoute !== "compass") throw new Error("企业号查询必须在电商罗盘达人榜单页执行");
+              await ensureCollectorContentScript(tab);
+              await ensureCompassIdentityMainBridge(tab);
+              const response = await sendTabMessage(tab.id, {
+                type: "IDENTITY_LOOKUP_SEARCH_COMPASS",
+                payload: { accountName: identityLookup.accountName },
+              });
+              if (!response?.ok) throw new Error(response?.error || "罗盘企业号查询失败");
+              const candidates = await resolveCompassIdentityCandidates(tab, response.data?.candidates || []);
+              result = { candidates };
             }
-            if (pageRoute !== "compass") throw new Error("企业号查询必须在电商罗盘达人榜单页执行");
-            await ensureCollectorContentScript(tab);
-            await ensureCompassIdentityMainBridge(tab);
-            console.info("[identity-lookup] dispatch", {
-              lookupId: identityLookup.id,
-              tabId: tab.id,
-              queryLength: String(identityLookup.accountName || "").trim().length,
-            });
-            const response = await sendTabMessage(tab.id, {
-              type: "IDENTITY_LOOKUP_SEARCH_COMPASS",
-              payload: { accountName: identityLookup.accountName },
-            });
-            if (!response?.ok) throw new Error(response?.error || "罗盘企业号查询失败");
-            const candidates = await resolveCompassIdentityCandidates(tab, response.data?.candidates || []);
-            await client.completeIdentityLookupTask({ lookupId: identityLookup.id, candidates });
-            console.info("[identity-lookup] completed", {
-              lookupId: identityLookup.id,
-              candidateCount: candidates.length,
-            });
           } catch (error) {
-            console.error("[identity-lookup] failed", {
-              lookupId: identityLookup.id,
-              message: error?.message || "罗盘企业号查询失败",
-            });
-            await client
-              .failIdentityLookupTask({
-                lookupId: identityLookup.id,
-                errorCode: error?.code || "IDENTITY_LOOKUP_FAILED",
-                errorMessage: error.message || "罗盘企业号查询失败",
-              })
-              .catch(() => {});
+            failure = identityFailure(error);
           }
+          await deliverIdentityResult(client, identityLookup, tab, result, failure);
           return identityLookup;
         }
-        const task = await client.takeNextCollectionTask({
+        const currentPage = await chrome.tabs.get(tab.id);
+        const profileContract = typeof module === "object" && module.exports
+          ? require("./competitor-profile-url") : globalThis.CompetitorProfileUrl;
+        const diagnostics = typeof module === 'object' && module.exports
+          ? require('./collection-request-diagnostics') : globalThis.CollectionRequestDiagnostics;
+        const task = await client.takeNextCollectionTask(diagnostics.withObservation({
+          pageProfileUrl: profileContract?.parseNavigationProfileUrl(currentPage?.url)?.profileUrl || "",
+          pageReady: currentPage?.status === "complete",
           pluginCapabilities: await probeProfileConfirmationCapabilities(tab),
           containerId: context.containerId,
           pageRoute,
           protocolVersion: collectorProtocolVersion,
           pluginVersion: String(chrome.runtime?.getManifest?.()?.version || ""),
-        });
+        }, 'runner'));
         const runId = collectorRunId(task);
         if (!runId) return null;
         try {

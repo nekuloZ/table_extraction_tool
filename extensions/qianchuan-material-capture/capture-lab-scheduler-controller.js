@@ -123,6 +123,7 @@ function normalizeCaptureLabExecutor(input = {}) {
   const roomName = String(input.roomName || "").trim();
   const accountName = String(input.accountName || "").trim();
   const accountId = Number(input.accountId);
+  const connectionId = Number(input.connectionId);
   const fallbackName = String(input.pageTitle || profile.label || "采集执行器").trim();
   return {
     id: input.id || createCaptureLabExecutorId(),
@@ -145,6 +146,7 @@ function normalizeCaptureLabExecutor(input = {}) {
     roomName,
     accountName,
     ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
+    ...(Number.isSafeInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
     createdAt: input.createdAt || new Date().toISOString(),
     updatedAt: input.updatedAt || new Date().toISOString(),
     nextRunAt: input.nextRunAt || null,
@@ -464,6 +466,9 @@ async function upsertCaptureLabExecutor(
     roomName,
     accountName,
     accountId: Number(input.accountId) || Number(existing?.accountId) || null,
+    connectionId: Number(input.connectionId) ||
+      (!input.accountId || Number(input.accountId) === Number(existing?.accountId)
+        ? Number(existing?.connectionId) || null : null),
     createdAt: existing?.createdAt || now,
     updatedAt: now,
     nextRunAt: nextCaptureLabRunAt(enabled, scheduleMode, existing),

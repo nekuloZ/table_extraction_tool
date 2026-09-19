@@ -731,77 +731,83 @@ function createBrowserSessionContainerService({
   }
 
   return {
+    async listBindingCatalog(input = {}) {
+      const { device } = await getAuthorizedTerminalDeviceContext(input);
+      const rows = await repository.listBindingCatalog({
+        deviceId: device.id, credentialHash: hashBrowserSessionCredential(String(input.deviceCredential || "").trim()),
+      });
+      if (!rows) throw browserSessionError("当前电脑授权已变化，请重新连接采集终端", 409);
+      const accounts = new Map(), rooms = new Map();
+      for (const row of rows) {
+        const id = Number(row.account_id), roomId = Number(row.room_id);
+        if (!Number.isSafeInteger(id) || id <= 0) continue;
+        if (!accounts.has(id)) accounts.set(id, {
+          id, displayName: row.display_name, status: "confirmed", roomIds: [], roomNames: [],
+        });
+        const account = accounts.get(id);
+        if (!Number.isSafeInteger(roomId) || roomId <= 0 || !row.room_name) continue;
+        if (!account.roomIds.includes(roomId)) {
+          account.roomIds.push(roomId); account.roomNames.push(row.room_name);
+        }
+        if (!rooms.has(roomId)) rooms.set(roomId, { slotIndex: roomId, name: row.room_name, accounts: [], accountNames: [] });
+        const room = rooms.get(roomId);
+        if (!room.accounts.some(item => item.id === id)) {
+          room.accounts.push({ id, displayName: row.display_name, status: "confirmed" });
+          room.accountNames.push(row.display_name);
+        }
+      }
+      return { accounts: [...accounts.values()], rooms: [...rooms.values()].sort((a,b) => a.slotIndex - b.slotIndex) };
+    },
+
     async registerInstallation(input = {}) {
       const container = normalizeContainer(input.container);
       const installation = normalizeInstallation(input.installation);
       if (installation.containerId !== container.id) {
         throw browserSessionError("插件安装实例与浏览器容器不匹配");
       }
-
-      const previousInstallation =
-        typeof repository.getInstallation === "function"
-          ? await repository.getInstallation(installation.id)
-          : null;
-      let device = null;
-      let deviceId = "";
-      if (input.device) {
-        const normalizedDevice = normalizeBrowserSessionDevice({
-          ...input.device,
-          id: String(input.device.id || "").trim() || installation.id,
-        });
-        const result = await repository.registerDevice({
-          id: normalizedDevice.id,
-          label: normalizedDevice.label,
-          credentialHash: hashBrowserSessionCredential(normalizedDevice.credential),
-        });
-        if (result.status === "credential_conflict") {
-          throw browserSessionError("当前电脑凭据与已登记电脑不一致，请重新安装浏览器会话代理", 409);
-        }
-        device = result.device;
-        deviceId = normalizedDevice.id;
-      }
-
-      const saved = await repository.registerInstallation({
-        container,
-        installation: {
-          ...installation,
-          deviceId,
-          capabilities: normalizeCapabilities(input.installation?.capabilities),
-        },
+      const device = normalizeBrowserSessionDevice({
+        ...input.device,
+        id: String(input.device?.id || "").trim() || installation.id,
       });
-      const previousDeviceId = String(
-        previousInstallation?.device_id || previousInstallation?.deviceId || ""
-      );
-      const isLegacyInstallationDevice =
-        previousDeviceId === installation.id && deviceId && deviceId !== previousDeviceId;
-      if (
-        isLegacyInstallationDevice &&
-        typeof repository.mergeLegacyDeviceIntoWorkstation === "function"
-      ) {
-        device = await repository.mergeLegacyDeviceIntoWorkstation({
-          legacyDeviceId: previousDeviceId,
-          workstationId: deviceId,
-        });
+      const previousProof = String(input.previousDeviceCredential || "").trim();
+      const saved = await repository.registerAuthenticatedInstallation({
+        container,
+        installation: { ...installation, capabilities: normalizeCapabilities(input.installation?.capabilities) },
+        device: { id: device.id, label: device.label, credentialHash: hashBrowserSessionCredential(device.credential) },
+        previousCredentialHash: previousProof ? hashBrowserSessionCredential(previousProof) : "",
+      });
+      const registrationErrors = {
+        credential_conflict: "当前电脑凭据与已登记电脑不一致，请核查会话代理",
+        ownership_conflict: "插件安装实例归属不一致，请人工核查，不要更换实例 ID 重试",
+        migration_proof_required: "旧设备凭据缺失或不匹配，无法迁移授权，请人工核查",
+        device_revoked: "当前或旧设备授权已被撤销，不能通过注册恢复授权",
+        migration_requires_review: "旧设备仍有关联会话或未完成采集，请先人工核查迁移",
+      };
+      if (saved.status !== "registered") {
+        throw browserSessionError(registrationErrors[saved.status] || "设备登记失败", 409);
       }
       return {
         container: serializeContainer(saved.container),
         installation: serializeInstallation(saved.installation),
-        device: serializeDevice(device, { now }),
+        device: serializeDevice(saved.device, { now }),
       };
     },
 
-    async heartbeat({ installationId } = {}) {
+    async heartbeat({ installationId, deviceCredential } = {}) {
       const id = normalizeInstallationId(installationId);
-      const installation = await repository.touchInstallation(id);
+      const installation = await repository.getInstallation(id);
       if (!installation) {
         throw browserSessionError("浏览器会话插件安装实例不存在", 404);
       }
-      const deviceId = String(installation.device_id || installation.deviceId || "").trim();
-      if (deviceId) {
-        await repository.touchDevice(deviceId);
+      // Installation IDs are identifiers, not authentication. Validate before updating either clock.
+      const device = await requireAuthorizedDevice(installation, deviceCredential, { required: true });
+      const touched = await repository.touchInstallation(id);
+      if (!touched) {
+        throw browserSessionError("浏览器会话插件安装实例不存在", 404);
       }
+      await repository.touchDevice(String(device.id));
       return {
-        installation: serializeInstallation(installation),
+        installation: serializeInstallation(touched),
       };
     },
 
@@ -1261,7 +1267,7 @@ function createBrowserSessionContainerService({
         { allowUnboundContainer: true }
       );
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
-      const device = await requireAuthorizedDevice(installation, input.deviceCredential);
+      const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
       await assertContainerHasNoCollectionSession(connection.containerId, device?.id);
       const claimInput = {
         ...connection,
@@ -1421,7 +1427,7 @@ function createBrowserSessionContainerService({
       );
       const pageUrl = normalizeRuntimePageUrl(connection.sourceType, input.pageUrl);
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
-      const device = await requireAuthorizedDevice(installation, input.deviceCredential);
+      const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
       await requireOwnedConnection(connection, device);
       const saved = await repository.updateConnectionPage({
         ...connection,
@@ -1469,11 +1475,12 @@ function createBrowserSessionContainerService({
         { requireExisting: true }
       );
       const installation = await requireInstallationForContainer(installationId, connection.containerId);
-      const device = await requireAuthorizedDevice(installation, input.deviceCredential);
+      const device = await requireAuthorizedDevice(installation, input.deviceCredential, { required: true });
       await requireOwnedConnection(connection, device);
-      const saved = await repository.unbindConnection({
-        ...connection,
-        deviceId: device?.id || "",
+      const saved = await repository.unbindOwnedConnection({
+        connectionId: connection.connectionId,
+        containerId: connection.containerId,
+        deviceId: device.id,
       });
       if (!saved) {
         throw browserSessionError("\u5f53\u524d\u6d4f\u89c8\u5668\u4f1a\u8bdd\u4e0d\u5c5e\u4e8e\u6b64\u6570\u636e\u8fde\u63a5", 409);

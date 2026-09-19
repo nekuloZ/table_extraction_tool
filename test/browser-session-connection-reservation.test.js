@@ -13,14 +13,19 @@ function createRepository() {
     [sourceType, roomName, accountName].join("|");
 
   return {
-    async registerInstallation({ container, installation }) {
+    // Successful registration fixture; transaction/security assertions use the real PostgreSQL gate.
+    async registerAuthenticatedInstallation({ container, installation, device }) {
+      const registered = this.registerDevice
+        ? await this.registerDevice(device)
+        : { device: { id: device.id, status: "authorized" } };
+      installation = { ...installation, deviceId: device.id };
       const row = {
         id: installation.id,
         container_id: container.id,
         device_id: installation.deviceId || null,
       };
       installations.set(row.id, row);
-      return { container, installation: row };
+      return { status: "registered", device: registered.device, container, installation: row };
     },
     async registerDevice({ id, label, credentialHash }) {
       const row = { id, label, credential_hash: credentialHash, status: "authorized" };

@@ -45,11 +45,12 @@ function fixture() {
     serializeTask: task => ({ id: task.run.id }), reportCollectionProgress: async () => {},
     notify: () => {},
   });
-  const input = { containerId: "c1", collectionSessionId: 7, protocolVersion: 3, pageRoute: "buyin", pluginCapabilities: [capability] };
+  const input = { containerId: "c1", collectionSessionId: 7, protocolVersion: 3, pageRoute: "buyin", pluginCapabilities: [capability],
+    pageProfileUrl: "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=p1", pageReady: true };
   return { dispatcher, local, remote, claims, failures, input,
     advance: ms => { time += ms; },
     setDirectWork: () => { work = { kind: "collect", state: "ready", session: remote,
-      attempt: { id: "a1", revision: 1 }, run: { id: 4, pageRoute: "compass", targetSnapshot: { confirmedProfile: { profileUid: "p" } } } }; },
+      attempt: { id: "a1", revision: 1 }, run: { id: 4, pageRoute: "compass", targetSnapshot: { confirmedProfile: { profileUid: "p", profileUrl: input.pageProfileUrl } } } }; },
     setWork: () => { work = { kind: "identity_lookup", state: "ready", session: remote, attempt: { id: "a1", revision: 1 },
       lookup: { id: 3, purpose: "profile_confirmation", expectedIdentity: { targetKind: "creator" } } }; },
   };

@@ -23,6 +23,7 @@
       finalizePeriodMinutes,
       getCaptureLabExecutors,
       listRecentDataSheetsForScope,
+      pluginSheetAccess,
       getLiveDashboardBridgeStates,
       findLiveDashboardState,
       captureExecutorQueueState,
@@ -178,7 +179,7 @@ function decorateAutoUploadRuntime(plan = {}, { state = null, queue = {} } = {})
   if (activeForExecutor && /finalize|retry/i.test(String(active.label || ""))) {
     return { ...plan, status: "preparing_snapshot", current: { ...current, status: "preparing_snapshot" } };
   }
-  if (current.record?.phase === "submitting" || active?.targetSheetId === current.sheetId) {
+  if (submittingLeaseActive(current.record || {}) || active?.targetSheetId === current.sheetId) {
     return { ...plan, status: "submitting", current: { ...current, status: "submitting" } };
   }
   if (!state) {
@@ -426,30 +427,12 @@ function dashboardActualEndAt(snapshot = {}, fallback = "") {
   return LiveDashboardSubmission.sessionEndedAt(snapshot.session || {}) || fallback;
 }
 
-async function findLiveDataSheetForSchedule(schedule = {}) {
-  const businessDate = String(schedule.scheduleDate || schedule.schedule_date || "").slice(0, 10);
-  if (!businessDate) throw new Error("排班缺少业务日期，无法定位直播数据单");
-  const day = await requestJson("/api/live-data-sheets?date=" + encodeURIComponent(businessDate));
-  const sheets = Array.isArray(day?.sheets) ? day.sheets : [];
-  const sheet = sheets.find(
-    (item) => Number(item.scheduleEntryId || item.schedule_entry_id) === Number(schedule.id)
-  );
-  if (!sheet?.id) throw new Error("当前排班尚未生成直播数据单");
-  return sheet;
-}
-
-async function findQianchuanDataSheetForSchedule(schedule = {}) {
-  const businessDate = String(schedule.scheduleDate || schedule.schedule_date || "").slice(0, 10);
-  if (!businessDate) throw new Error("排班缺少业务日期，无法定位千川数据单");
-  // 排班只定位其直播父单；千川必须通过 liveDataSheetId 找到唯一子单。
-  const liveSheet = await findLiveDataSheetForSchedule(schedule);
-  const day = await requestJson("/api/qianchuan-data-sheets?date=" + encodeURIComponent(businessDate));
-  const sheets = Array.isArray(day?.sheets) ? day.sheets : [];
-  const sheet = sheets.find(
-    (item) => Number(item.liveDataSheetId || item.live_data_sheet_id) === Number(liveSheet.id)
-  );
-  if (!sheet?.id) throw new Error("当前直播数据单尚未生成千川子数据单");
-  return sheet;
+async function findDataSheetForSchedule(schedule, executor) {
+  // Server checks current ownership and rejects multiple actual segments.
+  return pluginSheetAccess.forSchedule({
+    profileId: executor.profileId, accountId: executor.accountId,
+    scheduleEntryId: schedule.id,
+  });
 }
 
 async function saveLiveDashboardAutoUploadState(executor, targetSheet, patch = {}) {
@@ -540,6 +523,24 @@ function assertReusableCaptureConnection(retryCapture = {}, currentCaptureContex
   }
 }
 
+function submittingLeaseActive(record = {}, now = new Date()) {
+  if ((record.phase || record.status) !== "submitting") return false;
+  const expiresAt = new Date(record.leaseExpiresAt || "").getTime() ||
+    new Date(record.updatedAt || record.attemptedAt || "").getTime() + LiveDashboardSubmission.AUTO_UPLOAD_SUBMITTING_LEASE_MS;
+  return expiresAt > now.getTime();
+}
+
+function canPrepareNewSnapshot(record) {
+  if (!record) return true;
+  if (record.uploadRequest || reusableCompassCapture(record)) return false;
+  return (record.phase || record.status) === "waiting_snapshot";
+}
+
+function storedUploadContext(request = {}) {
+  return request.body?.sourceMetadata?.executionContext?.captureContext ||
+    request.body?.sourceMetadata?.captureContext || request.body?.rawPayload?.capture?.captureContext;
+}
+
 async function submitVersionedInput({
   route,
   sheet,
@@ -549,21 +550,22 @@ async function submitVersionedInput({
   evidence = null,
   accountTarget = null,
   operation: suppliedOperation = null,
+  captureContext: operationCaptureContext = null,
+  beforeSubmit = null,
 }) {
   const operation = suppliedOperation || await (async () => {
-    const businessDate = String(sheet.businessDate || sheet.business_date || "").trim();
-    const authorized = await requestJson(
-      `${route}/input-submission-targets?date=${encodeURIComponent(businessDate)}`
-    );
-    return (authorized?.targets || []).find(
-      (candidate) => Number(candidate.sheetId) === Number(sheet.id)
-    );
+    const captureContext = operationCaptureContext || sourceMetadata.captureContext || sourceMetadata.executionContext?.captureContext;
+    return pluginSheetAccess.operation({
+      profileId: route === "/api/qianchuan-data-sheets" ? "qianchuan_dashboard" : "compass_live_dashboard",
+      connectionId: captureContext?.connectionId, sheetId: sheet.id, captureContext,
+    });
   })();
   if (!operation?.token || !operation?.submissionKey || !operation?.inputSchemaVersion) {
     throw new Error("服务端未签发当前数据单的插件输入凭据，请刷新后重试");
   }
-  return requestJson(`${route}/input-submissions`, {
-    method: "POST",
+  const request = {
+    route: `${route}/input-submissions`,
+    sheetId: Number(sheet.id),
     body: {
       operationToken: operation.token,
       submissionKey: operation.submissionKey,
@@ -574,7 +576,9 @@ async function submitVersionedInput({
       sourceMetadata,
       ...(accountTarget ? { accountTarget } : {}),
     },
-  });
+  };
+  if (beforeSubmit) await beforeSubmit(request);
+  return requestJson(request.route, { method: "POST", headers: await pluginSheetAccess.uploadHeaders(), body: request.body });
 }
 
 function createLiveDashboardCaptureId() {
@@ -662,24 +666,25 @@ async function submitLiveDashboardSchedule({
   state,
   triggerType,
   targetSheet = null,
-  retryCapture = null,
+  retryRecord = null,
   now = new Date(),
 }) {
   let failureNode = "validate_snapshot";
-  let captureId = "";
-  let captureCapturedAt = "";
-  let captureEnvelope = null;
+  let captureId = retryRecord?.captureId || "";
+  let captureCapturedAt = retryRecord?.captureCapturedAt || "";
+  let captureEnvelope = retryRecord?.captureEnvelope || null;
+  let uploadRequest = retryRecord?.uploadRequest || null;
   const profileId = executor.profileId;
   const isQianchuan = profileId === "qianchuan_dashboard";
-  const reusableCapture = isQianchuan ? null : retryCapture;
-  if (!reusableCapture && !LiveDashboardSubmission.isSnapshotFresh(state, now)) {
+  const reusableCapture = isQianchuan ? null : reusableCompassCapture(retryRecord);
+  if (!uploadRequest && !reusableCapture && !LiveDashboardSubmission.isSnapshotFresh(state, now)) {
     throw errorWithFailureNode(
       new Error("直播大屏最近数据已过期，未提交到数据单"),
       failureNode
     );
   }
   const snapshot = state?.snapshot || {};
-  const metrics = reusableCapture
+  const metrics = uploadRequest ? uploadRequest.body?.basePatch || {} : reusableCapture
     ? reusableCapture.captureEnvelope.basePatch
     : isQianchuan
     ? snapshot.metrics || {}
@@ -687,7 +692,7 @@ async function submitLiveDashboardSchedule({
   if (!Object.keys(metrics).length) {
     throw errorWithFailureNode(new Error("当前直播大屏没有可提交的核心指标"), failureNode);
   }
-  if (isQianchuan && snapshot.completeness?.readyForStructuredImport !== true) {
+  if (!uploadRequest && isQianchuan && snapshot.completeness?.readyForStructuredImport !== true) {
     throw errorWithFailureNode(
       new Error("请先在巨量千川点击业务全屏，读取完整 36 个字段后再提交"),
       failureNode
@@ -707,7 +712,8 @@ async function submitLiveDashboardSchedule({
     ? await getLiveDashboardSubmissions()
     : await getLiveDashboardAutoUploadRecords();
   const existing = isManual ? submissions[key] : submissions.records?.[key];
-  if (!isManual && ["submitted", "protected", "submitting"].includes(existing?.phase || existing?.status)) {
+  if (!isManual && (["submitted", "protected", "pending", "recovered_manually"].includes(existing?.phase || existing?.status) ||
+      existing?.retryBlocked || submittingLeaseActive(existing, now))) {
     return existing;
   }
 
@@ -725,12 +731,32 @@ async function submitLiveDashboardSchedule({
   const importSubmissionKey = isManual ? `${key}|manual:${submittedAt}` : key;
   const actualEndAt = dashboardActualEndAt(
     snapshot,
-    reusableCapture?.actualEndAt ||
+    retryRecord?.actualEndAt || reusableCapture?.actualEndAt ||
       (triggerType === "manual" ? submittedAt : scheduledEndAt?.toISOString() || submittedAt)
   );
-  const saveSubmission = (patch) => isManual
-    ? saveLiveDashboardSubmission(key, { key, ...patch })
-    : saveLiveDashboardAutoUploadState(executor, targetSheet, patch);
+  const saveSubmission = (patch) => {
+    const value = { ...(retryRecord || {}), ...(uploadRequest ? { uploadRequest } : {}),
+      snapshotCapturedAt: String(retryRecord?.snapshotCapturedAt || uploadRequest?.body?.sourceMetadata?.capturedAt || snapshot.capturedAt || ""),
+      ...patch,
+      phase: patch.status || patch.phase,
+      leaseExpiresAt: (patch.status || patch.phase) === "submitting"
+        ? new Date(Date.now() + LiveDashboardSubmission.AUTO_UPLOAD_SUBMITTING_LEASE_MS).toISOString() : "",
+    };
+    return isManual ? saveLiveDashboardSubmission(key, { key, ...value })
+      : saveLiveDashboardAutoUploadState(executor, targetSheet, value);
+  };
+  const rememberUpload = async (request) => {
+    uploadRequest = { ...request, profileId };
+    try {
+      await saveSubmission({ status: "submitting", captureId, captureCapturedAt, captureEnvelope, uploadRequest,
+        snapshotCapturedAt: String(snapshot.capturedAt || ""),
+        actualEndAt, scheduledEndAt: scheduledEndAt?.toISOString() || "", updatedAt: new Date().toISOString() });
+    } catch (error) {
+      error.retryBlocked = true;
+      error.failureNode = "persist_upload_request";
+      throw error;
+    }
+  };
   await saveSubmission({
     status: "submitting",
     scheduleEntryId: Number(schedule.id),
@@ -744,11 +770,30 @@ async function submitLiveDashboardSchedule({
     const source = await liveDashboardSourceForExecutor(executor);
     failureNode = "claim_connection";
     const { captureContext } = await claimLiveDashboardConnection(source);
+    // Runtime proof authorizes lease/target calls; evidence uses stable identity only.
+    // Upload admission receives fresh device proof in headers, including on replay.
+    const { deviceCredential: _deviceCredential, ...evidenceCaptureContext } = captureContext;
     let savedSheet;
     let sheetId;
     let accountTarget = null;
     let accountTargetSmokePending = false;
     let compassCapture = null;
+    if (uploadRequest) {
+      failureNode = "validate_retry_request";
+      const expectedRoute = isQianchuan ? "/api/qianchuan-data-sheets/input-submissions" : "/api/live-data-sheets/input-submissions";
+      if (uploadRequest.profileId !== profileId || uploadRequest.route !== expectedRoute ||
+          Number(uploadRequest.sheetId) !== Number(targetSheet?.id) || !uploadRequest.body?.operationToken ||
+          !uploadRequest.body?.submissionKey || !uploadRequest.body?.inputSchemaVersion) {
+        throw autoUploadError("capture_retry_invalid", "原上传请求与当前目标不一致，请人工核查，未重新采集");
+      }
+      assertReusableCaptureConnection({ captureContext: storedUploadContext(uploadRequest) }, captureContext);
+      sheetId = Number(uploadRequest.sheetId);
+      if (!isQianchuan && uploadRequest.body.accountTarget) {
+        accountTarget = { ...uploadRequest.body.accountTarget, revision: targetSheet.revision };
+      }
+      failureNode = "upload_data_sheet";
+      savedSheet = await requestJson(uploadRequest.route, { method: "POST", headers: await pluginSheetAccess.uploadHeaders(), body: uploadRequest.body });
+    } else {
     if (!isQianchuan) {
       if (reusableCapture) {
         assertReusableCaptureConnection(reusableCapture, captureContext);
@@ -766,7 +811,7 @@ async function submitLiveDashboardSchedule({
         failureNode = "build_capture_evidence";
         const rawPayload = LiveDashboardSubmission.buildStructuredImportPayload({
           metrics,
-          captureContext,
+          captureContext: evidenceCaptureContext,
           source: "compass_dashboard",
           submissionKey: importSubmissionKey,
           extensionVersion: browserExtensionVersion(),
@@ -779,7 +824,7 @@ async function submitLiveDashboardSchedule({
           capturedAt: captureCapturedAt,
           captureId,
           captureConnectionId: Number(captureContext.connectionId) || null,
-          captureContext,
+          captureContext: evidenceCaptureContext,
         };
         captureEnvelope = {
           inputSchemaVersion: "live-v1",
@@ -829,7 +874,7 @@ async function submitLiveDashboardSchedule({
     }
     if (isQianchuan) {
       failureNode = "find_data_sheet";
-      const sheet = targetSheet || await findQianchuanDataSheetForSchedule(schedule);
+      const sheet = targetSheet || await findDataSheetForSchedule(schedule, executor);
       sheetId = Number(sheet.id);
       failureNode = "upload_data_sheet";
       const submissionKey = isManual
@@ -843,7 +888,7 @@ async function submitLiveDashboardSchedule({
           pageUrl: snapshot.page?.url || "",
           context: snapshot.context || {},
           scope: liveDashboardSubmissionScope(executor),
-          captureContext,
+          captureContext: evidenceCaptureContext,
           trend: snapshot.network?.totalTrend || { availability: "not_captured" },
           actionLog: snapshot.network?.actionLog || { availability: "not_captured" },
           extensionVersion: browserExtensionVersion(),
@@ -853,6 +898,8 @@ async function submitLiveDashboardSchedule({
         metrics,
       };
           savedSheet = await submitVersionedInput({
+            beforeSubmit: rememberUpload,
+            captureContext,
             route: "/api/qianchuan-data-sheets",
             sheet,
             basePatch: metrics,
@@ -862,7 +909,7 @@ async function submitLiveDashboardSchedule({
           capturedAt: snapshot.capturedAt || submittedAt,
           executionContext: {
             triggerType,
-            captureContext,
+            captureContext: evidenceCaptureContext,
             scope: liveDashboardSubmissionScope(executor),
           },
         },
@@ -875,12 +922,14 @@ async function submitLiveDashboardSchedule({
           revision: accountTarget.revision,
           businessDate: accountTarget.businessDate,
         }
-        : targetSheet || await findLiveDataSheetForSchedule(schedule);
+        : targetSheet || await findDataSheetForSchedule(schedule, executor);
       sheetId = Number(sheet.id);
       failureNode = "upload_data_sheet";
       const rawPayload = compassCapture?.rawPayload;
       if (!rawPayload) throw new Error("直播大屏采集证据尚未准备完成");
       savedSheet = await submitVersionedInput({
+          beforeSubmit: rememberUpload,
+          captureContext,
           route: "/api/live-data-sheets",
           sheet,
           basePatch: metrics,
@@ -892,7 +941,7 @@ async function submitLiveDashboardSchedule({
             capturedAt: captureCapturedAt || submittedAt,
             executionContext: {
               triggerType,
-              captureContext,
+              captureContext: evidenceCaptureContext,
               ...(accountTarget
                 ? {
                   accountTarget: {
@@ -924,11 +973,13 @@ async function submitLiveDashboardSchedule({
             : {}),
         });
     }
+    }
     const importResult = savedSheet || {};
     const importedSheet = importResult.sheet || importResult;
     if (importResult.pending) {
       return await saveSubmission({
         status: "pending",
+        uploadRequest: null,
         sheetId,
         scheduleEntryId: Number(schedule.id),
         triggerType,
@@ -958,12 +1009,13 @@ async function submitLiveDashboardSchedule({
     }
     const savedSubmission = await saveSubmission({
       status: importResult.protected ? "protected" : "submitted",
+      uploadRequest: null,
       sheetId,
       scheduleEntryId: Number(schedule.id),
       triggerType,
       scheduledEndAt: scheduledEndAt?.toISOString() || "",
       actualEndAt,
-      snapshotCapturedAt: String(snapshot.capturedAt || ""),
+      snapshotCapturedAt: String(retryRecord?.snapshotCapturedAt || uploadRequest?.body?.sourceMetadata?.capturedAt || snapshot.capturedAt || ""),
       submittedAt,
       ...(accountTarget
         ? {
@@ -994,6 +1046,8 @@ async function submitLiveDashboardSchedule({
     const errorMessage = liveDashboardSubmissionErrorMessage(error);
     await saveSubmission({
       status: "failed",
+      retryBlocked: Boolean(error.retryBlocked || failureNode === "validate_retry_request" ||
+        error.code === "capture_retry_rebind_required" || (Number(error.status) >= 400 && Number(error.status) < 500)),
       scheduleEntryId: Number(schedule.id),
       triggerType,
       scheduledEndAt: scheduledEndAt?.toISOString() || "",
@@ -1011,6 +1065,8 @@ async function submitLiveDashboardSchedule({
       updatedAt: new Date().toISOString(),
     });
     const submissionError = new Error(errorMessage);
+    submissionError.code = error.code;
+    submissionError.status = error.status;
     submissionError.failureNode = error.failureNode || failureNode;
     throw submissionError;
   }
@@ -1051,6 +1107,11 @@ async function getLiveDashboardAutoUploadStatusForExecutor(executor, { now = new
     delayMinutes: policy.delayMinutes,
     now,
   });
+  const record = plan.current?.record;
+  if (record?.retryBlocked || (record?.phase || record?.status) === "pending") {
+    const status = record.retryBlocked ? "attention" : "pending";
+    return { ...plan, status, current: { ...plan.current, status } };
+  }
   const state = findLiveDashboardState(states, executor);
   return decorateAutoUploadRuntime(plan, {
     state,
@@ -1101,13 +1162,20 @@ async function retryLiveDashboardAutoUpload(input = {}) {
     throw autoUploadError("auto_upload_target_unavailable", "目标实际数据单已不可用，请刷新后重试");
   }
   const schedule = LiveDashboardSubmission.scheduleFromDataSheet(targetSheet);
-  const retryCapture = reusableCompassCapture(autoUpload.current?.record);
-  if (retryCapture) {
+  const retryRecord = autoUpload.current?.record;
+  if (retryRecord?.retryBlocked) {
+    throw autoUploadError("capture_retry_blocked", retryRecord.errorMessage || "原上传需要人工核查，不能自动重新采集");
+  }
+  if (!canPrepareNewSnapshot(retryRecord)) {
+    if (!retryRecord?.uploadRequest && !reusableCompassCapture(retryRecord)) {
+      await blockUnrecoverableUpload(executor, targetSheet, retryRecord);
+      throw autoUploadError("capture_retry_missing_evidence", "原上传证据不完整，请核查数据单后人工补录");
+    }
     return submitLiveDashboardSchedule({
       executor,
       schedule,
       targetSheet,
-      retryCapture,
+      retryRecord,
       triggerType: "manual_retry",
     });
   }
@@ -1143,9 +1211,9 @@ async function submitCurrentLiveDashboard(input = {}) {
     throw new Error("请选择要写入的数据单");
   }
   // 列表只是便捷入口；点击提交时按明确 ID 重验，不能因跨日或自动匹配而换单。
-  const route = executor.profileId === "qianchuan_dashboard"
-    ? "/api/qianchuan-data-sheets" : "/api/live-data-sheets";
-  const selectedSheet = await requestJson(`${route}/${dataSheetId}`);
+  const selectedSheet = await pluginSheetAccess.sheet({
+    profileId: executor.profileId, accountId: executor.accountId, sheetId: dataSheetId,
+  });
   const targetSheet = LiveDashboardSubmission.matchingDataSheets(
     [selectedSheet], liveDashboardSubmissionScope(executor)
   ).find((sheet) => sheet.id === dataSheetId) || null;
@@ -1173,7 +1241,8 @@ async function prepareScheduledLiveDashboardState(executor) {
       throw new Error(captureLabResolutionError(resolution));
     }
     failureNode = "persist_runtime_target";
-    await persistCaptureRuntimeTarget(executor, resolution.tab, resolution.matchMode);
+    // 重开页面后使用刚保存的 tabId 查找快照，不能继续拿旧执行器定位。
+    executor = await persistCaptureRuntimeTarget(executor, resolution.tab, resolution.matchMode);
     failureNode = "refresh_dashboard_page";
     const refreshedTab = await refreshCaptureTab(resolution.tab, executor);
     failureNode = "inject_content_script";
@@ -1195,6 +1264,14 @@ async function prepareScheduledLiveDashboardState(executor) {
   }
 }
 
+async function blockUnrecoverableUpload(executor, targetSheet, record) {
+  return saveLiveDashboardAutoUploadState(executor, targetSheet, {
+    ...record, phase: "failed", status: "failed", retryBlocked: true,
+    failureNode: "missing_upload_request", errorMessage: "原上传证据不完整，请核查数据单后人工补录",
+    updatedAt: new Date().toISOString(),
+  });
+}
+
 async function runScheduledLiveDashboardSubmissions() {
   const now = new Date();
   const executors = await getCaptureLabExecutors();
@@ -1209,28 +1286,40 @@ async function runScheduledLiveDashboardSubmissions() {
     ]);
     const autoUpload = LiveDashboardSubmission.planAutoUpload({
       executor,
-      sheets: dataSheetResult.sheets,
+      sheets: dataSheetResult.sheets.filter((sheet) => {
+        const key = LiveDashboardSubmission.autoSubmissionKey({ executorInstanceId: executor.id, targetSheetId: sheet.id });
+        const record = records.records?.[key];
+        return record?.profileId !== executor.profileId || (!record.retryBlocked && (record.phase || record.status) !== "pending");
+      }),
       records,
       attempts,
       delayMinutes: policy.delayMinutes,
       now,
     });
     if (!autoUpload.current || !["due_now", "retrying"].includes(autoUpload.status)) continue;
+    if (new Date(autoUpload.current.nextAttemptAt).getTime() > now.getTime()) continue;
     const targetSheet = dataSheetResult.sheets.find(
       (sheet) => Number(sheet.id) === Number(autoUpload.current.sheetId)
     );
     const schedule = LiveDashboardSubmission.scheduleFromDataSheet(targetSheet);
     if (!targetSheet) continue;
+    const record = autoUpload.current.record;
+    const retryRecord = canPrepareNewSnapshot(record) ? null : record;
+    if (retryRecord && !retryRecord.uploadRequest && !reusableCompassCapture(retryRecord)) {
+      const blocked = await blockUnrecoverableUpload(executor, targetSheet, retryRecord);
+      results.push(blocked);
+      continue;
+    }
     let state = null;
     let prepareError = null;
     try {
-      state = await prepareScheduledLiveDashboardState(executor);
+      if (!retryRecord) state = await prepareScheduledLiveDashboardState(executor);
     } catch (error) {
       prepareError = error;
     }
     const attempt = createLiveDashboardSubmissionAttempt(executor, schedule, now, targetSheet);
     await saveLiveDashboardSubmissionAttempt(attempt);
-    if (!state || !LiveDashboardSubmission.isSnapshotFresh(state, now)) {
+    if (!retryRecord && (!state || !LiveDashboardSubmission.isSnapshotFresh(state, now))) {
       await saveLiveDashboardAutoUploadState(executor, targetSheet, {
         status: "waiting_snapshot",
         triggerType: "actual_segment_end",
@@ -1251,6 +1340,7 @@ async function runScheduledLiveDashboardSubmissions() {
         executor,
         schedule,
         state,
+        retryRecord,
         targetSheet,
         triggerType: "actual_segment_end",
         now,
@@ -1265,7 +1355,7 @@ async function runScheduledLiveDashboardSubmissions() {
         matchBasis: result.matchBasis || "",
         selectionMode: result.selectionMode || "",
         scheduledEndAt: result.scheduledEndAt || "",
-        snapshotCapturedAt: result.snapshotCapturedAt || state.snapshot?.capturedAt || "",
+        snapshotCapturedAt: result.snapshotCapturedAt || state?.snapshot?.capturedAt || "",
         errorMessage: "",
         failureNode: "",
       });
@@ -1289,7 +1379,7 @@ async function executeLiveDashboardFinalizeRun() {
   try {
     const results = await runScheduledLiveDashboardSubmissions();
     const hasAttention = results.some((item) =>
-      item.status === "failed" || item.status === "waiting_snapshot"
+      !["submitted", "protected", "recovered_manually"].includes(item.status)
     );
     const finished = await saveLiveDashboardFinalizeRun({
       status: hasAttention ? "attention" : "succeeded",

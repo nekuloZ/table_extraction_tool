@@ -1695,7 +1695,7 @@ test("素材分析查询只读取已完成批次，避免失败采集中断最�
   assert.match(repositorySource, /batch\.qianchuan_data_sheet_id = \$1[\s\S]*batch\.status = 'completed'/);
 });
 
-test("千川素材 HTTP API 支持列表、任务、导入和插件上传", async () => {
+test("千川素材 HTTP API 保留列表和任务上传，未配置设备鉴权时拒绝直传", async () => {
   const calls = [];
   const router = createQianchuanMaterialsRouter({
     service: {
@@ -1759,7 +1759,7 @@ test("千川素材 HTTP API 支持列表、任务、导入和插件上传", asyn
   await request(app)
     .post("/api/qianchuan-materials/import")
     .send({ qianchuanDataSheetId: 7, records: [] })
-    .expect(201);
+    .expect(503);
   await request(app)
     .post("/api/qianchuan-materials/tasks/token-1/upload")
     .send({ records: [] })
@@ -1771,7 +1771,6 @@ test("千川素材 HTTP API 支持列表、任务、导入和插件上传", asyn
     "tasks",
     "link",
     "task",
-    "import",
     "upload",
   ]);
 });

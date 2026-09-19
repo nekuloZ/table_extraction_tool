@@ -269,6 +269,23 @@ function createBrowserSessionContainerRepository(pool) {
   }
 
   return {
+    async listBindingCatalog({ deviceId, credentialHash }) {
+      // One statement rechecks authorization and reads only selection metadata.
+      // LEFT JOIN retains an authorized empty catalog, distinct from a revoked device.
+      const result = await pool.query(`
+        SELECT account.id AS account_id, account.display_name,
+               room.slot_index AS room_id, room.name AS room_name
+        FROM browser_session_devices AS device
+        LEFT JOIN live_accounts AS account
+          ON account.status = 'confirmed' AND account.merged_into_account_id IS NULL
+        LEFT JOIN schedule_room_accounts AS link ON link.account_id = account.id
+        LEFT JOIN schedule_rooms AS room ON room.slot_index = link.room_id
+        WHERE device.id = $1 AND device.credential_hash = $2 AND device.status = 'authorized'
+        ORDER BY account.display_name, account.id, room.slot_index
+      `, [deviceId, credentialHash]);
+      return result.rows.length ? result.rows : null;
+    },
+
     async registerDevice({ id, label, credentialHash }) {
       const result = await pool.query(
         `
@@ -378,69 +395,83 @@ function createBrowserSessionContainerRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async mergeLegacyDeviceIntoWorkstation({ legacyDeviceId, workstationId }) {
-      if (legacyDeviceId === workstationId) {
-        const current = await pool.query(
-          "SELECT * FROM browser_session_devices WHERE id = $1 LIMIT 1",
-          [workstationId]
-        );
-        return current.rows[0] || null;
+    // One transaction owns proof validation, registration and legacy migration.
+    async registerAuthenticatedInstallation({ container, installation, device, previousCredentialHash = "" }) {
+      const reject = (status) => {
+        throw Object.assign(new Error("Registration rejected"), { registrationStatus: status });
+      };
+      try {
+        return await withTransaction(pool, async (client) => {
+          // Row locks alone do not serialize registrations of an installation/device not yet created.
+          await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            ["browser-registration:installation:" + installation.id]);
+          for (const id of [...new Set([installation.id, device.id])].sort()) {
+            await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+              ["browser-registration:device:" + id]);
+          }
+          const previous = (await client.query(
+            "SELECT * FROM browser_plugin_installations WHERE id = $1 FOR UPDATE", [installation.id]
+          )).rows[0];
+          const oldId = previous?.device_id;
+          const migrating = Boolean(previous && oldId !== device.id);
+          // Pairing legitimately changes container_id without creating a new installation.
+          // The stored device binding must still be proved; container IDs are not credentials.
+          if (previous && (!oldId || (migrating && oldId !== installation.id))) {
+            reject("ownership_conflict");
+          }
+          const devices = (await client.query(
+            "SELECT * FROM browser_session_devices WHERE id = ANY($1::text[]) ORDER BY id FOR UPDATE",
+            [[installation.id, device.id]]
+          )).rows;
+          const target = devices.find(row => row.id === device.id);
+          const legacy = migrating ? devices.find(row => row.id === oldId) : null;
+          if (target && target.credential_hash !== device.credentialHash) reject("credential_conflict");
+          if (target?.status === "revoked" || legacy?.status === "revoked") reject("device_revoked");
+          if (migrating) {
+            if (!legacy || !previousCredentialHash || legacy.credential_hash !== previousCredentialHash) {
+              reject("migration_proof_required");
+            }
+            // These domains have their own device/attempt contracts; do not silently move them.
+            const dependencies = await client.query(
+              "SELECT EXISTS(SELECT 1 FROM competitor_collection_sessions WHERE owner_device_id = $1) " +
+              "OR EXISTS(SELECT 1 FROM competitor_watch_targets WHERE device_id = $1) " +
+              "OR EXISTS(SELECT 1 FROM plugin_capture_contexts WHERE device_id = $1 " +
+              "AND state IN ('captured','resolving','auto_targeted','manual_pending','uploading')) AS blocked",
+              [oldId]
+            );
+            if (dependencies.rows[0].blocked) reject("migration_requires_review");
+          }
+          // Reuse existing SQL on the transaction client; no nested transaction or pool writes.
+          const scoped = createBrowserSessionContainerRepository(client);
+          const registered = await scoped.registerDevice(device);
+          if (registered.status === "credential_conflict") reject("credential_conflict");
+          if (registered.device.status === "revoked") reject("device_revoked");
+          let savedDevice = registered.device;
+          const saved = await scoped.registerInstallation({ container, installation: {
+            ...installation, deviceId: device.id,
+          } });
+          if (migrating) {
+            if (legacy.status === "authorized" && savedDevice.status === "pending") {
+              savedDevice = (await client.query(
+                "UPDATE browser_session_devices SET status = 'authorized', " +
+                "authorized_at = COALESCE(authorized_at, $2::timestamptz, NOW()), updated_at = NOW() " +
+                "WHERE id = $1 AND status = 'pending' RETURNING *",
+                [device.id, legacy.authorized_at || null]
+              )).rows[0];
+            }
+            await client.query("UPDATE browser_session_connections SET owner_device_id = $2 WHERE owner_device_id = $1", [oldId, device.id]);
+            await client.query("UPDATE browser_session_connection_leases SET device_id = $2 WHERE device_id = $1", [oldId, device.id]);
+            await client.query("UPDATE browser_session_connection_leases_v2 SET device_id = $2 WHERE device_id = $1", [oldId, device.id]);
+            await client.query("UPDATE browser_plugin_installations SET device_id = $2 WHERE device_id = $1", [oldId, device.id]);
+            // Keep historical FK attribution; deleting this row would erase or break references.
+            await client.query("UPDATE browser_session_devices SET status = 'revoked', updated_at = NOW() WHERE id = $1", [oldId]);
+          }
+          return { status: "registered", ...saved, device: savedDevice };
+        });
+      } catch (error) {
+        if (error.registrationStatus) return { status: error.registrationStatus };
+        throw error;
       }
-      return withTransaction(pool, async (client) => {
-        const legacyResult = await client.query(
-          `
-            SELECT *
-            FROM browser_session_devices
-            WHERE id = $1
-            FOR UPDATE
-          `,
-          [legacyDeviceId]
-        );
-        const legacy = legacyResult.rows[0];
-        if (!legacy) {
-          const current = await client.query(
-            "SELECT * FROM browser_session_devices WHERE id = $1 LIMIT 1",
-            [workstationId]
-          );
-          return current.rows[0] || null;
-        }
-
-        const workstationResult = await client.query(
-          `
-            UPDATE browser_session_devices
-            SET status = CASE
-                  WHEN status = 'authorized' OR $2 = 'authorized' THEN 'authorized'
-                  ELSE status
-                END,
-                authorized_at = CASE
-                  WHEN status = 'authorized' OR $2 = 'authorized'
-                    THEN COALESCE(authorized_at, $3::timestamptz, NOW())
-                  ELSE authorized_at
-                END,
-                updated_at = NOW()
-            WHERE id = $1
-            RETURNING *
-          `,
-          [workstationId, legacy.status, legacy.authorized_at || null]
-        );
-        await client.query(
-          "UPDATE browser_session_connections SET owner_device_id = $2 WHERE owner_device_id = $1",
-          [legacyDeviceId, workstationId]
-        );
-        await client.query(
-          "UPDATE browser_session_connection_leases SET device_id = $2 WHERE device_id = $1",
-          [legacyDeviceId, workstationId]
-        );
-        await client.query(
-          "UPDATE browser_plugin_installations SET device_id = $2 WHERE device_id = $1",
-          [legacyDeviceId, workstationId]
-        );
-        await client.query(
-          "DELETE FROM browser_session_devices WHERE id = $1",
-          [legacyDeviceId]
-        );
-        return workstationResult.rows[0] || null;
-      });
     },
 
     async registerInstallation({ container, installation }) {

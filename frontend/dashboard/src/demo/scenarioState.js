@@ -153,6 +153,21 @@ function applyScenarioResult(result, effect) {
   }
   if (effect.isStreamerCurrentOnly) {
     if (!result?.data) return result;
+    if (effect.pathname === "/api/streamer-comparison/performance") {
+      const data = result.data;
+      const currentOnly = row => ({ ...row, baseline: null, comparisonMetrics: {},
+        availability: "missing_baseline", compositionChanged: false });
+      const streamers = data.streamers.map(currentOnly);
+      const evidenceIds = new Set(streamers.flatMap(row => row.current?.evidenceIds || []));
+      return { ...result, data: { ...data, streamers,
+        accountOptions: data.accountOptions.map(account => ({ ...account, baseline: false })),
+        accountBreakdowns: Object.fromEntries(Object.entries(data.accountBreakdowns).map(([id, rows]) => [id, rows.map(currentOnly)])),
+        periodCoverage: { ...data.periodCoverage, baseline: zeroSummary(data.periodCoverage.baseline) },
+        identityUnresolved: { ...data.identityUnresolved, baseline: {
+          coverage: zeroSummary(data.identityUnresolved.baseline.coverage), evidenceIds: [], missingSourceTopologyIds: [] } },
+        evidenceById: Object.fromEntries(Object.entries(data.evidenceById).filter(([id]) => evidenceIds.has(id))),
+      } };
+    }
     if (effect.pathname === "/api/streamer-comparison/availability") {
       return {
         ...result,
@@ -318,8 +333,9 @@ export function createDemoScenarioController({ search = "" } = {}) {
       const attempt = (attempts.get(key) || 0) + 1;
       attempts.set(key, attempt);
       const pathname = new URL(path, "http://localhost").pathname;
-      const availabilityRace = state.mode === "streamer-availability-race"
-        && pathname === "/api/streamer-comparison/availability";
+      // Keep old scenario URLs usable, but exercise the active performance API too.
+      const streamerEndpoint = ["/api/streamer-comparison/availability", "/api/streamer-comparison/performance"].includes(pathname);
+      const availabilityRace = state.mode === "streamer-availability-race" && streamerEndpoint;
       const competitorRace = state.mode === "competitor-race" && target === "competitors" && method.toUpperCase() === "GET";
       const liveAvailabilityRequest = new URL(path, "http://localhost").searchParams.get("source") === "live";
       const fallbackDelay =
@@ -338,7 +354,7 @@ export function createDemoScenarioController({ search = "" } = {}) {
           state.mode === "first-error" ||
           (state.mode === "stale-refresh-error" && attempt > 1)
           || (state.mode === "streamer-availability-error"
-            && pathname === "/api/streamer-comparison/availability"
+            && streamerEndpoint
             && attempt === 1)
           || ((state.mode === "competitor-classification-initial-error"
             || (state.mode === "competitor-classification-stale" && attempt > 1))

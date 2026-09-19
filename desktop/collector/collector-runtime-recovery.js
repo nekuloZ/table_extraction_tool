@@ -21,6 +21,7 @@ function createCollectorRuntimeRecovery({
   collectionSessionReconciliation,
   terminalOutboxRetryMs,
   setLastError,
+  isContainerRunning,
 } = {}) {
   const required = {
     now,
@@ -47,6 +48,33 @@ function createCollectorRuntimeRecovery({
   }
 
   async function expireTimedOutTasks() {
+    // Only an executing task has established its browser. Never infer closure from a missed heartbeat.
+    if (typeof isContainerRunning === "function") {
+      for (const [key, task] of Array.from(activeSessionWork.entries())) {
+        if (task.state !== "collecting" || !["collect", "identity_lookup"].includes(task.kind)) continue;
+        let running;
+        try {
+          running = await isContainerRunning(task.session.containerId);
+        } catch (_) {
+          // Process inspection failure is unknown; retain the existing timeout fallback.
+          continue;
+        }
+        // A receipt can finish or persist while process inspection is in flight.
+        if (running !== false || activeSessionWork.get(key) !== task || task.state !== "collecting") continue;
+        if (task.kind === "identity_lookup") {
+          await failIdentityLookupTask(Number(task.lookup.id), {
+            errorCode: "IDENTITY_LOOKUP_FAILED",
+            errorMessage: "采集会话已关闭，资料确认中断，请重新打开会话后重试",
+          });
+        } else {
+          await failCollectionTask(Number(task.run.id), {
+            status: "retrying",
+            errorCode: "RUNTIME_UNAVAILABLE",
+            errorMessage: "采集会话已关闭，本次采集中断",
+          });
+        }
+      }
+    }
     const currentTime = now().getTime();
     const timedOut = Array.from(activeTasks.values()).filter(
       (task) => task.deadlineAt && Date.parse(task.deadlineAt) <= currentTime

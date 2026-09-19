@@ -22,7 +22,21 @@
       recordUploadAttempt = async () => null,
       requestFormData,
       requestJson,
+      resolveBrowserSessionWorkstation,
+      resolveUploadScope,
     } = dependencies;
+
+    async function uploadAuthorization(input, { diagnostic = false } = {}) {
+      const device = await resolveBrowserSessionWorkstation();
+      if (!device?.id || !device?.credential) throw new Error("采集电脑尚未授权，请更新并登记插件");
+      const deviceOnly = diagnostic || ["compass_live_dashboard", "qianchuan_dashboard"].includes(captureProfileId(input));
+      const scope = deviceOnly ? {} : await resolveUploadScope(input);
+      if (!deviceOnly && !scope?.accountId && !scope?.connectionId)
+        throw new Error("请重新绑定稳定账号后上传");
+      return { scope, headers: {
+        "x-collector-device-id": device.id, "x-collector-device-credential": device.credential,
+      } };
+    }
 
     function withExtensionUploadMetadata(input = {}, defaultStage = "capture_upload") {
       const extensionVersion = browserExtensionVersion();
@@ -173,7 +187,8 @@
     }
 
     async function uploadLabRun(input = {}) {
-      const uploadInput = withExtensionUploadMetadata(input, "capture_log_upload");
+      const { scope, headers } = await uploadAuthorization(input, { diagnostic: input.status === "failed" });
+      const uploadInput = withExtensionUploadMetadata({ ...input, ...scope }, "capture_log_upload");
       const imageDataUrl = firstImageDataUrl(uploadInput);
       if (imageDataUrl) {
         const blob = dataUrlToBlob(imageDataUrl);
@@ -189,11 +204,12 @@
             blob,
             `${sanitizeFilenamePart(uploadInput.rawPayload?.profileId || "capture")}.png`
           );
-          return requestFormData("/api/capture-lab/runs", formData);
+          return requestFormData("/api/capture-lab/runs", formData, { headers });
         }
       }
       return requestJson("/api/capture-lab/runs", {
         method: "POST",
+        headers,
         body: {
           ...uploadInput,
           uploadedAt: uploadInput.uploadedAt || now().toISOString(),
@@ -235,9 +251,11 @@
       };
 
       try {
+        const { scope: authorizedScope, headers } = await uploadAuthorization(input);
+        Object.assign(payload, authorizedScope);
         let result;
         if (endpoint.type === "json") {
-          result = await requestJson(endpoint.path, { method: "POST", body: payload });
+          result = await requestJson(endpoint.path, { method: "POST", body: payload, headers });
         } else {
           const blob = dataUrlToBlob(firstImageDataUrl(input));
           if (!blob) {
@@ -249,7 +267,7 @@
           const formData = new FormDataImplementation();
           formData.append("payload", JSON.stringify(payload));
           formData.append("image", blob, fileName);
-          result = await requestFormData(endpoint.path, formData);
+          result = await requestFormData(endpoint.path, formData, { headers });
         }
 
         await recordUploadAttempt({

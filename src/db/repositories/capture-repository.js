@@ -1,7 +1,28 @@
 const { withTransaction } = require("./transaction");
 
+// No name-only or legacy-owner fallback. These joins also exclude revoked devices.
+const executorOwnershipJoin = `
+  JOIN browser_session_devices device ON device.id = executor.device_id AND device.status = 'authorized'
+  JOIN browser_session_connections connection ON connection.connection_id = executor.connection_id
+    AND connection.owner_device_id = device.id AND connection.container_id = executor.container_id
+    AND connection.lifecycle_state = 'active' AND connection.account_id IS NOT NULL
+    AND connection.source_type = CASE WHEN executor.executor_type = 'live_console' THEN 'compass' ELSE 'qianchuan' END
+`;
+const taskAccountJoins = `
+  LEFT JOIN live_data_sheets live_sheet ON task.target_type = 'live_data_sheet' AND live_sheet.id = task.target_id
+  LEFT JOIN qianchuan_data_sheets qc_sheet ON task.target_type IN ('qianchuan_data_sheet', 'qianchuan_material_sheet') AND qc_sheet.id = task.target_id
+  LEFT JOIN live_data_sheets qc_source ON qc_source.id = qc_sheet.live_data_sheet_id
+`;
+
 function createCaptureRepository(pool) {
   return {
+    async getMaterialTargetAccountId(sheetId) {
+      const result = await pool.query(`
+        SELECT source.account_id FROM qianchuan_data_sheets sheet
+        JOIN live_data_sheets source ON source.id = sheet.live_data_sheet_id
+        WHERE sheet.id = $1`, [sheetId]);
+      return result.rows[0]?.account_id || null;
+    },
     async listExecutors() {
       const result = await pool.query(
         `
@@ -19,13 +40,19 @@ function createCaptureRepository(pool) {
           INSERT INTO capture_executors (
             name, executor_type, room_name, account_name, page_kind,
             capabilities, secret_hash, status, last_seen_url, last_seen_title,
-            heartbeat_at
+            heartbeat_at, device_id, connection_id, container_id
           )
-          VALUES (
+          SELECT
             $1, $2, $3, $4, $5,
             $6::jsonb, $7, 'idle', $8, $9,
-            NOW()
-          )
+            NOW(), device.id, connection.connection_id, connection.container_id
+          FROM browser_session_devices device
+          JOIN browser_session_connections connection ON connection.owner_device_id = device.id
+          WHERE device.id = $10 AND device.credential_hash = $11 AND device.status = 'authorized'
+            AND connection.connection_id = $12 AND connection.lifecycle_state = 'active'
+            AND connection.container_id IS NOT NULL AND connection.account_id IS NOT NULL
+            AND connection.source_type = CASE WHEN $2 = 'live_console' THEN 'compass' ELSE 'qianchuan' END
+            AND connection.account_name = $4
           RETURNING *
         `,
         [
@@ -38,21 +65,25 @@ function createCaptureRepository(pool) {
           input.secretHash,
           input.lastSeenUrl || null,
           input.lastSeenTitle || null,
+          input.deviceId,
+          input.deviceCredentialHash,
+          input.connectionId,
         ]
       );
       return result.rows[0] || null;
     },
 
-    async getExecutorByCredential({ executorId, secretHash }) {
+    async getExecutorByCredential({ executorId, secretHash, deviceId, deviceCredentialHash }) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM capture_executors
-          WHERE id = $1
-            AND secret_hash = $2
+          SELECT executor.*, connection.account_id AS authorized_account_id
+          FROM capture_executors executor
+          ${executorOwnershipJoin}
+          WHERE executor.id = $1 AND executor.secret_hash = $2
+            AND device.id = $3 AND device.credential_hash = $4
           LIMIT 1
         `,
-        [executorId, secretHash]
+        [executorId, secretHash, deviceId, deviceCredentialHash]
       );
       return result.rows[0] || null;
     },
@@ -81,20 +112,22 @@ function createCaptureRepository(pool) {
       return result.rows[0] || null;
     },
 
-    async findMatchingExecutor({ executorType, roomName, accountName }) {
+    async findMatchingExecutor({ executorType, roomName, accountName, accountId }) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM capture_executors
-          WHERE executor_type = $1
-            AND LOWER(room_name) = LOWER($2)
-            AND LOWER(account_name) = LOWER($3)
-            AND heartbeat_at > NOW() - INTERVAL '5 minutes'
-            AND status IN ('online', 'idle', 'running')
-          ORDER BY heartbeat_at DESC, id DESC
+          SELECT executor.*
+          FROM capture_executors executor
+          ${executorOwnershipJoin}
+          WHERE executor.executor_type = $1
+            AND LOWER(executor.room_name) = LOWER($2)
+            AND LOWER(executor.account_name) = LOWER($3)
+            AND connection.account_id = $4
+            AND executor.heartbeat_at > NOW() - INTERVAL '5 minutes'
+            AND executor.status IN ('online', 'idle', 'running')
+          ORDER BY executor.heartbeat_at DESC, executor.id DESC
           LIMIT 1
         `,
-        [executorType, roomName, accountName]
+        [executorType, roomName, accountName, accountId || null]
       );
       return result.rows[0] || null;
     },
@@ -167,9 +200,10 @@ function createCaptureRepository(pool) {
     async getTask(id) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM capture_tasks
-          WHERE id = $1
+          SELECT task.*, COALESCE(live_sheet.account_id, qc_source.account_id) AS target_account_id
+          FROM capture_tasks task
+          ${taskAccountJoins}
+          WHERE task.id = $1
           LIMIT 1
         `,
         [id]
@@ -184,7 +218,10 @@ function createCaptureRepository(pool) {
             SELECT task.*
             FROM capture_tasks task
             JOIN capture_executors executor ON executor.id = $1
+            ${executorOwnershipJoin}
+            ${taskAccountJoins}
             WHERE task.status IN ('pending', 'assigned')
+              AND COALESCE(live_sheet.account_id, qc_source.account_id) = connection.account_id
               AND task.expires_at > NOW()
               AND task.run_after <= NOW()
               AND task.room_name = executor.room_name

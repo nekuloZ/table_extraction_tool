@@ -18,7 +18,9 @@ if (typeof importScripts === "function") {
   importScripts("live-dashboard-connection-controller.js");
   importScripts("live-dashboard-bridge-controller.js");
   importScripts("live-dashboard-submission.js");
+  importScripts("plugin-sheet-access-client.js");
   importScripts("capture-page-controller.js");
+  importScripts("content-script-injection.js");
   importScripts("capture-lab-scheduler-controller.js");
   importScripts("capture-tab-locator.js");
   importScripts("capture-image-maintenance-controller.js");
@@ -100,7 +102,7 @@ const LIVE_DASHBOARD_FINALIZE_LAST_RUN_KEY = "liveDashboardFinalizeLastRun";
 const LIVE_DASHBOARD_FINALIZE_ALARM_NAME = "live-dashboard-structured-finalize";
 const LIVE_DASHBOARD_FINALIZE_PERIOD_MINUTES = 1;
 const LIVE_DASHBOARD_BRIDGE_UPLOAD_INTERVAL_MS = 30 * 1000;
-const CONTENT_SCRIPT_FILES = ["content-page-state.js", "capture-lab-page-adapter.js", "live-dashboard-page-adapter.js", "competitor-page-message-controller.js", "competitor-category-page-adapter.js", "compass-competitor-page-adapter.js", "buyin-candidate-page-adapter.js", "buyin-search-page-adapter.js", "competitor-profile-url.js", "buyin-profile-page-adapter.js", "buyin-capture-coordinator.js", "content-script.js"];
+const CONTENT_SCRIPT_FILES = ["content-page-state.js", "capture-lab-page-adapter.js", "live-dashboard-page-adapter.js", "competitor-page-message-controller.js", "competitor-category-page-adapter.js", "compass-competitor-page-adapter.js", "buyin-candidate-page-adapter.js", "buyin-search-page-adapter.js", "competitor-profile-url.js", "buyin-profile-page-adapter.js", "buyin-capture-coordinator.js", "sheet-submission-presentation.js", "content-script.js"];
 const COMPASS_IDENTITY_MAIN_BRIDGE_FILE = "compass-identity-main-bridge.js";
 const BUYIN_IDENTITY_MAIN_BRIDGE_FILE = "buyin-identity-main-bridge.js";
 const CONTENT_SCRIPT_READY_MESSAGE = "QIANCHUAN_CAPTURE_SCRIPT_PING";
@@ -241,7 +243,11 @@ async function migrateLegacyCompetitorSchedule() {
   return migrated;
 }
 
+const contentScriptInjection = globalThis.ContentScriptInjection.create({
+  chrome, files: CONTENT_SCRIPT_FILES, version: chrome.runtime.getManifest().version,
+});
 const collectorPageCaptureController = CollectorPageCaptureController.create({
+  ensureContentScriptInjected: contentScriptInjection.ensure,
   attachDebugger,
   buyinIdentityMainBridgeFile: BUYIN_IDENTITY_MAIN_BRIDGE_FILE,
   chrome,
@@ -864,13 +870,14 @@ async function persistCaptureRuntimeTarget(config, tab, matchMode = "strict") {
   return updated;
 }
 
-async function requestJson(path, { method = "GET", body } = {}) {
+async function requestJson(path, { method = "GET", body, headers = {} } = {}) {
   const baseUrl = await getBaseUrl();
   const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
+      ...headers,
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -889,90 +896,19 @@ const captureExecutorController = CaptureExecutorController.create({
   executorKey: EXECUTOR_KEY,
   normalizeBaseUrl,
   requestJson,
+  resolveBrowserSessionWorkstation: () => browserSessionController.resolveBrowserSessionWorkstation(),
 });
 
-async function requestScheduleOptions(path) {
-  const controller =
-    typeof AbortController === "function" ? new AbortController() : null;
-  const timer = controller
-    ? setTimeout(() => controller.abort(), 1200)
-    : null;
-  try {
-    const baseUrl = await getBaseUrl();
-    const response = await fetch(`${baseUrl}${path}`, {
-      headers: { Accept: "application/json" },
-      signal: controller?.signal,
-    });
-    const data = await response.json().catch(() => ({}));
-    return response.ok ? data.data : [];
-  } catch {
-    return [];
-  } finally {
-    if (timer) clearTimeout(timer);
+async function loadBindingCatalog() {
+  const workstation = await browserSessionController.resolveBrowserSessionWorkstation();
+  const catalog = await requestJson("/api/browser-sessions/binding-catalog", {
+    method: "POST",
+    body: { deviceId: workstation.id, deviceCredential: workstation.credential },
+  });
+  if (!Array.isArray(catalog?.rooms) || !Array.isArray(catalog?.accounts)) {
+    throw new Error("绑定账号目录返回异常，请更新工作台后重试");
   }
-}
-
-async function listScheduleRoomOptions() {
-  const rooms = await requestScheduleOptions("/api/schedules/rooms");
-  if (!Array.isArray(rooms)) return [];
-  const seen = new Set();
-  return rooms
-    .map((room) => {
-      const accounts = (Array.isArray(room?.accounts) ? room.accounts : [])
-        .map((account) => ({
-          id: Number(account?.id),
-          displayName: String(account?.displayName ?? account?.display_name ?? "").trim(),
-          status: String(account?.status || "").trim(),
-        }))
-        .filter((account) => Number.isSafeInteger(account.id) && account.id > 0 && account.displayName && account.status === "confirmed");
-      const accountNames = accounts.length
-        ? accounts.map((account) => account.displayName)
-        : (Array.isArray(room?.accountNames)
-          ? room.accountNames
-          : Array.isArray(room?.account_names)
-            ? room.account_names
-            : [])
-          .map((accountName) => String(accountName || "").trim())
-          .filter(Boolean);
-      return {
-        name: String(room?.name || room || "").trim(),
-        slotIndex: Number(room?.slotIndex ?? room?.slot_index ?? 0),
-        accounts,
-        accountNames: [...new Set(accountNames)],
-      };
-    })
-    .filter((room) => {
-      if (!room.name || seen.has(room.name)) return false;
-      seen.add(room.name);
-      return true;
-    });
-}
-
-async function listLiveAccountOptions() {
-  const accounts = await requestScheduleOptions("/api/schedules/accounts");
-  if (!Array.isArray(accounts)) return [];
-  const seen = new Set();
-  return accounts
-    .map((account) => ({
-      id: Number(account?.id),
-      displayName: String(account?.displayName ?? account?.display_name ?? "").trim(),
-      status: String(account?.status || "").trim(),
-      roomIds: (Array.isArray(account?.roomIds) ? account.roomIds : account?.room_ids || [])
-        .map(Number)
-        .filter((roomId) => Number.isSafeInteger(roomId) && roomId > 0),
-      roomNames: (Array.isArray(account?.roomNames) ? account.roomNames : account?.room_names || [])
-        .map((roomName) => String(roomName || "").trim())
-        .filter(Boolean),
-    }))
-    .filter((account) => {
-      if (!Number.isSafeInteger(account.id) || account.id <= 0 || !account.displayName || account.status !== "confirmed") {
-        return false;
-      }
-      if (seen.has(account.id)) return false;
-      seen.add(account.id);
-      return true;
-    })
-    .sort((left, right) => left.displayName.localeCompare(right.displayName, "zh-Hans-CN") || left.id - right.id);
+  return catalog;
 }
 
 function shanghaiBusinessDate(value = new Date()) {
@@ -987,49 +923,25 @@ function shanghaiBusinessDate(value = new Date()) {
 }
 
 async function listTodayScheduleEntries() {
-  const today = shanghaiBusinessDate();
-  const dates = LiveDashboardSubmission.scheduleLookupDates(today);
-  const results = await Promise.all(
-    dates.map((date) => requestJson("/api/schedules?date=" + encodeURIComponent(date)))
-  );
-  return results.flatMap((entries) => (Array.isArray(entries) ? entries : []));
+  return pluginSheetAccess.schedules();
 }
+
+const pluginSheetAccess = globalThis.PluginSheetAccessClient.create({
+  resolveBrowserSessionWorkstation: () => browserSessionController.resolveBrowserSessionWorkstation(),
+  requestJson,
+});
 
 async function listRecentDataSheetsForScope(input = {}) {
-  const profileId = String(input.profileId || "").trim();
-  const accountId = Number(input.accountId ?? input.account_id);
-  const businessDate = shanghaiBusinessDate();
-  const businessDates = LiveDashboardSubmission.scheduleLookupDates(businessDate);
-  const endpoint = profileId === "qianchuan_dashboard"
-    ? "/api/qianchuan-data-sheets"
-    : profileId === "compass_live_dashboard"
-      ? "/api/live-data-sheets"
-      : "";
-  if (!endpoint) throw new Error("当前页面类型没有可选择的数据单");
-  const days = [];
-  for (const date of businessDates) {
-    days.push(
-      await requestJson(endpoint + "?date=" + encodeURIComponent(date))
-    );
-  }
-  return {
-    businessDate,
-    businessDates,
-    profileId,
-    sheets: LiveDashboardSubmission.recentDataSheets(days, {
-      roomName: input.roomName,
-      accountName: input.accountName,
-      accountId: Number.isSafeInteger(accountId) && accountId > 0 ? accountId : null,
-    }),
-  };
+  return pluginSheetAccess.recent(input);
 }
 
-async function requestFormData(path, formData, { method = "POST" } = {}) {
+async function requestFormData(path, formData, { method = "POST", headers = {} } = {}) {
   const baseUrl = await getBaseUrl();
   const response = await fetch(`${baseUrl}${path}`, {
     method,
     headers: {
       Accept: "application/json",
+      ...headers,
     },
     body: formData,
   });
@@ -1073,6 +985,18 @@ async function failTask(input = {}) {
 const captureUploadController = CaptureUploadController.create({
   browserExtensionVersion,
   captureProfile,
+  resolveBrowserSessionWorkstation: () => browserSessionController.resolveBrowserSessionWorkstation(),
+  resolveUploadScope: async (input) => {
+    const executorId = input.executorInstanceId || input.rawPayload?.executorInstanceId;
+    const executors = await getCaptureLabExecutors();
+    const executor = executorId ? executors.find(item => item.id === executorId) : null;
+    if (executorId && !executor) throw new Error("采集执行器已移除，请重新绑定");
+    if (executor && executor.profileId !== (input.profileId || input.rawPayload?.profileId))
+      throw new Error("采集执行器与上传来源不一致");
+    // Page capture sends its executor ID; bridge supplies its already matched stable ID.
+    return executor ? { accountId: executor.accountId, connectionId: executor.connectionId } :
+      { accountId: input.accountId, connectionId: input.connectionId };
+  },
   recordUploadAttempt: safelyRecordBrowserSessionUploadAttempt,
   requestFormData,
   requestJson,
@@ -1370,6 +1294,7 @@ const liveDashboardAutoSubmissionController = LiveDashboardAutoSubmissionControl
   finalizePeriodMinutes: LIVE_DASHBOARD_FINALIZE_PERIOD_MINUTES,
   getCaptureLabExecutors,
   listRecentDataSheetsForScope,
+  pluginSheetAccess,
   getLiveDashboardBridgeStates,
   findLiveDashboardState: liveDashboardStateForExecutor,
   captureExecutorQueueState,
@@ -1430,6 +1355,7 @@ async function restoreImageCleanupAlarm() {
 }
 
 const capturePageController = CapturePageController.create({
+  ensureContentScriptInjected: contentScriptInjection.ensure,
   chrome,
   autoFollowProfileIds: AUTO_FOLLOW_PROFILE_IDS,
   contentScriptFiles: CONTENT_SCRIPT_FILES,
@@ -1744,10 +1670,7 @@ backgroundMessageDispatcher.registerMany({
   EXECUTOR_STATUS: async () => {
     const captureLabExecutors = await ensureCaptureLabAlarm();
     const captureLabExecutorStates = await captureLabExecutorsWithPageState(captureLabExecutors);
-    const [scheduleRooms, liveAccounts] = await Promise.all([
-      listScheduleRoomOptions(),
-      listLiveAccountOptions(),
-    ]);
+    const { rooms: scheduleRooms, accounts: liveAccounts } = await loadBindingCatalog();
     const captureLabSchedule =
       captureLabExecutorStates.find((executor) => executor.enabled) ||
       captureLabExecutorStates[0] ||

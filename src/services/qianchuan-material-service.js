@@ -196,13 +196,13 @@ function createQianchuanMaterialService({
     return sheet;
   }
 
-  async function resolveImportContext(input = {}) {
-    if (input.materialContext) return input.materialContext;
+  async function resolveImportContext(input = {}, scope = null) {
+    if (!scope && input.materialContext) return input.materialContext;
 
     const explicitId = Number(
       input.qianchuanDataSheetId || input.qianchuan_data_sheet_id
     );
-    if (Number.isInteger(explicitId) && explicitId > 0) {
+    if (!scope && Number.isInteger(explicitId) && explicitId > 0) {
       const sheet = await getRequiredSheet(explicitId);
       return materialContextFromRow(sheet);
     }
@@ -235,8 +235,10 @@ function createQianchuanMaterialService({
     if (!roomName && !accountName && !pageAdId) {
       throw materialError("缺少直播间、账号或千川链接，无法匹配素材账号");
     }
+    if (scope && !repository.listMaterialContextsByBusinessDate)
+      throw materialError("素材账号范围查询未配置", 503);
     const rows = repository.listMaterialContextsByBusinessDate
-      ? await repository.listMaterialContextsByBusinessDate(businessDate)
+      ? await repository.listMaterialContextsByBusinessDate(businessDate, scope)
       : await (async () => {
           await ensureDataSheets(businessDate);
           return repository.listCaptureTasksByBusinessDate(businessDate);
@@ -281,8 +283,8 @@ function createQianchuanMaterialService({
     return repository.findBatchByImportFingerprint(fingerprint);
   }
 
-  async function saveImportedMaterials(input = {}) {
-    const context = await resolveImportContext(input);
+  async function saveImportedMaterials(input = {}, scope = null) {
+    const context = await resolveImportContext(input, scope);
     const payload = normalizeMaterialImportBatch(input);
     const importFingerprint = buildMaterialImportFingerprint({
       input,
@@ -427,13 +429,13 @@ function createQianchuanMaterialService({
       });
     },
 
-    async importMaterials(input = {}) {
+    async importMaterials(input = {}, { scope = null } = {}) {
       const tabs = payloadTabs(input).filter(hasImportableTab);
       if (!tabs.length) throw materialError("没有可保存的素材数据");
       const saved = await saveImportedMaterials({
         ...input,
         source: input.source || (Array.isArray(input.tabs) ? "extension" : undefined),
-      });
+      }, scope);
       return {
         qianchuanDataSheetId: null,
         materialContext: saved.materialContext,

@@ -19,7 +19,7 @@ function parseRunPayload(req) {
   return req.body || {};
 }
 
-function createCaptureLabRouter({ service, config = {} }) {
+function createCaptureLabRouter({ service, config = {}, uploadAccess }) {
   const router = express.Router();
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -46,13 +46,17 @@ function createCaptureLabRouter({ service, config = {} }) {
     }
   });
 
-  router.post("/runs", upload.single("image"), async (req, res, next) => {
+  router.post("/runs", async (req, res, next) => {
+    try {
+      if (!uploadAccess) throw Object.assign(new Error("采集上传鉴权未配置"), { status: 503 });
+      req.pluginUploadAuth = await uploadAccess.authenticate(req.headers);
+      res.set("Cache-Control", "no-store");
+      next();
+    } catch (error) { next(error); }
+  }, upload.single("image"), async (req, res, next) => {
     try {
       res.status(201).json({
-        data: await service.recordRun(parseRunPayload(req), {
-          file: req.file,
-          sourceIp: req.ip,
-        }),
+        data: await uploadAccess.recordRun(parseRunPayload(req), req.pluginUploadAuth),
       });
     } catch (error) {
       next(error);

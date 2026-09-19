@@ -517,49 +517,8 @@ test("删除设备登记时保留由外键负责的安装与连接解绑语义",
   assert.equal(deleted.id, "device-stale");
 });
 
-test("旧浏览器实例授权迁移到电脑并同步连接、租约和安装实例", async () => {
-  const fake = createFakePool((statement, params) => {
-    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
-    if (statement.startsWith("SELECT * FROM browser_session_devices") && statement.includes("FOR UPDATE")) {
-      assert.deepEqual(params, ["installation-legacy"]);
-      return {
-        rows: [{
-          id: "installation-legacy",
-          status: "authorized",
-          authorized_at: "2026-07-12T00:00:00.000Z",
-        }],
-      };
-    }
-    if (statement.startsWith("UPDATE browser_session_devices") && statement.includes("authorized_at")) {
-      assert.deepEqual(params, ["workstation-office", "authorized", "2026-07-12T00:00:00.000Z"]);
-      return { rows: [{ id: "workstation-office", status: "authorized" }] };
-    }
-    if (statement.startsWith("UPDATE browser_session_connections")) {
-      assert.deepEqual(params, ["installation-legacy", "workstation-office"]);
-      return { rows: [] };
-    }
-    if (statement.startsWith("UPDATE browser_session_connection_leases")) {
-      assert.deepEqual(params, ["installation-legacy", "workstation-office"]);
-      return { rows: [] };
-    }
-    if (statement.startsWith("UPDATE browser_plugin_installations")) {
-      assert.deepEqual(params, ["installation-legacy", "workstation-office"]);
-      return { rows: [] };
-    }
-    if (statement.startsWith("DELETE FROM browser_session_devices")) {
-      assert.deepEqual(params, ["installation-legacy"]);
-      return { rows: [] };
-    }
-    throw new Error(`unexpected sql: ${statement}`);
-  });
-  const repository = createBrowserSessionContainerRepository(fake.pool);
-
-  const migrated = await repository.mergeLegacyDeviceIntoWorkstation({
-    legacyDeviceId: "installation-legacy",
-    workstationId: "workstation-office",
-  });
-
-  assert.equal(migrated.id, "workstation-office");
-  assert.equal(migrated.status, "authorized");
-  assert.equal(fake.released, true);
+test("repository no longer exposes proof-free legacy merge; atomic gate covers migration SQL", () => {
+  const repository = createBrowserSessionContainerRepository({});
+  assert.equal(repository.mergeLegacyDeviceIntoWorkstation, undefined);
+  assert.equal(typeof repository.registerAuthenticatedInstallation, "function");
 });

@@ -252,7 +252,10 @@ function createTerminalSessionController({
       throw collectorRuntimeError("会话正在登记到工作台，请稍后刷新后重试", "collector_runtime_terminal_session_unprojected", 409);
     }
     const session = collectionSessionFromTerminalSession(current);
-    const catalog = await request("/api/competitors/collection/platform-category-catalog", { method: "GET" });
+    const catalog = await request("/api/competitors/collection/platform-category-catalog", {
+      method: "POST",
+      body: { installationId: current.installationId, deviceCredential: current.deviceCredential },
+    });
     await sessionRegistry.setSessionCategoryConfirmation(current.containerId, { state: "confirming", lastErrorCode: "" });
     notify();
     return dispatchCollectionSessionValidation(session, {

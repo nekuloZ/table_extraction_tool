@@ -1274,6 +1274,16 @@ function createQianchuanDataSheetService({
       return { businessDate: day.businessDate, targets };
     },
 
+    async issuePluginInputTarget(sheet) {
+      const inputSchemaVersion = QIANCHUAN_METRIC_REGISTRY.schemaVersion;
+      const submissionKey = `plugin:qianchuan:${sheet.id}:${crypto.randomUUID()}`;
+      const token = await requireInputAdoption().issuePluginToken({
+        sheetId: sheet.id, submissionKey, inputSchemaVersion,
+      });
+      return { sheetId: Number(sheet.id), baseRevision: Number(sheet.revision),
+        submissionKey, inputSchemaVersion, token };
+    },
+
     async listUnresolvedPluginInputs() {
       requireInputAdoption();
       const inputs = await inputVersionRepository.listUnresolvedPluginInputs({
@@ -1289,8 +1299,8 @@ function createQianchuanDataSheetService({
       }));
     },
 
-    async submitPluginInput(input = {}) {
-      return requireInputAdoption().submitPlugin(input);
+    async submitPluginInput(input = {}, admission = {}) {
+      return requireInputAdoption().submitPlugin(input, admission);
     },
 
     async createOcrInput(id, input = {}) {

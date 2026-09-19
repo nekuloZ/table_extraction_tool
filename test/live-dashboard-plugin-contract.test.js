@@ -102,10 +102,11 @@ test("直播大屏自动提交按实际数据段，手动提交可选择当前�
   assert.match(autoSubmissionSources, /closestLiveDashboardSchedule/);
   assert.match(autoSubmissionSources, /LIVE_DASHBOARD_DATA_SHEETS_GET/);
   assert.match(autoSubmissionSources, /listRecentDataSheetsForScope/);
-  assert.match(autoSubmissionSources, /scheduleLookupDates\(businessDate\)/);
+  assert.match(autoSubmissionSources, /pluginSheetAccess\.recent\(input\)/);
   assert.match(submissionController, /matchingDataSheets/);
   assert.match(autoSubmissionSources, /dataSheetId/);
-  assert.match(submissionController, /input-submission-targets/);
+  assert.match(submissionController, /pluginSheetAccess\.operation/);
+  assert.doesNotMatch(submissionController, /input-submission-targets/);
   assert.match(submissionController, /route: "\/api\/live-data-sheets"/);
   assert.match(submissionController, /\$\{route\}\/input-submissions/);
   assert.match(submissionController, /operationToken/);
@@ -151,7 +152,8 @@ test("账号目标协议先持久化完整采集，再按账号解析唯一数�
 
 test("自动上传抽屉将手动补救呈现为已手动恢复", () => {
   const contentScript = read("content-script.js");
-  assert.match(contentScript, /recovered_manually:\s*\["已手动恢复", "good"\]/);
+  assert.match(contentScript, /SheetSubmissionPresentation\.present\(status\)/);
+  assert.match(read("sheet-submission-presentation.js"), /recovered_manually:\s*\["已手动恢复", "good"\]/);
 });
 test("直播大屏提供右侧数据抽屉，不依赖插件弹窗查看核心数据", () => {
   const contentScript = read("content-script.js");
@@ -421,7 +423,7 @@ test("自动提交以实际数据单为目标，并使用可持久化的延迟�
   assert.match(autoSubmissionSources, /LiveDashboardSubmission\.planAutoUpload\(/);
   assert.match(autoSubmissionSources, /autoSubmissionKey/);
   assert.match(read("live-dashboard-auto-submission-controller.js"), /route: "\/api\/qianchuan-data-sheets"/);
-  assert.match(read("live-dashboard-auto-submission-controller.js"), /liveDataSheetId \|\| item\.live_data_sheet_id/);
+  assert.match(read("live-dashboard-auto-submission-controller.js"), /pluginSheetAccess\.forSchedule/);
   assert.doesNotMatch(read("live-dashboard-auto-submission-controller.js"), /所选数据单缺少有效排班标识/);
   assert.doesNotMatch(read("live-dashboard-auto-submission-controller.js"), /目标实际数据单缺少排班信息/);
   assert.match(read("live-dashboard-auto-submission-controller.js"), /\$\{route\}\/input-submissions/);

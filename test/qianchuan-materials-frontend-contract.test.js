@@ -671,8 +671,13 @@ test("千川素材插件提供页面采集执行器并按 profile 直传业务�
   assert.match(background, /CAPTURE_LAB_EXECUTORS_KEY/);
   assert.match(background, /captureLabExecutors/);
   assert.match(background, /scheduleRooms/);
-  assert.match(background, /\/api\/schedules\/rooms/);
-  assert.match(background, /accountNames/);
+  assert.match(background, /function loadBindingCatalog/);
+  assert.match(background, /requestJson\("\/api\/browser-sessions\/binding-catalog",\s*\{\s*method: "POST",\s*body: \{ deviceId: workstation\.id, deviceCredential: workstation\.credential \}/);
+  assert.match(background, /await loadBindingCatalog\(\)/);
+  assert.doesNotMatch(background, /\/api\/schedules\/(?:rooms|accounts)/);
+  assert.doesNotMatch(background, /requestScheduleOptions/);
+  assert.match(background, /const \{ rooms: scheduleRooms, accounts: liveAccounts \} = await loadBindingCatalog\(\)/);
+  assert.match(contentScript, /accountNames/);
   assert.match(background, /executorInstanceId/);
   assert.match(background, /PAGE_STATE_TIMEOUT_MS/);
   assert.match(background, /页面脚本状态检测超时/);

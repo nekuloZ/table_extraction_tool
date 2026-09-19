@@ -24,7 +24,7 @@ function compassClickTarget() {
   };
 }
 
-for (const finalConfirmation of [false, true]) test(`罗盘详情直达主页，finalConfirmation=${finalConfirmation}`, async () => {
+for (const [finalConfirmation, sameTab, redirectUid] of [[false, false], [true, false], [true, true], [true, false, true]]) test(`罗盘详情直达主页，finalConfirmation=${finalConfirmation},sameTab=${sameTab},redirectUid=${Boolean(redirectUid)}`, async () => {
   const compassUrl = "https://compass.jinritemai.com/shop/chance/rank-talent";
   const detailUrl = "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=v2_direct";
   const tabs = new Map([[1, { id: 1, windowId: 9, status: "complete", url: compassUrl }]]);
@@ -48,7 +48,8 @@ for (const finalConfirmation of [false, true]) test(`罗盘详情直达主页，
         get: async (tabId) => tabs.get(tabId) || null,
         query: async ({ windowId } = {}) => Number.isInteger(windowId)
           ? [...tabs.values()].filter((item) => item.windowId === windowId)
-          : [...tabs.values()],
+          : [...tabs.values()].map(item => redirectUid && item.id === 2
+            ? { ...item, url: detailUrl.replace("v2_direct", "entry_uid") } : item),
         remove: async (tabId) => { tabs.delete(tabId); },
       },
     },
@@ -68,7 +69,8 @@ for (const finalConfirmation of [false, true]) test(`罗盘详情直达主页，
         };
       }
       if (method === "Input.dispatchMouseEvent" && params.type === "mouseReleased") {
-        tabs.set(2, { id: 2, openerTabId: tabId, windowId: 10, status: "loading", url: detailUrl });
+        const openedId = sameTab ? tabId : 2;
+        tabs.set(openedId, { id: openedId, openerTabId: sameTab ? undefined : tabId, windowId: 10, status: "complete", url: detailUrl });
       }
       return {};
     },
@@ -112,7 +114,8 @@ for (const finalConfirmation of [false, true]) test(`罗盘详情直达主页，
     }, "compass");
     assert.deepEqual(result, { pageUid: "v2_direct", profileUrl: detailUrl, name: "最终主页名称",
       avatar: "", targetKind: "enterprise", canonicalPlatformUid: "author-1", douyinAccountId: "" });
-    assert.equal(tabs.has(3), false, "owned detail tab closed");
+    assert.equal(nextTabId, 3, "confirmation must reuse the associated page, not open a second one");
+    assert.equal(tabs.has(sameTab ? 1 : 2), true, "reused page must remain open");
     assert.equal(tabs.has(1), true, "original session page preserved");
     return;
   }
@@ -241,7 +244,7 @@ test("罗盘目标行准备超时时，不把未点击误报为详情未跳转",
   );
 });
 
-test("罗盘可信点击后唯一新增的无 opener 详情页可以继续采集", async () => {
+test("罗盘可信点击后唯一新增的无 opener 详情页不能证明归属", async () => {
   const compassUrl = "https://compass.jinritemai.com/shop/chance/rank-talent";
   const orphanDetailUrl = "https://buyin.jinritemai.com/dashboard/servicehall/daren-profile?uid=v2_orphan";
   let orphanAppeared = false;
@@ -299,9 +302,8 @@ test("罗盘可信点击后唯一新增的无 opener 详情页可以继续采集
     "compass"
   );
 
-  assert.equal(outcome.resultSnapshot.snapshotState, "records");
-  assert.equal(outcome.evidenceSnapshot.detailResolutionSource, "direct_navigation");
-  assert.equal(outcome.evidenceSnapshot.detailPageUrl, orphanDetailUrl);
+  assert.equal(outcome.failure.errorCode, "COMPASS_DETAIL_NO_TRANSITION");
+  assert.equal(nextTabId, 3, "unrelated page must not cause another page to open");
 });
 
 test("罗盘可信点击后出现多个无 opener 详情页时保持失败，避免错采", async () => {

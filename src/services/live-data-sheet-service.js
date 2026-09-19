@@ -1216,6 +1216,16 @@ function createLiveDataSheetService({
       return { businessDate: day.businessDate, targets };
     },
 
+    async issuePluginInputTarget(sheet) {
+      const inputSchemaVersion = "live-v1";
+      const submissionKey = `plugin:live:${sheet.id}:${crypto.randomUUID()}`;
+      const token = await requireInputAdoption().issuePluginToken({
+        sheetId: sheet.id, submissionKey, inputSchemaVersion,
+      });
+      return { sheetId: Number(sheet.id), baseRevision: Number(sheet.revision),
+        submissionKey, inputSchemaVersion, token };
+    },
+
     async resolvePluginTarget(input = {}) {
       if (!pluginAccountTargetService) {
         throw sheetError("插件账号目标服务尚未启用", 503);
@@ -1259,10 +1269,10 @@ function createLiveDataSheetService({
       }));
     },
 
-    async submitPluginInput(input = {}) {
-      const result = await requireInputAdoption().submitPlugin(input);
+    async submitPluginInput(input = {}, admission = {}) {
+      const result = await requireInputAdoption().submitPlugin(input, admission);
       const accountTarget = pluginAccountTargetFromInput(input);
-      const captureContext = pluginCaptureContextFromInput(input);
+      const captureContext = admission.captureContext || pluginCaptureContextFromInput(input);
       if (pluginAccountTargetService && accountTarget?.captureId && captureContext) {
         await pluginAccountTargetService.recordSubmissionResult({
           captureContext,

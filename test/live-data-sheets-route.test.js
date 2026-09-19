@@ -7,9 +7,10 @@ const {
   createLiveDataSheetsRouter,
 } = require("../src/routes/live-data-sheets");
 
-function createRouter(service = {}) {
+function createRouter(service = {}, inputAdmission) {
   return createLiveDataSheetsRouter({
     service,
+    inputAdmission,
     config: { maxUploadBytes: 8 * 1024 * 1024, uploadRateLimit: 30 },
   });
 }
@@ -229,7 +230,7 @@ test("数据单 API 只接受版本化插件输入，不再开放直接指标导
         calls.push(input);
         return { accepted: true, status: 201, sheet: { id: 8, status: "needs_review" } };
       },
-    }),
+    }, { async admit(_type, input) { return { input }; } }),
   });
   const response = await request(app)
     .post("/api/live-data-sheets/input-submissions")

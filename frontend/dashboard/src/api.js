@@ -1,4 +1,7 @@
+import { createEmployeeFetch } from "./auth/employeeFetch";
+
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
+const employeeFetch = createEmployeeFetch();
 
 export function eventStreamUrl() {
   return `${API_BASE}/api/events`;
@@ -7,23 +10,21 @@ export function eventStreamUrl() {
 async function request(method, path, body, options = {}) {
   const url = `${API_BASE}${path}`;
   const init = {
-    method,
-    headers: {
-      Accept: "application/json",
-      ...(options.headers || {}),
-    },
     ...options,
+    method,
+    headers: new Headers(options.headers),
   };
+  if (!init.headers.has("Accept")) init.headers.set("Accept", "application/json");
   if (body) {
     if (body instanceof FormData) {
       init.body = body;
     } else {
-      init.headers["Content-Type"] = "application/json";
+      init.headers.set("Content-Type", "application/json");
       init.body = JSON.stringify(body);
     }
   }
 
-  const response = await fetch(url, init);
+  const response = await employeeFetch(url, init);
   const contentType = response.headers.get("content-type") || "";
   let data;
   if (contentType.includes("application/json")) {
@@ -60,7 +61,7 @@ function filenameFromDisposition(value, fallback = "download") {
 }
 
 async function download(path, fallbackFilename = "download") {
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await employeeFetch(`${API_BASE}${path}`, {
     headers: {
       Accept: "application/octet-stream",
     },

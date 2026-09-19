@@ -33,7 +33,12 @@ function createMemoryRepository() {
     [sourceType, roomName, accountName].join("|");
 
   return {
-    async registerInstallation({ container, installation }) {
+    // Successful registration fixture; transaction/security assertions use the real PostgreSQL gate.
+    async registerAuthenticatedInstallation({ container, installation, device }) {
+      const registered = this.registerDevice
+        ? await this.registerDevice(device)
+        : { device: { id: device.id, status: "authorized" } };
+      installation = { ...installation, deviceId: device.id };
       const containerRow = {
         id: container.id,
         label: container.label,
@@ -47,7 +52,7 @@ function createMemoryRepository() {
       };
       containers.set(container.id, containerRow);
       installations.set(installation.id, installationRow);
-      return { container: containerRow, installation: installationRow };
+      return { status: "registered", device: registered.device, container: containerRow, installation: installationRow };
     },
     async upsertTerminalContainer(container) {
       const row = { id: container.id, label: container.label, mode: container.mode };
@@ -139,7 +144,7 @@ function createMemoryRepository() {
   };
 }
 
-async function register(service, suffix = "big", { deviceCredential = "" } = {}) {
+async function register(service, suffix = "big", { deviceCredential = "fixture-registration-proof" } = {}) {
   return service.registerInstallation({
     container: {
       id: `container-${suffix}`,
@@ -174,6 +179,7 @@ test("服务登记插件安装实例并只返回非敏感容器信息", async ()
   assert.deepEqual(result.installation, {
     id: "install-big",
     containerId: "container-big",
+    deviceId: "install-big",
     extensionVersion: "0.1.22",
   });
   assert.equal(JSON.stringify(result).includes("userDataDir"), false);
@@ -187,6 +193,7 @@ test("服务拒绝不同容器抢占同一个数据连接", async () => {
 
   await service.claimConnection({
     installationId: "install-big",
+    deviceCredential: "fixture-registration-proof",
     containerId: "container-big",
     sourceType: "compass",
     roomName: "水泵直播间",
@@ -197,6 +204,7 @@ test("服务拒绝不同容器抢占同一个数据连接", async () => {
     () =>
       service.claimConnection({
         installationId: "install-small",
+        deviceCredential: "fixture-registration-proof",
         containerId: "container-small",
         sourceType: "compass",
         roomName: "水泵直播间",
@@ -388,13 +396,14 @@ test("服务使用原子策略仓储并将并发策略冲突返回为原有业�
       sourceType: "compass",
       roomName: "水泵直播间",
       accountName: "大号",
+      deviceCredential: "fixture-registration-proof",
     }),
     (error) => error.status === 409 && error.code === "compass_session_limit"
   );
   assert.equal(atomicClaimCalled, true);
 });
 
-test("服务将取消围栏的无凭据认领提示为重新开始绑定", async () => {
+test("服务将取消围栏的缺预留 token 认领提示为重新开始绑定", async () => {
   const repository = createMemoryRepository();
   repository.claimConnection = async () => ({ status: "reservation_required", connection: null });
   const service = createBrowserSessionContainerService({ repository });
@@ -403,6 +412,7 @@ test("服务将取消围栏的无凭据认领提示为重新开始绑定", async
   await assert.rejects(
     () => service.claimConnection({
       installationId: "install-big",
+      deviceCredential: "fixture-registration-proof",
       containerId: "container-big",
       sourceType: "compass",
       roomName: "水泵直播间",
@@ -703,6 +713,7 @@ function createP2MemoryRepository() {
   const containers = new Map();
   const installations = new Map();
   const connections = new Map();
+  const devices = new Map();
   const keyFor = ({ sourceType, roomName, accountName }) =>
     [sourceType, roomName, accountName].join("|");
   const withContainer = (row) => {
@@ -716,17 +727,29 @@ function createP2MemoryRepository() {
   };
 
   return {
-    async registerInstallation({ container, installation }) {
+    // Successful registration fixture; transaction/security assertions use the real PostgreSQL gate.
+    async registerAuthenticatedInstallation({ container, installation, device }) {
+      const registered = this.registerDevice
+        ? await this.registerDevice(device)
+        : { device: { id: device.id, status: "authorized" } };
+      installation = { ...installation, deviceId: device.id };
       const containerRow = { id: container.id, label: container.label, mode: container.mode };
       const installationRow = {
         id: installation.id,
         container_id: installation.containerId,
+        device_id: installation.deviceId,
         extension_version: installation.extensionVersion,
       };
       containers.set(container.id, containerRow);
       installations.set(installation.id, installationRow);
-      return { container: containerRow, installation: installationRow };
+      return { status: "registered", device: registered.device, container: containerRow, installation: installationRow };
     },
+    async registerDevice(device) {
+      const row = { id: device.id, status: "authorized", credential_hash: device.credentialHash };
+      devices.set(row.id, row);
+      return { device: row };
+    },
+    async getDevice(id) { return devices.get(id) || null; },
     async getInstallation(id) {
       return installations.get(id) || null;
     },
@@ -750,6 +773,7 @@ function createP2MemoryRepository() {
         room_name: connection.roomName,
         account_name: connection.accountName,
         container_id: connection.containerId,
+        owner_device_id: connection.deviceId,
         page_url: "",
         page_updated_at: null,
       };
@@ -778,6 +802,7 @@ test("连接地址只能由当前归属容器更新，列表返回容器和最�
   await register(service, "small");
   await service.claimConnection({
     installationId: "install-big",
+    deviceCredential: "fixture-registration-proof",
     containerId: "container-big",
     sourceType: "compass",
     roomName: "水泵直播间",
@@ -786,6 +811,7 @@ test("连接地址只能由当前归属容器更新，列表返回容器和最�
 
   const updated = await service.updateConnectionPage({
     installationId: "install-big",
+    deviceCredential: "fixture-registration-proof",
     containerId: "container-big",
     sourceType: "compass",
     roomName: "水泵直播间",
@@ -805,6 +831,7 @@ test("连接地址只能由当前归属容器更新，列表返回容器和最�
   await assert.rejects(
     () => service.updateConnectionPage({
       installationId: "install-small",
+      deviceCredential: "fixture-registration-proof",
       containerId: "container-small",
       sourceType: "compass",
       roomName: "水泵直播间",
@@ -820,7 +847,21 @@ function createHeartbeatRepository({ now = () => new Date() } = {}) {
   const devices = new Map();
 
   return {
-    async registerInstallation({ container, installation }) {
+    async getInstallation(id) {
+      return installations.get(id) || null;
+    },
+    async authorizeDevice(id) {
+      const row = devices.get(id);
+      if (!row) return null;
+      row.status = "authorized";
+      return row;
+    },
+    // Successful registration fixture; transaction/security assertions use the real PostgreSQL gate.
+    async registerAuthenticatedInstallation({ container, installation, device }) {
+      const registered = this.registerDevice
+        ? await this.registerDevice(device)
+        : { device: { id: device.id, status: "authorized" } };
+      installation = { ...installation, deviceId: device.id };
       const installationRow = {
         id: installation.id,
         container_id: installation.containerId,
@@ -829,7 +870,7 @@ function createHeartbeatRepository({ now = () => new Date() } = {}) {
         last_seen_at: now().toISOString(),
       };
       installations.set(installation.id, installationRow);
-      return { container, installation: installationRow };
+      return { status: "registered", device: registered.device, container, installation: installationRow };
     },
     async touchInstallation(id) {
       const row = installations.get(id);
@@ -845,8 +886,8 @@ function createHeartbeatRepository({ now = () => new Date() } = {}) {
       devices.set(id, touched);
       return touched;
     },
-    async registerDevice({ id }) {
-      const row = { id, status: "pending", last_seen_at: now().toISOString() };
+    async registerDevice({ id, credentialHash }) {
+      const row = { id, status: "pending", credential_hash: credentialHash, last_seen_at: now().toISOString() };
       devices.set(id, row);
       return { status: "registered", device: row };
     },
@@ -859,9 +900,10 @@ function createHeartbeatRepository({ now = () => new Date() } = {}) {
 test("心跳更新插件安装实例最后活跃时间并返回序列化结果", async () => {
   const repository = createHeartbeatRepository();
   const service = createBrowserSessionContainerService({ repository });
-  await register(service, "big");
+  await register(service, "big", { deviceCredential: "secret" });
+  await repository.authorizeDevice("install-big");
 
-  const result = await service.heartbeat({ installationId: "install-big" });
+  const result = await service.heartbeat({ installationId: "install-big", deviceCredential: "secret" });
 
   assert.equal(result.installation.id, "install-big");
   assert.equal(result.installation.containerId, "container-big");
@@ -880,7 +922,8 @@ test("心跳同时更新关联设备最后活跃时间", async () => {
     device: { id: "install-big", label: "浏览器会话代理", credential: "secret" },
   });
 
-  const result = await service.heartbeat({ installationId: "install-big" });
+  await repository.authorizeDevice("install-big");
+  const result = await service.heartbeat({ installationId: "install-big", deviceCredential: "secret" });
 
   assert.equal(result.installation.id, "install-big");
   const device = await repository.getDevice("install-big");

@@ -97,11 +97,17 @@ function createCompetitorCollectionRouter({ service, readModel = null }) {
     }
   });
 
-  // 平台完整目录属于精选联盟公共数据；终端只据此决定首次是否需要初始化，
-  // 不会为每一个抖店会话重复读取并写入同一棵目录树。
-  router.get("/platform-category-catalog", async (req, res, next) => {
+  // 平台目录可复用，不代表工作台目录状态可匿名读取。凭据只放 POST body。
+  router.get("/platform-category-catalog", (_req, res) => {
+    res.set({ Allow: "POST", "Cache-Control": "no-store" }).status(405).json({
+      code: "TERMINAL_CATEGORY_AUTH_REQUIRED",
+      error: "请升级采集终端，使用设备凭据读取平台类目目录状态",
+    });
+  });
+  router.post("/platform-category-catalog", async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
     try {
-      res.json({ data: await service.getPlatformCategoryCatalogStatus() });
+      res.json({ data: await service.getPlatformCategoryCatalogStatus(req.body || {}) });
     } catch (error) {
       next(error);
     }

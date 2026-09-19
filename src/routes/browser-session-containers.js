@@ -3,6 +3,12 @@ const express = require("express");
 function createBrowserSessionContainersRouter({ service }) {
   const router = express.Router();
 
+  router.post("/binding-catalog", async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    try { res.json({ data: await service.listBindingCatalog(req.body || {}) }); }
+    catch (error) { next(error); }
+  });
+
   router.post("/register", async (req, res, next) => {
     try {
       const data = await service.registerInstallation(req.body || {});

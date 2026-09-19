@@ -40,9 +40,9 @@ function launcherError(message, status = 400) {
   return error;
 }
 
-function runExecutable(file, args, { execFile = childProcess.execFile } = {}) {
+function runExecutable(file, args, { execFile = childProcess.execFile, timeout = 0 } = {}) {
   return new Promise((resolve, reject) => {
-    execFile(file, args, { windowsHide: true, encoding: "utf8" }, (error, stdout = "", stderr = "") => {
+    execFile(file, args, { windowsHide: true, encoding: "utf8", timeout }, (error, stdout = "", stderr = "") => {
       if (error) {
         error.stdout = stdout;
         error.stderr = stderr;
@@ -62,6 +62,7 @@ async function findChromeProfileProcessIds(userDataDir, {
   if (platform !== "win32") return [];
   const encodedPath = Buffer.from(String(userDataDir || ""), "utf8").toString("base64");
   const script = [
+    `$ErrorActionPreference = 'Stop'`,
     `$target = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encodedPath}'))`,
     `Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" |`,
     `  Where-Object { $_.CommandLine -and $_.CommandLine.Contains($target) } |`,
@@ -72,7 +73,7 @@ async function findChromeProfileProcessIds(userDataDir, {
   try {
     ({ stdout } = await runExecutable("powershell.exe", [
       "-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand,
-    ], { execFile }));
+    ], { execFile, timeout: 5000 }));
   } catch (error) {
     if (strict) {
       throw launcherError(`无法确认账号会话是否已关闭：${error?.message || "process_check_failed"}`, 503);
@@ -295,7 +296,7 @@ function withTerminalSessionBootstrapUrl(value, containerId) {
   return url.toString();
 }
 
-function buildChromeLaunchArgs({ mode = "isolated", userDataDir, extensionPath = "", url, background = false } = {}) {
+function buildChromeLaunchArgs({ mode = "isolated", userDataDir, extensionPath = "", url, background = false, reuseWindow = false } = {}) {
   const targetUrl = requireText(url, "打开地址");
   if (!isAllowedBrowserSessionUrl(targetUrl)) {
     throw launcherError("打开地址不在浏览器容器白名单内");
@@ -309,7 +310,7 @@ function buildChromeLaunchArgs({ mode = "isolated", userDataDir, extensionPath =
   const profileDir = requireText(userDataDir, "浏览器容器目录");
   const isolatedExtensionPath = normalizeText(extensionPath);
   return [
-    "--new-window",
+    ...(reuseWindow === true ? [] : ["--new-window"]),
     ...(background ? ["--start-minimized"] : []),
     "--user-data-dir=" + profileDir,
     "--profile-directory=Default",
@@ -566,12 +567,21 @@ function createBrowserSessionLauncher({
     return config.containers.map(serializeContainer);
   }
 
+  async function isContainerRunning(containerId) {
+    const container = await getStoredContainer(containerId);
+    // Unknown is not closed. Shared profiles and unsupported platforms cannot be checked here.
+    if (!container || container.mode !== "isolated" || platform !== "win32") return null;
+    const ids = await findChromeProfileProcessIds(container.userDataDir, { execFile, platform, strict: true });
+    return ids.length > 0;
+  }
+
   async function openContainer({
     containerId,
     url,
     background = false,
     terminalSessionBootstrap = false,
     refreshExtension = false,
+    reuseWindow = false,
   } = {}) {
     const container = await getStoredContainer(containerId);
     if (!container) throw launcherError("浏览器容器尚未登记", 404);
@@ -603,6 +613,7 @@ function createBrowserSessionLauncher({
       extensionPath: container.mode === "isolated" ? extensionPath : "",
       url: targetUrl,
       background,
+      reuseWindow,
     });
     const process = spawnProcess(executable, args, {
       detached: true,
@@ -972,6 +983,7 @@ function createBrowserSessionLauncher({
     getBindingWizardStatus,
     registerSharedContainer,
     listContainers,
+    isContainerRunning,
     openContainer,
     updateBindingIntent,
     verifyPairing,

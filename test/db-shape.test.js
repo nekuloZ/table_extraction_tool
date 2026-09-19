@@ -186,7 +186,10 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
     "schedule_sheet_sync",
     "competitor_profile_metadata",
       "competitor_profile_confirmation",
-      "competitor_avatar_storage",
+    "competitor_avatar_storage",
+    "employee_auth",
+    "capture_executor_auth",
+    "collaboration_employee_audit",
   ]);
   assert.equal(
     MIGRATIONS.length,

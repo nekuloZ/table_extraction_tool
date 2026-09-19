@@ -31,6 +31,7 @@ function createQianchuanDataSheetsRouter({
   service,
   config,
   collaboration = null,
+  inputAdmission,
 }) {
   const router = express.Router();
   const upload = multer({
@@ -108,7 +109,10 @@ function createQianchuanDataSheetsRouter({
 
   router.post("/input-submissions", async (req, res, next) => {
     try {
-      const data = await service.submitPluginInput(parseAutoUploadPayload(req.body));
+      if (!inputAdmission) throw Object.assign(new Error("数据单上传准入未配置"), { status: 503 });
+      res.set("Cache-Control", "no-store");
+      const admitted = await inputAdmission.admit("qianchuan", parseAutoUploadPayload(req.body), req.headers);
+      const data = await service.submitPluginInput(admitted.input, { captureContext: admitted.captureContext });
       if (data.accepted && data.sheet) {
         await notify(req, data.sheet, "input_adopted", ["currentVersionId", "status"]);
       } else if (data.pending && data.inputVersion?.sheetId) {

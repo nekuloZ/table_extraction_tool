@@ -71,6 +71,9 @@
         pageUrl: snapshot.page?.url || sender.tab?.url || "",
         pageTitle: snapshot.page?.title || sender.tab?.title || "",
         triggerType: "bridge_sync",
+        profileId: snapshot.source,
+        accountId: snapshot.accountId,
+        connectionId: snapshot.connectionId,
         status: "succeeded",
         startedAt: snapshot.capturedAt || new Date().toISOString(),
         finishedAt: new Date().toISOString(),
@@ -190,6 +193,8 @@
       }
       const scopedInput = {
         ...input,
+        accountId: boundExecutor.accountId,
+        connectionId: boundExecutor.connectionId,
         roomName: boundExecutor.roomName,
         accountName: boundExecutor.accountName,
         expectedCaptureIntervalSeconds: Math.round(bridgeUploadIntervalMs / 1000),

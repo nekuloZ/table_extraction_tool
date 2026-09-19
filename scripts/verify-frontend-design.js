@@ -48,7 +48,7 @@ const MODULE_CASES = [
   },
   {
     id: "streamer-comparison",
-    route: "/streamer-comparison?productId=901&mode=inter&streamerIds=1%2C2&focusStreamerId=1",
+    route: "/streamer-comparison?productId=901",
     target: "streamer-comparison",
   },
   {
@@ -558,6 +558,7 @@ function allowHttpFailure(url) {
 
 async function waitForPageState(page, item) {
   await page.waitForSelector("main h1", { timeout: 15_000 });
+  if (item.mode === "streamer-availability-race") return; // Switch while the first request is still pending.
   if (item.mode === "loading") {
     await new Promise((resolve) => setTimeout(resolve, 350));
     return;
@@ -780,365 +781,193 @@ async function exerciseDataSheetWorkbench(page, item) {
 }
 
 async function exerciseComparisonWorkspace(page, item) {
-  if (
-    item.target !== "comparison"
-    || !["success", "comparison-chains-empty"].includes(item.mode)
-  ) {
-    return null;
-  }
-
-  await page.waitForSelector(".product-account-section", { timeout: 8_000 });
-  const initialLayout = await page.evaluate(() => ({
-    order: [...document.querySelector(".product-comparison").children].slice(0, 3).map(el => el.className),
-    hasSelectedDetail: Boolean(document.querySelector(".product-account-detail .comparison-period-summary")),
-  }));
-  if (initialLayout.hasSelectedDetail) throw new Error("product overview must not preselect account details");
-  if (initialLayout.order.join("|") !== "comparison-analysis-surface|comparison-panel|product-chain-workspace") {
-    throw new Error("comparison must show overall summary, account lists, then product chains without expanding a product");
-  }
+  if (item.target !== "comparison" || !["success", "comparison-chains-empty"].includes(item.mode)) return null;
   await page.waitForSelector(".product-account-section tr[data-row-key]", { timeout: 8_000 });
-  await page.$eval(".product-account-section tr[data-row-key]", row => row.click());
-  await page.waitForSelector(".product-account-detail .comparison-period-summary .comparison-summary-card", { timeout: 8_000 });
-  const detailAudit = await page.evaluate(() => ({
-    focused: document.activeElement?.classList.contains("product-account-detail"),
-    fullMetricsVisible: Boolean(document.querySelector(".product-account-detail .comparison-full-metrics")),
-    matrixPrimaryCount: document.querySelectorAll(".comparison-period-summary .comparison-summary-primary-metric").length,
-    legacyPrimaryCount: document.querySelectorAll(".comparison-period-summary .comparison-summary-primary").length,
-    matrixMetricCount: document.querySelectorAll(".comparison-period-summary .comparison-summary-metric-tile").length,
+  const initialLayout = await page.evaluate(() => ({
+    order: [...document.querySelector(".product-comparison").children].map(el => el.className),
+    selected: document.querySelectorAll('.object-options button[aria-pressed="true"]').length,
+    summary: document.querySelector(".comparison-analysis-surface").textContent,
   }));
-  if (!detailAudit.focused || !detailAudit.fullMetricsVisible || detailAudit.matrixPrimaryCount !== 1
-    || detailAudit.legacyPrimaryCount !== 0 || detailAudit.matrixMetricCount < 7) {
-    throw new Error("product account activation did not focus the full account analysis");
+  if (initialLayout.selected !== 0
+    || initialLayout.order[0] !== "comparison-analysis-surface"
+    || initialLayout.order[1] !== "comparison-panel"
+    || !initialLayout.order[2]?.includes("object-comparison")) {
+    throw new Error("comparison entry must show summary, account list, then unselected object workspace");
   }
+  await page.$eval(".product-account-section tr[data-row-key]", row => row.click());
+  await page.waitForSelector(".object-matrix tbody tr", { timeout: 8_000 });
+  const matrixAudit = await page.evaluate(() => ({
+    selected: document.querySelectorAll('.object-options button[aria-pressed="true"]').length,
+    columns: document.querySelectorAll(".object-matrix thead th").length,
+    metrics: document.querySelectorAll(".object-matrix tbody tr").length,
+    summary: document.querySelector(".comparison-analysis-surface").textContent,
+  }));
+  if (matrixAudit.selected !== 1 || matrixAudit.columns !== 2 || matrixAudit.metrics < 7
+    || matrixAudit.summary !== initialLayout.summary) throw new Error("account selection changed scope totals or did not populate the matrix");
 
   if (item.kind === "comparison-custom-period") {
     const params = new URL(item.route, "http://demo.local").searchParams;
-    const startDate = params.get("startDate");
-    const endDate = params.get("endDate");
-    const start = new Date(`${startDate}T00:00:00.000Z`);
-    const end = new Date(`${endDate}T00:00:00.000Z`);
-    const days = Math.floor((end - start) / 86_400_000) + 1;
-    const baselineStart = new Date(start);
-    const baselineEnd = new Date(end);
-    baselineStart.setUTCDate(baselineStart.getUTCDate() - days);
-    baselineEnd.setUTCDate(baselineEnd.getUTCDate() - days);
-    const format = (date) => date.toISOString().slice(0, 10).replace(/-/g, "/");
-    const expectedCurrent = `${format(start)} — ${format(end)}`;
-    const expectedBaseline = `${format(baselineStart)} — ${format(baselineEnd)}`;
-    const scopeText = await page.$eval(
-      ".comparison-period-summary .comparison-summary-scope",
-      (scope) => scope.textContent?.replace(/\s+/g, " ").trim() || ""
-    );
-    if (!scopeText.includes(expectedCurrent) || !scopeText.includes(expectedBaseline)) {
-      throw new Error("comparison custom period did not render the requested and equal-length baseline ranges");
-    }
+    const start = new Date(params.get("startDate") + "T00:00:00Z");
+    const end = new Date(params.get("endDate") + "T00:00:00Z");
+    const days = (end - start) / 86400000 + 1;
+    const format = date => date.toISOString().slice(0, 10).replace(/-/g, "/");
+    const expected = [
+      format(start) + " — " + format(end),
+      format(new Date(+start - days * 86400000)) + " — " + format(new Date(+start - 86400000)),
+    ];
+    const scope = await page.$eval(".comparison-summary-scope", el => el.textContent.replace(/\s+/g, " "));
+    if (!expected.every(value => scope.includes(value))) throw new Error("custom current/baseline dates changed");
+    await page.waitForSelector(".object-trend .recharts-surface", { timeout: 8_000 });
   }
-
   if (item.mode === "comparison-chains-empty") {
-    await page.waitForSelector(".comparison-account-empty", { timeout: 8_000 });
-    return page.evaluate(() => {
-      document.querySelector(".comparison-page")?.scrollIntoView({ block: "start", behavior: "instant" });
-      return {
-      kind: "chains-empty",
-      accountDetailVisible: true,
-      accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
-      accountListsInitiallyVisible: true,
-      accountActivationFocusedDetail: true,
-      chainEmptyVisible: Boolean(document.querySelector(".comparison-account-empty")),
-      chainListboxCount: document.querySelectorAll('[role="listbox"]').length,
-      chainDetailsVisible: document.body.textContent?.includes("单场数据")
-        || document.body.textContent?.includes("链内主播时段对比"),
-      };
-    });
+    await page.waitForFunction(() => document.querySelector(".object-evidence")?.textContent.includes("当前范围没有所选对象的来源数据"), { timeout: 8_000 });
+    const count = await page.$$eval(".object-evidence a", nodes => nodes.length);
+    if (count !== 0) throw new Error("empty evidence exposes stale sheet links");
+    return { kind: "chains-empty", matrixAudit, evidenceLinks: count };
   }
-
-  if (item.mode !== "success") return null;
-
-  const selectedAccountMetricTab = await page.evaluate(() => {
-    const buttons = [...document.querySelectorAll(".comparison-account-metric-tabs button")];
-    const next = buttons.find((button) => !button.classList.contains("is-active"));
-    if (!next) return "";
-    next.click();
-    return next.textContent?.trim() || "";
-  });
-  if (!selectedAccountMetricTab) throw new Error("could not switch account metric tab");
-  await page.waitForFunction(
-    (label) => [...document.querySelectorAll(".comparison-account-metric-tabs button")].some(
-      (button) => button.classList.contains("is-active") && button.textContent?.trim() === label
-    ),
-    { timeout: 8_000 },
-    selectedAccountMetricTab
-  );
-  await page.waitForSelector('[role="listbox"] [role="option"]', { timeout: 8_000 });
-  const activatedChain = await page.evaluate(() => {
-    const option = document.querySelector('[role="listbox"] [role="option"]');
-    if (!option) return false;
-    option.click();
-    return true;
-  });
-  if (!activatedChain) throw new Error("could not activate comparison chain");
-  await page.waitForFunction(
-    () => document.body.textContent?.includes("单场数据 ·"),
-    { timeout: 8_000 }
-  );
-  const selectedChainCount = await page.$$eval(
-    '[role="listbox"] [role="option"][aria-selected="true"]',
-    (options) => options.length
-  );
-  const metricTabsRemainIsolated = await page.evaluate((accountLabel) => {
-    const chainButtons = [...document.querySelectorAll(".comparison-field-tabs button")];
-    const nextChainButton = chainButtons.find((button) => !button.classList.contains("is-active"));
-    if (!nextChainButton) return false;
-    nextChainButton.click();
-    const activeAccount = [...document.querySelectorAll(".comparison-account-metric-tabs button")].find(
-      (button) => button.classList.contains("is-active")
-    );
-    return activeAccount?.textContent?.trim() === accountLabel;
-  }, selectedAccountMetricTab);
-  if (!metricTabsRemainIsolated) throw new Error("account and chain metric tabs are not isolated");
-
-  const switchedToMatrix = await page.evaluate(() => {
-    const button = [...document.querySelectorAll("button")].find(
-      (node) => node.textContent?.trim() === "矩阵"
-    );
-    if (!button || button.disabled) return false;
-    button.click();
-    return true;
-  });
-  if (!switchedToMatrix) throw new Error("could not switch comparison chain view to matrix");
-  await page.waitForSelector('[aria-label="按日期和账号排列的连续直播链矩阵"]', { timeout: 8_000 });
-
-  const audit = await page.evaluate(() => ({
-    accountDetailVisible: Boolean(document.querySelector(".comparison-period-summary .comparison-summary-card")),
-    accountSummaryVisible: document.body.textContent?.includes("完整指标") || false,
-    matrixVisible: Boolean(document.querySelector('[aria-label="按日期和账号排列的连续直播链矩阵"]')),
-    metricTabsRemainIsolated: [...document.querySelectorAll(".comparison-account-metric-tabs button")].some(
-      (button) => button.classList.contains("is-active") && button.textContent?.trim()
-    ),
-  }));
-  await page.evaluate(() => document.querySelector(".comparison-page")?.scrollIntoView({ block: "start", behavior: "instant" }));
-  return {
-    ...audit,
-    selectedChainCount,
-    accountListsInitiallyVisible: true,
-    accountActivationFocusedDetail: true,
-  };
+  await page.waitForSelector(".object-evidence a", { timeout: 8_000 });
+  const links = await page.$$eval(".object-evidence a", nodes => nodes.map(a => ({
+    href: a.getAttribute("href"), target: a.target,
+  })));
+  if (!links.length || links.some(a => a.target !== "_blank" || !a.href.includes("sheetId="))) {
+    throw new Error("object evidence must link to complete data sheets in a new tab");
+  }
+  const tableAudit = await auditFixedTable(page, ".object-evidence");
+  await page.evaluate(() => [...document.querySelectorAll(".object-evidence button")].find(b => b.textContent === "审计")?.click());
+  await page.waitForSelector('.comparison-evidence[aria-label="来源数据单与审计证据"]', { timeout: 8_000 });
+  await page.evaluate(() => [...document.querySelectorAll('[aria-label="对比维度"] button')].find(b => b.textContent === "按主播").click());
+  await page.waitForFunction(() => document.querySelector(".object-empty"), { timeout: 8_000 });
+  await page.$eval(".object-options button", button => button.click());
+  await page.waitForSelector(".object-matrix tbody tr");
+  const firstMetric = await page.$eval(".object-matrix tbody tr", row => row.textContent);
+  await page.evaluate(() => [...document.querySelectorAll('.object-comparison [aria-label="指标分组"] button')].find(b => b.textContent.startsWith("流量")).click());
+  await page.waitForFunction(previous => document.querySelector(".object-matrix tbody tr")?.textContent !== previous, { timeout: 8_000 }, firstMetric);
+  await page.evaluate(() => [...document.querySelectorAll('[aria-label="对比维度"] button')].find(b => b.textContent === "按账号").click());
+  await page.waitForFunction(() => document.querySelectorAll('.object-options button[aria-pressed="true"]').length === 1);
+  if (await page.$eval(".comparison-analysis-surface", el => el.textContent) !== initialLayout.summary) {
+    throw new Error("object/dimension switch changed overall summary");
+  }
+  await page.evaluate(() => document.querySelector(".comparison-page")?.scrollIntoView({ block: "start" }));
+  return { kind: "object-workspace", matrixAudit, tableAudit, evidenceLinks: links.length };
 }
 
 async function demoStreamerRequests(page) {
   return page.evaluate(() => window.__LIVE_WORKBENCH_DEMO__?.getRequests?.() || []);
 }
 
-async function exerciseStreamerAvailability(page, item) {
-  const sourceSelector = '[role="radiogroup"][aria-label="数据来源"] [role="radio"]';
-  if (item.mode === "streamer-availability-race") {
-    await new Promise((resolve) => setTimeout(resolve, 420));
-    await page.evaluate((selector) => {
-      [...document.querySelectorAll(selector)].find((node) => node.textContent?.trim() === "千川数据")?.click();
-    }, sourceSelector);
-    await page.waitForFunction((selector) => [...document.querySelectorAll(selector)].some(
-      (node) => node.textContent?.trim() === "千川数据" && node.getAttribute("aria-checked") === "true"
-    ), { timeout: 8_000 }, sourceSelector);
-    await new Promise((resolve) => setTimeout(resolve, 1_500));
-    const audit = await page.evaluate(() => ({
-      qianchuanActive: [...document.querySelectorAll('[role="radiogroup"][aria-label="数据来源"] [role="radio"]')]
-        .some((node) => node.textContent?.trim() === "千川数据" && node.getAttribute("aria-checked") === "true"),
-      unavailableVisible: document.body.textContent?.includes("待补录（缺本来源）") || false,
-    }));
-    const requests = await demoStreamerRequests(page);
-    const availabilityRequests = requests.filter((request) => request.path.includes("/api/streamer-comparison/availability"));
-    if (!audit.qianchuanActive || !audit.unavailableVisible || availabilityRequests.length < 2) {
-      throw new Error("streamer availability race did not retain the newest scope");
-    }
-    return { kind: "availability-race", availabilityRequestCount: availabilityRequests.length, ...audit };
+// Check geometry after a real horizontal scroll, not just CSS class presence.
+async function auditFixedTable(page, rootSelector) {
+  const audit = await page.evaluate(async rootSelector => {
+    const scroller = document.querySelector(rootSelector + ' [data-table-scroll-area="root"]');
+    const headers = [...scroller.querySelectorAll("thead tr:last-child th")];
+    const cells = [...scroller.querySelector("tbody tr[data-row-key]").cells];
+    const aligned = headers.length === cells.length && headers.every((header, i) => {
+      const a = header.getBoundingClientRect(), b = cells[i].getBoundingClientRect();
+      return Math.abs(a.left - b.left) <= 1 && Math.abs(a.width - b.width) <= 1;
+    });
+    const fixed = headers.find(header => getComputedStyle(header).position === "sticky");
+    const oldLeft = scroller.scrollLeft;
+    scroller.scrollLeft = Math.min(180, scroller.scrollWidth - scroller.clientWidth);
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const fixedLeftRetained = Boolean(fixed) && Math.abs(fixed.getBoundingClientRect().left - scroller.getBoundingClientRect().left) <= 2;
+    const scrolled = scroller.scrollLeft;
+    const overflow = scroller.scrollWidth > scroller.clientWidth;
+    scroller.scrollLeft = oldLeft;
+    return { aligned, fixedLeftRetained, overflow, scrolled };
+  }, rootSelector);
+  if (!audit.aligned || !audit.fixedLeftRetained || (audit.overflow && audit.scrolled <= 0)) {
+    throw new Error("table geometry/fixed-column regression: " + JSON.stringify(audit));
   }
-
-  await page.waitForFunction(() => [...document.querySelectorAll("button")].some(
-    (node) => node.textContent?.trim() === "重试可用性"
-  ), { timeout: 8_000 });
-  await page.evaluate(() => [...document.querySelectorAll("button")].find(
-    (node) => node.textContent?.trim() === "重试可用性"
-  )?.click());
-  await page.waitForFunction(() => document.body.textContent?.includes("已确认 2 场"), { timeout: 8_000 });
-  const requests = await demoStreamerRequests(page);
-  return {
-    kind: "availability-retry",
-    availabilityRequestCount: requests.filter((request) => request.path.includes("/api/streamer-comparison/availability")).length,
-  };
+  return audit;
 }
 
-async function exerciseStreamerComparison(page, item, outputDir, overviewRequests) {
-  if (item.target !== "streamer-comparison") return null;
-  if (item.mode === "streamer-availability-race" || item.mode === "streamer-availability-error") {
-    return exerciseStreamerAvailability(page, item);
+async function closePerformanceDrawer(page) {
+  if (!(await page.$("#streamer-performance-drawer"))) return;
+  await page.waitForFunction(() => {
+    const panel = document.querySelector("#streamer-performance-drawer");
+    return panel?.contains(document.activeElement) && Math.abs(panel.getBoundingClientRect().right - innerWidth) <= 2;
+  }, { timeout: 8_000 });
+  await page.keyboard.press("Escape");
+  await page.waitForSelector("#streamer-performance-drawer", { hidden: true, timeout: 8_000 });
+}
+
+async function exerciseStreamerAvailability(page, item) {
+  if (item.mode === "streamer-availability-race") {
+    // Observe the request before changing scope, so this is truly an in-flight race.
+    await page.waitForFunction(() => window.__LIVE_WORKBENCH_DEMO__?.getRequests().some(r => r.path.includes("/performance?") && r.path.includes("source=live")));
+    await closePerformanceDrawer(page);
+    await page.evaluate(() => [...document.querySelectorAll(".analysis-source-options button")].find(b => b.textContent === "千川数据").click());
+    await page.waitForFunction(() => document.querySelector("#performance-team")?.textContent.includes("千川数据"), { timeout: 8_000 });
+    await new Promise(resolve => setTimeout(resolve, 1_300));
+    const requests = (await demoStreamerRequests(page)).filter(r => r.path.includes("/api/streamer-comparison/performance"));
+    const text = await page.$eval("#performance-team", el => el.textContent);
+    if (!text.includes("千川数据") || requests.length < 2) throw new Error("late live scope replaced current qianchuan performance");
+    await closePerformanceDrawer(page);
+    return { kind: "performance-race", requestCount: requests.length, currentSource: "qianchuan" };
   }
+  await page.waitForSelector('.streamer-performance [role="alert"]', { timeout: 8_000 });
+  await page.evaluate(() => [...document.querySelectorAll('.streamer-performance [role="alert"] button')].find(b => b.textContent === "重试").click());
+  await page.waitForSelector("#performance-team .performance-host", { timeout: 8_000 });
+  await closePerformanceDrawer(page);
+  const requests = (await demoStreamerRequests(page)).filter(r => r.path.includes("/api/streamer-comparison/performance"));
+  if (requests.length < 2 || await page.$('.streamer-performance [role="alert"]')) throw new Error("performance retry did not recover");
+  return { kind: "performance-retry", requestCount: requests.length };
+}
+
+async function exerciseStreamerComparison(page, item, outputDir) {
+  if (item.target !== "streamer-comparison") return null;
+  if (["streamer-availability-race", "streamer-availability-error"].includes(item.mode)) return exerciseStreamerAvailability(page, item);
   const currentOnly = item.mode === "streamer-current-only";
   if (item.mode !== "success" && !currentOnly) return null;
-  await page.waitForSelector('section[aria-label="分析维度"]', { timeout: 8_000 });
-  const availabilitySuccessText = currentOnly
-    ? "上期：无数据"
-    : item.id.includes("self") ? "当前：已确认 2 场 · 上期：已确认 2 场" : "已确认 2 场";
-  await page.waitForFunction((expected) => document.body.textContent?.includes(expected), { timeout: 8_000 }, availabilitySuccessText);
-  if (currentOnly) {
-    await page.waitForFunction(() => document.body.textContent?.includes("以下仅展示当前范围数据。"), { timeout: 8_000 });
+  await page.waitForSelector("#performance-team .performance-host", { timeout: 8_000 });
+  if (new URL(item.route, "http://demo.local").searchParams.has("focusStreamerId")) {
+    await page.waitForSelector("#streamer-performance-drawer", { timeout: 8_000 });
   }
-  const initialRequests = await demoStreamerRequests(page);
-  const initialRequestCount = initialRequests.filter((request) => request.path.includes("/api/streamer-comparison/overview")).length;
-  const initialAvailabilityRequestCount = initialRequests.filter((request) => request.path.includes("/api/streamer-comparison/availability")).length;
-  const radioCount = await page.$$eval('[role="radiogroup"] [role="radio"]', (radios) => radios.length);
-  if (radioCount < 4) throw new Error("streamer comparison mode and source must expose radio semantics");
-  const overviewLabel = await page.evaluate(() =>
-    ["主播总览", "个人总览"].find((label) =>
-      [...document.querySelectorAll('[role="tab"]')].some(
-        (node) => node.textContent?.trim() === label
-      )
-    )
-  );
-  if (!overviewLabel) throw new Error("streamer comparison overview tab is missing");
-  const dimensions = [overviewLabel, "按账号", "按场次", "按时段"];
-  const screenshots = [];
-  const tableAudits = [];
-  for (const label of dimensions) {
-    const clicked = await page.evaluate((expected) => {
-      const button = [...document.querySelectorAll('[role="tab"]')].find(
-        (node) => node.textContent?.trim() === expected
-      );
-      if (!button || button.getAttribute("aria-selected") === "true") return Boolean(button);
-      button.click();
-      return true;
-    }, label);
-    if (!clicked) throw new Error(`could not switch streamer comparison dimension: ${label}`);
-    await page.waitForFunction(
-      (expected) => [...document.querySelectorAll('[role="tab"]')].some(
-        (node) => node.textContent?.trim() === expected && node.getAttribute("aria-selected") === "true"
-      ),
-      { timeout: 8_000 },
-      label
-    );
-    await new Promise((resolve) => setTimeout(resolve, 180));
-    const tableAudit = await page.evaluate(async (currentOnly) => {
-      const scroller = document.querySelector('[data-table-scroll-area="root"]');
-      if (!scroller) return { present: false };
-      const table = scroller.querySelector("table");
-      const headerCells = table ? [...table.querySelectorAll("thead tr:last-child th")] : [];
-      const firstDataCells = table?.tBodies?.[0]?.rows?.[0]
-        ? [...table.tBodies[0].rows[0].cells]
-        : [];
-      const columnGeometryAligned = headerCells.length > 0
-        && headerCells.length === firstDataCells.length
-        && headerCells.every((header, index) => {
-          const bodyCell = firstDataCells[index];
-          const headerRect = header.getBoundingClientRect();
-          const bodyRect = bodyCell.getBoundingClientRect();
-          return Math.abs(headerRect.left - bodyRect.left) <= 1
-            && Math.abs(headerRect.width - bodyRect.width) <= 1;
-        });
-      const comparisonSubheadersAligned = headerCells.every((header, index) => {
-        const layout = header.dataset.comparisonLayout;
-        if (!layout) return true;
-        const expectedCount = layout === "comparison" ? 4 : 2;
-        return header.querySelectorAll("[data-comparison-subheader]").length === expectedCount
-          && firstDataCells[index]?.dataset.comparisonLayout === layout;
-      });
-      const currentOnlyLayout = !currentOnly || !table.querySelector("[data-comparison-layout]");
-      scroller.scrollIntoView({ block: "center" });
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      const fixedHeader = [...scroller.querySelectorAll("thead tr:last-child th")]
-        .find((node) => getComputedStyle(node).position === "sticky");
-      const scrollable = scroller.scrollWidth > scroller.clientWidth;
-      const previousScrollLeft = scroller.scrollLeft;
-      if (scrollable) scroller.scrollLeft = Math.min(180, scroller.scrollWidth - scroller.clientWidth);
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      const containerRect = scroller.getBoundingClientRect();
-      const fixedRect = fixedHeader?.getBoundingClientRect();
-      const fixedLeftRetained = Boolean(fixedRect)
-        && Math.abs(fixedRect.left - containerRect.left) <= 2;
-      scroller.scrollLeft = previousScrollLeft;
-      return {
-        present: true,
-        scrollable,
-        fixedHeaderPresent: Boolean(fixedHeader),
-        fixedLeftRetained,
-        columnGeometryAligned,
-        comparisonSubheadersAligned,
-        currentOnlyLayout,
-      };
-    }, currentOnly);
-    if (!tableAudit.present || !tableAudit.scrollable || !tableAudit.fixedHeaderPresent || !tableAudit.fixedLeftRetained || !tableAudit.columnGeometryAligned || !tableAudit.comparisonSubheadersAligned || !tableAudit.currentOnlyLayout) {
-      throw new Error(`streamer comparison table lost horizontal or fixed-column behavior: ${JSON.stringify(tableAudit)}`);
-    }
-    tableAudits.push(tableAudit);
-    const screenshot = path.join("screens", `${item.id}--streamer-${dimensions.indexOf(label) + 1}.png`);
-    await page.screenshot({
-      path: path.join(outputDir, screenshot),
-      type: "png",
-      fullPage: true,
-    });
-    screenshots.push(screenshot.replace(/\\/g, "/"));
-  }
-  const afterDimensions = await demoStreamerRequests(page);
-  const finalRequestCount = afterDimensions.filter((request) => request.path.includes("/api/streamer-comparison/overview")).length;
-  const finalAvailabilityRequestCount = afterDimensions.filter((request) => request.path.includes("/api/streamer-comparison/availability")).length;
-  if (finalRequestCount !== initialRequestCount || finalAvailabilityRequestCount !== initialAvailabilityRequestCount) {
-    throw new Error(
-      "streamer comparison dimension switch issued an extra overview or availability request"
-    );
-  }
-  let chooserAudit = null;
-  let focusReturned = null;
-  if (!item.id.includes("self") && !currentOnly) {
-    const historyAudit = await page.evaluate(() => {
-      const tabs = [...document.querySelectorAll('section[aria-label="分析维度"] [role="tab"]')];
-      tabs.find((node) => node.textContent?.trim() === "按场次")?.click();
-      return true;
-    });
-    if (!historyAudit) throw new Error("could not switch to streamer session history");
-    const sessionSection = 'section[aria-labelledby*=".session."]';
-    await page.waitForSelector(`${sessionSection} tr[data-row-key]`, { timeout: 8_000 });
-    const evidenceCounts = await page.$eval(sessionSection, (section) => {
-      const headers = [...section.querySelectorAll("thead tr:last-child th")];
-      const countColumn = headers.findIndex((node) => node.textContent.trim() === "数据单");
-      if (countColumn < 0) throw new Error("streamer history data sheet count column is missing");
-      return [...section.querySelectorAll("tr[data-row-key]")].map(
-        (row) => Number.parseInt(row.cells[countColumn]?.textContent, 10)
-      );
-    });
-    const mixedIndex = evidenceCounts.findIndex((count) => count > 1);
-    if (!evidenceCounts.includes(1) || mixedIndex < 0) {
-      throw new Error("streamer history demo is missing direct and mixed evidence rows");
-    }
-    // Select by evidence count, not row order: a single-sheet row navigates directly.
-    const rows = await page.$$(`${sessionSection} tr[data-row-key]`);
-    await rows[mixedIndex].click();
-    await page.waitForSelector('[role="dialog"]', { timeout: 8_000 });
-    chooserAudit = await page.evaluate(() => ({
-      disabledCount: document.querySelectorAll('[role="dialog"] button:disabled').length,
-      enabledCount: [...document.querySelectorAll('[role="dialog"] button')].filter((button) => !button.disabled).length,
-    }));
-    if (chooserAudit.disabledCount < 1 || chooserAudit.enabledCount < 2) {
-      throw new Error("mixed history evidence chooser did not preserve complete and incomplete segments");
-    }
-    await page.evaluate(() => document.querySelector('[aria-label="关闭数据单选择"]')?.click());
-    await page.waitForFunction(() => !document.querySelector('[role="dialog"]'), { timeout: 8_000 });
-    focusReturned = await page.evaluate(() => document.activeElement?.matches('tr[data-row-key]') || false);
-    if (!focusReturned) throw new Error("history evidence chooser did not restore row focus");
-  }
-  await page.evaluate(() => {
-    window.scrollTo(0, 0);
-    document.querySelector("h1")?.scrollIntoView({ block: "start" });
+  await closePerformanceDrawer(page);
+  const initialRequestCount = (await demoStreamerRequests(page)).filter(r => r.path.includes("/api/streamer-comparison/performance")).length;
+  const tableAudit = await auditFixedTable(page, "#performance-team");
+  // Sorting and drawer opening are local presentation changes.
+  await page.$eval('#performance-team th[aria-sort]', el => el.click());
+  await page.focus("#performance-team .performance-host");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#streamer-performance-drawer .performance-detail", { timeout: 8_000 });
+  await page.waitForFunction(() => {
+    const panel = document.querySelector("#streamer-performance-drawer");
+    return panel?.contains(document.activeElement) && Math.abs(panel.getBoundingClientRect().right - innerWidth) <= 2;
   });
-  return {
-    dimensions,
-    initialRequestCount,
-    finalRequestCount,
-    initialAvailabilityRequestCount,
-    finalAvailabilityRequestCount,
-    radioCount,
-    chooserAudit,
-    focusReturned,
-    screenshots,
-    tableAudits: dimensions.map((label, index) => ({ label, ...tableAudits[index] })),
-  };
+  const drawerAudit = await page.evaluate(currentOnly => {
+    const panel = document.querySelector("#streamer-performance-drawer");
+    const sources = panel.querySelector(".performance-sources");
+    sources.open = true;
+    const links = [...sources.querySelectorAll("a")];
+    const baselineCells = [...panel.querySelectorAll(".performance-detail-metrics tbody tr")].map(row => row.cells[2]?.textContent);
+    return {
+      metricCount: panel.querySelectorAll(".performance-detail-metrics tbody tr").length,
+      funnelPeriods: panel.querySelectorAll(".performance-funnel-period").length,
+      hasScope: Boolean(panel.querySelector('[aria-label="统计口径"]')),
+      newTabLinks: links.length > 0 && links.every(a => a.target === "_blank" && a.getAttribute("href").includes("sheetId=")),
+      sourceCount: links.length,
+      missingBaseline: !currentOnly || baselineCells.every(text => text.includes("缺上期数据")),
+      bodyOverflow: panel.scrollWidth > panel.clientWidth + 2,
+    };
+  }, currentOnly);
+  if (drawerAudit.metricCount < 20 || drawerAudit.funnelPeriods !== 2 || !drawerAudit.hasScope
+    || !drawerAudit.newTabLinks || !drawerAudit.missingBaseline || drawerAudit.bodyOverflow
+    || drawerAudit.sourceCount !== (currentOnly ? 1 : 2)) {
+    throw new Error("performance drawer contract regression: " + JSON.stringify(drawerAudit));
+  }
+  const screenshot = path.join("screens", item.id + "--performance-drawer.png");
+  await page.screenshot({ path: path.join(outputDir, screenshot), type: "png", fullPage: true });
+  await closePerformanceDrawer(page);
+  await page.waitForFunction(() => document.activeElement?.classList.contains("performance-host"), { timeout: 8_000 });
+  const finalRequests = await demoStreamerRequests(page);
+  if (finalRequests.some(r => /\/streamer-comparison\/(overview|availability)/.test(r.path))) {
+    throw new Error("performance page issued an extra overview or availability request");
+  }
+  const finalRequestCount = finalRequests.filter(r => r.path.includes("/api/streamer-comparison/performance")).length;
+  if (finalRequestCount !== initialRequestCount) throw new Error("performance presentation issued extra requests");
+  await page.evaluate(() => document.querySelector(".streamer-performance h1")?.scrollIntoView({ block: "start" }));
+  return { initialRequestCount, finalRequestCount, tableAudit, drawerAudit, screenshots: [screenshot.replace(/\\/g, "/")] };
 }
 
 async function pause(milliseconds) {
@@ -1672,45 +1501,6 @@ async function runVisualCase(browser, baseUrl, outputDir, item) {
         runtime.workbench?.weekAudit?.mobileDaySections !== 7
       ) {
         runtime.workbenchFailures.push("mobile week view did not render seven vertical day sections");
-      }
-      if (runtime.comparison && !runtime.comparison.accountSummaryVisible) {
-        runtime.workbenchFailures.push("comparison account summary did not appear after row activation");
-      }
-      if (runtime.comparison && !runtime.comparison.accountListsInitiallyVisible) {
-        runtime.workbenchFailures.push("comparison account lists were not directly visible before selecting an account");
-      }
-      if (runtime.comparison && !runtime.comparison.accountActivationFocusedDetail) {
-        runtime.workbenchFailures.push("comparison account activation did not focus its detail");
-      }
-      if (runtime.comparison && !runtime.comparison.accountDetailVisible) {
-        runtime.workbenchFailures.push("comparison account detail did not appear after row activation");
-      }
-      if (
-        runtime.streamerComparison
-        && runtime.streamerComparison.finalRequestCount !== runtime.streamerComparison.initialRequestCount
-      ) {
-        runtime.workbenchFailures.push("streamer comparison dimensions requested overview again");
-      }
-      if (runtime.comparison?.kind === "chains-empty") {
-        if (!runtime.comparison.chainEmptyVisible) {
-          runtime.workbenchFailures.push("comparison empty-chain scenario did not show the chain empty state");
-        }
-        if (runtime.comparison.chainListboxCount !== 0) {
-          runtime.workbenchFailures.push("comparison empty-chain scenario still rendered a chain listbox");
-        }
-        if (runtime.comparison.chainDetailsVisible) {
-          runtime.workbenchFailures.push("comparison empty-chain scenario retained stale chain details");
-        }
-      } else if (runtime.comparison) {
-        if (runtime.comparison.selectedChainCount !== 1) {
-          runtime.workbenchFailures.push("comparison chain selection did not produce exactly one selected chain");
-        }
-        if (!runtime.comparison.matrixVisible) {
-          runtime.workbenchFailures.push("comparison chain matrix did not appear after view switch");
-        }
-        if (!runtime.comparison.metricTabsRemainIsolated) {
-          runtime.workbenchFailures.push("comparison account and chain metric tabs are not isolated");
-        }
       }
     } catch (error) {
       runtime.workbenchFailures.push(error.message);

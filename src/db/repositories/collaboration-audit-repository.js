@@ -4,9 +4,9 @@ function createCollaborationAuditRepository(pool) {
       `
         INSERT INTO collaboration_audit (
           resource_type, resource_id, operation, topics,
-          changed_fields, ip_fingerprint, ip_mask
+          changed_fields, ip_fingerprint, ip_mask, employee_user_id, employee_name
         )
-        VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7)
+        VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, $6, $7, $8, $9)
         RETURNING *
       `,
       [
@@ -17,6 +17,8 @@ function createCollaborationAuditRepository(pool) {
         JSON.stringify(input.changedFields || []),
         input.auditContext?.ipFingerprint || null,
         input.auditContext?.ipMask || "unknown",
+        input.auditContext?.employeeUserId ?? null,
+        input.auditContext?.employeeName ?? null,
       ]
     );
     return result.rows[0];

@@ -1,5 +1,5 @@
 const DEFAULT_BASE_URL = "http://159.75.92.235:27890";
-const CONTENT_SCRIPT_FILES = ["content-page-state.js", "capture-lab-page-adapter.js", "live-dashboard-page-adapter.js", "competitor-page-message-controller.js", "competitor-category-page-adapter.js", "compass-competitor-page-adapter.js", "buyin-candidate-page-adapter.js", "buyin-search-page-adapter.js", "competitor-profile-url.js", "buyin-profile-page-adapter.js", "buyin-capture-coordinator.js", "content-script.js"];
+const CONTENT_SCRIPT_FILES = ["content-page-state.js", "capture-lab-page-adapter.js", "live-dashboard-page-adapter.js", "competitor-page-message-controller.js", "competitor-category-page-adapter.js", "compass-competitor-page-adapter.js", "buyin-candidate-page-adapter.js", "buyin-search-page-adapter.js", "competitor-profile-url.js", "buyin-profile-page-adapter.js", "buyin-capture-coordinator.js", "sheet-submission-presentation.js", "content-script.js"];
 const RUNTIME_MESSAGE_TIMEOUT_MS = 4000;
 const CAPTURE_RUN_MESSAGE_TIMEOUT_MS = 120000;
 const RECEIVER_MISSING_RE =
@@ -58,6 +58,7 @@ let browserSessionContainers = [];
 let browserSessionStatusData = {};
 const browserSessionOpenChoices = new Map();
 let scheduleRooms = [];
+let ownedAccountConnections = [];
 let captureProfiles = [
   { id: "qianchuan_material", label: "千川素材页" },
   { id: "qianchuan_dashboard", label: "千川大屏" },
@@ -403,10 +404,26 @@ function selectedRoomIsKnown(roomName) {
   return scheduleRoomSet().has(normalizeScopeText(roomName));
 }
 
-function accountOptions() {
-  return Array.from(labAccountNameInput.options || [])
-    .map((option) => normalizeScopeText(option.value))
-    .filter(Boolean);
+function materialAccountConnections() {
+  return ownedAccountConnections.filter(connection =>
+    connection.sourceType === "qianchuan" && connection.bindingStatus === "bound" &&
+    Number.isSafeInteger(connection.accountId) && connection.accountId > 0 &&
+    Number.isSafeInteger(connection.connectionId) && connection.connectionId > 0 &&
+    connection.roomName && connection.accountName);
+}
+
+async function loadOwnedAccountConnections() {
+  // This list is already scoped by the background's native device identity.
+  // Display names are labels, never a fallback identity for legacy executors.
+  ownedAccountConnections = [];
+  const response = await sendRuntimeMessage({ type: "BROWSER_SESSION_CONNECTIONS_GET" });
+  ownedAccountConnections = (Array.isArray(response.data) ? response.data : []).map(connection => ({
+    ...connection,
+    accountId: Number(connection.accountId),
+    connectionId: Number(connection.connectionId),
+    roomName: normalizeScopeText(connection.roomName),
+    accountName: normalizeScopeText(connection.accountName),
+  }));
 }
 
 function scheduleRoomByName(roomName = labRoomNameInput.value) {
@@ -414,50 +431,42 @@ function scheduleRoomByName(roomName = labRoomNameInput.value) {
   return scheduleRooms.find((room) => room.name === normalizedRoomName) || null;
 }
 
-function renderScheduleAccountOptions(
-  preferredAccountName = "",
-  { includeHistorical = false } = {}
-) {
+function renderScheduleAccountOptions(preferred = {}) {
   const room = scheduleRoomByName();
-  const accountNames = Array.isArray(room?.accountNames)
-    ? [...room.accountNames]
-    : [];
-  const preferred = normalizeScopeText(preferredAccountName);
-  if (includeHistorical && preferred && !accountNames.includes(preferred)) {
-    accountNames.push(preferred);
-  }
-  const selectedAccountName = accountNames.includes(preferred)
-    ? preferred
-    : accountNames[0] || "";
+  const connections = materialAccountConnections().filter(connection => connection.roomName === room?.name);
+  const selected = connections.find(connection =>
+    connection.connectionId === Number(preferred.connectionId) &&
+    connection.accountId === Number(preferred.accountId));
   const placeholder = room
-    ? "该直播间尚未配置账号"
+    ? (connections.length ? "请选择已绑定账号" : "无已绑定账号，请先在工作台绑定连接")
     : "请先选择直播间";
   labAccountNameInput.innerHTML = [
     `<option value="">${escapeHtml(placeholder)}</option>`,
-    ...accountNames.map(
-      (accountName) =>
-        `<option value="${escapeHtml(accountName)}">${escapeHtml(accountName)}</option>`
+    ...connections.map(
+      (connection) =>
+        `<option value="${connection.connectionId}">#${connection.accountId} · ${escapeHtml(connection.accountName)} / 连接 #${connection.connectionId}</option>`
     ),
   ].join("");
-  labAccountNameInput.value = selectedAccountName;
-  labAccountNameInput.disabled = !accountNames.length;
+  labAccountNameInput.value = selected ? String(selected.connectionId) : "";
+  labAccountNameInput.disabled = !connections.length;
 }
 
-function readScopeInput(fallback = {}) {
+function readScopeInput() {
+  const roomName = normalizeScopeText(labRoomNameInput.value);
+  const connection = materialAccountConnections().find(item =>
+    item.connectionId === Number(labAccountNameInput.value) && item.roomName === roomName);
   return {
-    roomName:
-      normalizeScopeText(labRoomNameInput.value) ||
-      normalizeScopeText(fallback.roomName),
-    accountName:
-      normalizeScopeText(labAccountNameInput.value) ||
-      normalizeScopeText(fallback.accountName),
+    roomName,
+    accountName: connection?.accountName || "",
+    accountId: connection?.accountId,
+    connectionId: connection?.connectionId,
   };
 }
 
-function requireScopeInput(fallback = {}) {
-  const scope = readScopeInput(fallback);
+async function requireScopeInput() {
+  const scope = readScopeInput();
   if (!scheduleRooms.length) {
-    throw new Error("没有读取到系统直播间，请先检查工作台地址或刷新插件。");
+    throw new Error("没有读取到本机已绑定账号，请在工作台绑定连接后刷新插件。");
   }
   if (!scope.roomName) {
     throw new Error("请先从系统直播间下拉框选择直播间。");
@@ -465,11 +474,18 @@ function requireScopeInput(fallback = {}) {
   if (!selectedRoomIsKnown(scope.roomName)) {
     throw new Error(`直播间不在系统排班直播间中：${scope.roomName}`);
   }
-  if (!scope.accountName) {
-    throw new Error("请先选择该直播间配置的账号。执行器需要用账号匹配对应排班数据单。");
+  if (!scope.accountId || !scope.connectionId) {
+    throw new Error("请明确选择已绑定账号；旧执行器需要重新选择后更新。");
   }
-  if (!accountOptions().includes(scope.accountName)) {
-    throw new Error(`账号不在可选项中：${scope.accountName}`);
+  try {
+    await loadOwnedAccountConnections();
+    const current = readScopeInput();
+    if (["accountId", "connectionId", "roomName", "accountName"].some(key => current[key] !== scope[key])) {
+      throw new Error("账号连接已变化，请重新选择后再注册或更新。");
+    }
+  } catch (error) {
+    renderScheduleAccountOptions();
+    throw error;
   }
   return scope;
 }
@@ -492,7 +508,7 @@ function syncScopeInputs(executor = {}) {
   ) {
     labRoomNameInput.value = executor.roomName;
   }
-  renderScheduleAccountOptions(executor.accountName, { includeHistorical: true });
+  renderScheduleAccountOptions(executor);
   updateExecutorNamePreview(executor);
 }
 
@@ -931,23 +947,7 @@ function isLiveDashboardTab(tab = currentActiveTab) {
 }
 
 function autoUploadPopupPresentation(status = "") {
-  const labels = {
-    waiting_end: ["等待本段结束", ""],
-    scheduled: ["等待自动上传", ""],
-    due_now: ["即将上传", "warn"],
-    retrying: ["自动重试中", "warn"],
-    preparing_snapshot: ["正在准备快照", "warn"],
-    waiting_snapshot: ["等待页面数据", "warn"],
-    submitting: ["正在上传", "warn"],
-    submitted: ["上传成功", "good"],
-    protected: ["已人工确认", "good"],
-    attention: ["需要人工处理", "warn"],
-    failed: ["上传失败", "warn"],
-    unready: ["页面尚未就绪", "warn"],
-    unbound: ["尚未绑定", "warn"],
-    idle: ["暂无待上传数据单", ""],
-  };
-  return labels[String(status || "idle")] || ["等待自动上传", ""];
+  return globalThis.SheetSubmissionPresentation.present(status);
 }
 
 function renderLiveDashboardAutoUploadSummary(data = {}) {
@@ -992,7 +992,10 @@ async function loadStatus() {
   const response = await sendRuntimeMessage({ type: "EXECUTOR_STATUS" });
   baseUrlInput.value = response.baseUrl || DEFAULT_BASE_URL;
   renderProfileOptions(response.captureProfiles || [], detectedProfileId);
-  renderScheduleRoomOptions(response.scheduleRooms || []);
+  if (detectedProfileId === "qianchuan_material") {
+    await loadOwnedAccountConnections().catch(error => setStatus(error.message, "error"));
+  }
+  renderScheduleRoomOptions(materialAccountConnections().map(connection => ({ name: connection.roomName })));
   syncProfileFromCurrentTab();
   currentCaptureLabExecutors = Array.isArray(response.captureLabExecutors)
     ? response.captureLabExecutors
@@ -1009,7 +1012,7 @@ async function loadStatus() {
   if (matching?.profileId) {
     labProfileSelect.value = matching.profileId;
     labRoomNameInput.value = matching.roomName || "";
-    renderScheduleAccountOptions(matching.accountName, { includeHistorical: true });
+    renderScheduleAccountOptions(matching);
     labScheduleModeSelect.value =
       matching.scheduleMode === "half_hourly" || Number(matching.scheduleMinute) === 30
         ? "half_hourly"
@@ -1223,7 +1226,7 @@ labRegisterButton.addEventListener("click", async () => {
     if (!isSupportedCaptureUrl(tab.url, profileId)) {
       throw new Error(`请先打开${profileLabel(profileId)}，再注册执行器。`);
     }
-    const scope = requireScopeInput();
+    const scope = await requireScopeInput();
     const name = autoExecutorName(scope, profileId);
     const response = await sendRuntimeMessage({
       type: "CAPTURE_LAB_REGISTER",
@@ -1320,7 +1323,7 @@ captureLabScheduleBox.addEventListener("click", async (event) => {
       if (!isSupportedCaptureUrl(tab.url, profileId)) {
         throw new Error(`请先打开${profileLabel(profileId)}，再更新执行器。`);
       }
-      const scope = requireScopeInput(executor);
+      const scope = await requireScopeInput();
       const name = autoExecutorName(scope, profileId);
       await sendRuntimeMessage({
         type: "CAPTURE_LAB_REGISTER",

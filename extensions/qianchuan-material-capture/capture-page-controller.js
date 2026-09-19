@@ -275,6 +275,7 @@ async function injectContentScript(tab, config = {}) {
   if (!isSupportedCaptureUrl(pageUrl, profile.id)) {
     throw new Error(`当前页面不是${profile.label}，无法注入采集脚本`);
   }
+  if (dependencies.ensureContentScriptInjected) return dependencies.ensureContentScriptInjected(tab.id);
   if (!chrome.scripting?.executeScript) {
     throw new Error("当前插件没有 scripting 权限，请在 chrome://extensions 重新加载扩展。");
   }
@@ -294,6 +295,7 @@ async function injectBuyinContentScript(tab) {
   if (!isBuyinUrl(pageUrl)) {
     throw new Error("当前页面不是 buyin，无法注入同行采集脚本");
   }
+  if (dependencies.ensureContentScriptInjected) return dependencies.ensureContentScriptInjected(tab.id);
   if (!chrome.scripting?.executeScript) {
     throw new Error("当前插件没有 scripting 权限，请在 chrome://extensions 重新加载扩展。");
   }
@@ -305,6 +307,10 @@ async function injectBuyinContentScript(tab) {
 }
 
 async function ensureBuyinContentScript(tab) {
+  if (dependencies.ensureContentScriptInjected) {
+    await injectBuyinContentScript(tab);
+    return sendTabMessage(tab.id, { type: "BUYIN_COMPETITOR_PING" });
+  }
   try {
     const response = await sendTabMessage(tab.id, {
       type: "BUYIN_COMPETITOR_PING",
@@ -320,6 +326,10 @@ async function ensureBuyinContentScript(tab) {
 }
 
 async function ensureContentScript(tab, config = {}) {
+  if (dependencies.ensureContentScriptInjected) {
+    await injectContentScript(tab, config);
+    return sendTabMessage(tab.id, { type: CONTENT_SCRIPT_READY_MESSAGE });
+  }
   try {
     const response = await sendTabMessage(tab.id, {
       type: CONTENT_SCRIPT_READY_MESSAGE,

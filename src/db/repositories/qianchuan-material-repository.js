@@ -70,7 +70,7 @@ function createQianchuanMaterialRepository(pool) {
       return result.rows;
     },
 
-    async listMaterialContextsByBusinessDate(businessDate) {
+    async listMaterialContextsByBusinessDate(businessDate, scope = null) {
       const result = await pool.query(
         `
           SELECT
@@ -89,9 +89,21 @@ function createQianchuanMaterialRepository(pool) {
            AND LOWER(link.account_name) = LOWER(entry.account_name)
           WHERE entry.schedule_date = $1
             AND COALESCE(entry.account_name, '') <> ''
+            ${scope ? `AND EXISTS (
+              SELECT 1 FROM live_data_sheets l
+              JOIN browser_session_connections c ON c.account_id = l.account_id
+              JOIN browser_session_devices d ON d.id = c.owner_device_id
+              WHERE l.schedule_entry_id = entry.id
+                AND l.status <> 'not_started' AND COALESCE(l.occurrence_state, '') <> 'not_started'
+                AND c.connection_id = $2 AND c.account_id = $3
+                AND c.source_type = 'qianchuan' AND c.lifecycle_state = 'active'
+                AND c.container_id = $4 AND c.rebound_at IS NOT NULL
+                AND d.id = $5 AND d.status = 'authorized' AND d.credential_hash = $6
+            )` : ''}
           ORDER BY entry.start_minute, entry.room_name, entry.id
         `,
-        [businessDate]
+        scope ? [businessDate, scope.connectionId, scope.accountId, scope.containerId,
+          scope.deviceId, scope.credentialHash] : [businessDate]
       );
       return result.rows;
     },

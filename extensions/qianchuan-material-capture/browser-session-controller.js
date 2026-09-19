@@ -130,6 +130,7 @@
             label: workstation.label,
             credential: workstation.credential,
           },
+          previousDeviceCredential: context.deviceCredential,
         },
       });
       await saveBrowserSessionDeviceStatus({
@@ -160,7 +161,10 @@
         await client.flushPendingCollectionRetires?.().catch(() => {});
         return await requestBrowserSessionJson("/api/browser-sessions/heartbeat", {
           method: "POST",
-          body: { installationId: context.installationId },
+          body: {
+            installationId: context.installationId,
+            deviceCredential: context.deviceCredential,
+          },
         });
       } catch (_error) {
         // Heartbeat failures are non-fatal; the next beat or user action will retry.

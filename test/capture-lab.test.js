@@ -5,6 +5,7 @@ const request = require("supertest");
 const { createApp } = require("../src/app");
 const { createCaptureLabRouter } = require("../src/routes/capture-lab");
 const { createCaptureLabService } = require("../src/services/capture-lab-service");
+const { createPluginUploadAccessService } = require("../src/services/plugin-upload-access-service");
 
 function createMemoryRepository() {
   let nextId = 1;
@@ -85,8 +86,18 @@ test("采集实验服务保存独立运行日志并汇总稳定性指标", async
 
 test("采集实验 HTTP API 支持写入、列表和详情", async () => {
   const repository = createMemoryRepository();
+  const service = createCaptureLabService({ repository });
   const router = createCaptureLabRouter({
-    service: createCaptureLabService({ repository }),
+    service,
+    uploadAccess: createPluginUploadAccessService({
+      captureLabService: service,
+      browserSessionContainerService: { getAuthorizedTerminalDeviceContext: async (proof) => {
+        assert.equal(proof.deviceCredential, "fixture-proof");
+        return { device: { id: "fixture" } };
+      } },
+      repository: { connections: async () => [{ connection_id: 1, account_id: 7,
+        source_type: "qianchuan", container_id: "fixture", room_name: "room", account_name: "account" }] },
+    }),
   });
   const app = createApp({
     config: { trustProxy: false },
@@ -95,7 +106,10 @@ test("采集实验 HTTP API 支持写入、列表和详情", async () => {
 
   const created = await request(app)
     .post("/api/capture-lab/runs")
+    .set("x-collector-device-id", "fixture")
+    .set("x-collector-device-credential", "fixture-proof")
     .send({
+      profileId: "qianchuan_material", accountId: 7,
       pageUrl:
         "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1862258135453860",
       pageTitle: "巨量千川",

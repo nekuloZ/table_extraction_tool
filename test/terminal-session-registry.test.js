@@ -21,6 +21,116 @@ function sessionInput(overrides = {}) {
   };
 }
 
+test("注册表替换短暂 EPERM/EBUSY 时只重试 rename，保留同一份完整内容", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "registry-rename-retry-"));
+  const registryPath = path.join(root, "registry.json");
+  let writes = 0;
+  let renames = 0;
+  const fileSystem = {
+    ...fs,
+    async writeFile(...args) { writes += 1; return fs.writeFile(...args); },
+    async rename(...args) {
+      renames += 1;
+      if (renames <= 2) throw Object.assign(new Error("fixture sharing failure"), { code: renames === 1 ? "EPERM" : "EBUSY" });
+      return fs.rename(...args);
+    },
+  };
+  try {
+    const registry = createTerminalSessionRegistry({ registryPath, fileSystem });
+    await registry.load();
+    await registry.upsertSession(sessionInput());
+    assert.equal(writes, 1);
+    assert.equal(renames, 3);
+    const reloaded = createTerminalSessionRegistry({ registryPath });
+    await reloaded.load();
+    assert.equal(reloaded.listSessions()[0].label, sessionInput().label);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("注册表持续替换失败有上限，不删除或覆盖旧文件，后续保存仍可执行", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "registry-rename-failure-"));
+  const registryPath = path.join(root, "registry.json");
+  let failureCode = null;
+  let failures = 0;
+  const fileSystem = {
+    ...fs,
+    async rename(...args) {
+      if (failureCode) {
+        failures += 1;
+        throw Object.assign(new Error("fixture rename failure"), { code: failureCode });
+      }
+      return fs.rename(...args);
+    },
+  };
+  try {
+    const registry = createTerminalSessionRegistry({ registryPath, fileSystem });
+    await registry.load();
+    await registry.upsertSession(sessionInput());
+    const original = await fs.readFile(registryPath, "utf8");
+    failureCode = "EPERM";
+    await assert.rejects(registry.renameSession(sessionInput().containerId, "未落盘"), { code: "EPERM" });
+    assert.equal(failures, 5);
+    assert.equal(await fs.readFile(registryPath, "utf8"), original);
+    failureCode = "ENOSPC";
+    failures = 0;
+    await assert.rejects(registry.renameSession(sessionInput().containerId, "磁盘不足"), { code: "ENOSPC" });
+    assert.equal(failures, 1);
+    assert.equal(await fs.readFile(registryPath, "utf8"), original);
+    failureCode = null;
+    await registry.renameSession(sessionInput().containerId, "恢复后保存");
+    assert.equal(JSON.parse(await fs.readFile(registryPath, "utf8")).sessions[0].label, "恢复后保存");
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test("注册表并发保存串行落盘，重试不与后续快照共用临时文件", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "registry-rename-order-"));
+  const registryPath = path.join(root, "registry.json");
+  let hold = false;
+  let entered;
+  let release;
+  const firstRename = new Promise((resolve) => { entered = resolve; });
+  const resume = new Promise((resolve) => { release = resolve; });
+  let writes = 0;
+  const fileSystem = {
+    ...fs,
+    async writeFile(...args) { writes += 1; return fs.writeFile(...args); },
+    async rename(...args) {
+      if (hold) {
+        hold = false;
+        entered();
+        await resume;
+        throw Object.assign(new Error("fixture busy rename"), { code: "EBUSY" });
+      }
+      return fs.rename(...args);
+    },
+  };
+  let results;
+  try {
+    const registry = createTerminalSessionRegistry({ registryPath, fileSystem });
+    await registry.load();
+    await registry.upsertSession(sessionInput());
+    writes = 0;
+    hold = true;
+    const first = registry.renameSession(sessionInput().containerId, "第一次");
+    await firstRename;
+    const second = registry.renameSession(sessionInput().containerId, "第二次");
+    results = Promise.allSettled([first, second]);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(writes, 1, "等待替换时后续快照不得改写临时文件");
+    release();
+    assert.deepEqual((await results).map((result) => result.status), ["fulfilled", "fulfilled"]);
+    assert.equal(writes, 2);
+    const reloaded = createTerminalSessionRegistry({ registryPath });
+    await reloaded.load();
+    assert.equal(reloaded.listSessions()[0].label, "第二次");
+    assert.equal(reloaded.listSessions()[0].revision, 3);
+  } finally {
+    release();
+    if (results) await results;
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
 test("终端注册表是会话唯一持久化，并且列表不暴露设备凭据", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "terminal-session-registry-"));
   const registryPath = path.join(root, "terminal-session-registry.v1.json");

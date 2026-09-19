@@ -1,4 +1,6 @@
 const http = require("node:http");
+const requestDiagnostics = require(require('node:fs').existsSync(require('node:path').join(__dirname, '../../scripts/extension/collection-request-diagnostics.js'))
+  ? '../../scripts/extension/collection-request-diagnostics' : '../../extensions/qianchuan-material-capture/collection-request-diagnostics');
 
 const DEFAULT_COLLECTOR_BRIDGE_PORT = 17892;
 
@@ -107,7 +109,7 @@ function createCollectorRuntimeBridge({ runtime, httpServer = http } = {}) {
         return;
       }
       if (request.method === "POST" && url.pathname === "/v2/collection-tasks/next") {
-        sendJson(response, 200, { data: await runtime.takeNextCollectionTask(await readJsonBody(request)) });
+        sendJson(response, 200, { data: await runtime.takeNextCollectionTask(requestDiagnostics.withObservation(await readJsonBody(request), 'bridge')) });
         return;
       }
       if (request.method === "POST" && url.pathname === "/v2/identity-lookups/next") {

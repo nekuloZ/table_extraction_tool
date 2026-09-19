@@ -56,8 +56,9 @@ test("数据连接以平台和全局账号导航，直播间仅作为只读排�
   assert.match(contentScript, /liveDashboardAccountById\(refs\.sourceAccount\.value\)/);
   assert.match(contentScript, /function liveDashboardSchedulesForScope/);
   assert.match(contentScript, /Number\(entry\.accountId\) === canonicalAccountId/);
-  assert.match(background, /async function listLiveAccountOptions\(\)/);
-  assert.match(background, /listLiveAccountOptions\(\),/);
+  assert.match(background, /async function loadBindingCatalog\(\)/);
+  assert.match(background, /await loadBindingCatalog\(\)/);
+  assert.doesNotMatch(background, /requestScheduleOptions/);
   assert.match(background, /liveAccounts,/);
 });
 

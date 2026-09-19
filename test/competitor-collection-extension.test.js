@@ -33,9 +33,7 @@ function readBackgroundSources() {
 }
 
 const extensionManifest = JSON.parse(readExtensionFile("manifest.json"));
-const extensionVersionPattern = new RegExp(
-  `BROWSER_EXTENSION_VERSION = "${extensionManifest.version.replace(/\./g, "\\.")}"`
-);
+const extensionVersionPattern = /BROWSER_EXTENSION_VERSION = chrome\.runtime\.getManifest\(\)\.version/;
 
 test("同行采集插件关闭旧本地排程并把任务交给 collector runtime", () => {
   const manifest = extensionManifest;
@@ -206,7 +204,8 @@ test("同行页面适配器基于已验证的 Buyin 与罗盘达人榜单 DOM �
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /currentCandidates\.some\(\(candidate\) => comparable\(candidate\.name\) === comparable\(query\)\)/);
   assert.match(readExtensionFile("compass-identity-main-bridge.js"), /window\[INSTALLED_KEY\] === BRIDGE_VERSION/);
   assert.doesNotMatch(readExtensionFile("compass-identity-main-bridge.js"), /comparable\(visible\.name\) !== expected/);
-  assert.match(background, /\[identity-lookup\] completed/);
+  assert.match(background, /\[identity-lookup\] receipt/);
+  assert.match(background, /delivery === "delivered"/);
   assert.match(content, /IDENTITY_LOOKUP_SEARCH_COMPASS/);
   assert.match(content, /IDENTITY_LOOKUP_OPEN_COMPASS_CANDIDATE/);
   assert.match(content, /aurora-table-measure-row/);

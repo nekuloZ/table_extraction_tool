@@ -16,6 +16,8 @@ const {
   compareVersionParts,
   defaultBrowserSessionAgentRoot,
   installBrowserSessionExtension,
+  readBrowserSessionExtensionVersion,
+  syncBrowserSessionAgentScripts,
 } = require("../../scripts/browser-session-agent");
 
 let mainWindow = null;
@@ -32,6 +34,14 @@ function bundledExtensionRoot() {
 }
 
 async function syncBundledExtension() {
+  const sourceVersion = await readBrowserSessionExtensionVersion(bundledExtensionRoot());
+  const installedVersion = await readBrowserSessionExtensionVersion(path.join(defaultBrowserSessionAgentRoot(), 'extension'));
+  if (compareVersionParts(installedVersion, sourceVersion) > 0) {
+    const error = new Error('已安装插件比内置版本新，请使用匹配的新版终端，不能降级代理脚本');
+    error.code = 'COLLECTOR_AGENT_VERSION_MISMATCH';
+    throw error;
+  }
+  await syncBrowserSessionAgentScripts({ packageRoot: path.join(__dirname, '..', '..', 'scripts') });
   const result = await installBrowserSessionExtension({
     extension: {
       source: bundledExtensionRoot(),
@@ -115,6 +125,11 @@ function createTray() {
 
 async function startRuntime() {
   try {
+    const extensionUpdate = await syncBundledExtension();
+    if (!runtime) runtime = createCollectorRuntime({
+      onStateChange: publishStatus,
+      refreshExtensionBeforeNextCollectionRun: Boolean(extensionUpdate?.refreshRequired),
+    });
     await runtime.start();
     startupError = null;
   } catch (error) {
@@ -135,17 +150,6 @@ async function retryOrPoll() {
 }
 
 async function bootstrap() {
-  let extensionUpdate = null;
-  try {
-    extensionUpdate = await syncBundledExtension();
-  } catch (error) {
-    // 同步失败不能让已安装的采集终端完全无法启动；实际错误会在后续打开会话时显示。
-    console.error("同步内置页面采集扩展失败", error);
-  }
-  runtime = createCollectorRuntime({
-    onStateChange: publishStatus,
-    refreshExtensionBeforeNextCollectionRun: Boolean(extensionUpdate?.refreshRequired),
-  });
   await startRuntime();
   createWindow();
   createTray();

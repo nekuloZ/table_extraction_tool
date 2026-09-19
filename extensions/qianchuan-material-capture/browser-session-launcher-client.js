@@ -1,4 +1,5 @@
 (function initBrowserSessionLauncherClient(root, factory) {
+  if (!root.CollectionRequestDiagnostics && typeof importScripts === 'function') importScripts('collection-request-diagnostics.js');
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
   root.BrowserSessionLauncherClient = api;
@@ -319,8 +320,10 @@
         });
       },
       takeNextCollectionTask(input = {}) {
+        const diagnostics = typeof module === 'object' && module.exports
+          ? require('./collection-request-diagnostics') : globalThis.CollectionRequestDiagnostics;
         return request("takeNextCollectionTask", {
-          session: input.session && typeof input.session === "object" ? input.session : input,
+          session: diagnostics.withObservation(input.session && typeof input.session === "object" ? input.session : input, 'plugin_client'),
         });
       },
       takeNextIdentityLookupTask(input = {}) {
@@ -361,6 +364,7 @@
         return request("completeIdentityLookupTask", {
           lookupId: Number(input.lookupId),
           candidates: Array.isArray(input.candidates) ? input.candidates : [],
+          ...(input.confirmedProfile != null ? { confirmedProfile: input.confirmedProfile } : {}),
         });
       },
       failIdentityLookupTask(input = {}) {

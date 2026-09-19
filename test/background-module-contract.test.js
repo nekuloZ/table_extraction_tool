@@ -206,7 +206,7 @@ test("浏览器采集控制器在 CDP 截图后始终释放 debugger", async () 
   ]);
 });
 
-test("采集页面定位器优先选择唯一的语义范围匹配页面", async () => {
+test("直播大屏按绑定 URL 定位，不探测直播间与账号名称", async () => {
   const controller = CaptureTabLocator.create({
     captureProfile: () => ({
       id: "compass_live_dashboard",
@@ -221,21 +221,18 @@ test("采集页面定位器优先选择唯一的语义范围匹配页面", async
       { id: 1, url: "https://compass.jinritemai.com/screen/live/talent?a=1" },
       { id: 2, url: "https://compass.jinritemai.com/screen/live/talent?a=2" },
     ],
-    sendTabMessage: async (tabId) => ({
-      ok: true,
-      pageReady: true,
-      scope: { scopeMatched: tabId === 2 },
-    }),
+    sendTabMessage: async () => { throw new Error("大屏定位不应探测名称"); },
     withTimeout: async (promise) => promise,
   });
 
   const resolved = await controller.resolveCaptureLabTab({
     profileId: "compass_live_dashboard",
     followMode: "auto",
+    pageUrl: "https://compass.jinritemai.com/screen/live/talent?a=2",
   });
 
   assert.equal(resolved.tab.id, 2);
-  assert.equal(resolved.matchMode, "semantic");
+  assert.equal(resolved.matchMode, "bound-page-url");
 });
 
 test("截图维护保留每个采集范围的最新文件并清理同范围过期文件", async () => {
@@ -296,6 +293,7 @@ test("采集执行器复用已领取任务，并在回报后清除本机任务",
     },
     executorKey: "captureExecutor",
     normalizeBaseUrl: (value) => value,
+    resolveBrowserSessionWorkstation: async () => ({ id: "fixture-device", credential: "fixture-device-proof" }),
     requestJson: async (path, request) => {
       requests.push({ path, request });
       if (path.endsWith("/claim")) return { id: "task-1" };
@@ -312,6 +310,9 @@ test("采集执行器复用已领取任务，并在回报后清除本机任务",
   });
   assert.equal(storage.activeCaptureTask, undefined);
   assert.equal(requests.at(-1).path, "/api/capture/tasks/task-1/upload");
+  assert.equal(requests.filter(({ path }) => path.endsWith("/heartbeat")).length, 1);
+  assert.ok(requests.every(({ request }) =>
+    request.body.deviceId === "fixture-device" && request.body.deviceCredential === "fixture-device-proof"));
 });
 
 test("千川素材采集上传保留范围、JSON 载荷和成功记录", async () => {
@@ -326,6 +327,8 @@ test("千川素材采集上传保留范围、JSON 载荷和成功记录", async 
   const uploads = [];
   const attempts = [];
   const controller = CaptureUploadController.create({
+    resolveBrowserSessionWorkstation: async () => ({ id: "fixture-device", credential: "fixture-proof" }),
+    resolveUploadScope: async () => ({ accountId: 7 }),
     Blob,
     FormData: FormDataStub,
     atob,
@@ -354,6 +357,9 @@ test("千川素材采集上传保留范围、JSON 载荷和成功记录", async 
   );
   assert.equal(uploads[0].path, "/api/qianchuan-materials/import");
   assert.equal(uploads[0].request.method, "POST");
+  assert.equal(uploads[0].request.headers["x-collector-device-credential"], "fixture-proof");
+  assert.equal(uploads[0].request.body.accountId, 7);
+  assert.ok(!JSON.stringify(uploads[0].request.body).includes("fixture-proof"));
   const payload = uploads[0].request.body;
   assert.equal(payload.imageDataUrl, "[uploaded-with-multipart-image]");
   assert.equal(payload.roomName, "直播间 A");
@@ -467,7 +473,8 @@ test("同行会话任务在同一 tab 串行领取，并保持完成回报形状
     },
     chrome: {
       runtime: { getManifest: () => ({ version: "0.2.19" }) },
-      tabs: { query: async () => [] },
+      tabs: { query: async () => [], get: async id => ({ id,
+        url: "https://buyin.jinritemai.com/dashboard/servicehall/daren-square", status: "complete" }) },
     },
     collectorProtocolVersion: 3,
     collectorSourceTypes: new Set(["buyin", "compass"]),
@@ -533,7 +540,8 @@ test("同行会话任务将罗盘点击失败的顶层证据回传给终端", as
     }),
     chrome: {
       runtime: { getManifest: () => ({ version: "0.2.54" }) },
-      tabs: { query: async () => [] },
+      tabs: { query: async () => [], get: async id => ({ id,
+        url: "https://compass.jinritemai.com/shop/market/rank-talent", status: "complete" }) },
     },
     collectorProtocolVersion: 3,
     collectorSourceTypes: new Set(["buyin", "compass"]),
@@ -835,6 +843,10 @@ test("直播大屏目标解析网络错误时保留完整采集并等待重试�
     finalizeLastRunKey: "finalizeRun",
     getCaptureLabExecutors: async () => [executor],
     listRecentDataSheetsForScope: async () => ({ sheets: [sheet] }),
+    pluginSheetAccess: { async uploadHeaders() { return { "x-collector-device-id": "fixture-device", "x-collector-device-credential": "fixture-proof" }; }, async sheet() {
+      requests.push({ path: "/api/plugin-sheet-access/sheet" });
+      return sheet;
+    } },
     getLiveDashboardBridgeStates: async () => ({}),
     findLiveDashboardState: () => ({
       lastSeenAt: now,
@@ -888,7 +900,7 @@ test("直播大屏目标解析网络错误时保留完整采集并等待重试�
   );
 
   assert.deepEqual(requests.map((request) => request.path), [
-    "/api/live-data-sheets/71",
+    "/api/plugin-sheet-access/sheet",
     "/api/live-data-sheets/plugin-targets/resolve",
   ]);
   const saved = Object.values(local.submissions || {});
@@ -969,6 +981,7 @@ test("手动提交成功会把同一数据单的自动失败标记为已手动�
       },
     }),
     captureExecutorQueueState: () => ({}),
+    pluginSheetAccess: { async uploadHeaders() { return { "x-collector-device-id": "fixture-device", "x-collector-device-credential": "fixture-proof" }; }, async sheet() { return sheet; } },
     getLiveDashboardDataSources: async () => [{
       sourceType: "compass",
       roomName: executor.roomName,
@@ -983,7 +996,6 @@ test("手动提交成功会把同一数据单的自动失败标记为已手动�
     browserSessionErrorMessage: (error) => error.message,
     browserExtensionVersion: () => "0.2.54",
     requestJson: async (path, options = {}) => {
-      if (path === "/api/live-data-sheets/71") return sheet;
       if (path === "/api/live-data-sheets/plugin-targets/resolve") {
         // 即使采集时间自动匹配到另一个场次，也必须服从人工选择的 71。
         return { status: "auto_targeted", target: { sheetId: 99 }, rollout: { enabled: true } };
@@ -1159,7 +1171,9 @@ test("MV3 后台按声明顺序装载模块并可完成本机启动", async () =
     "live-dashboard-connection-controller.js",
     "live-dashboard-bridge-controller.js",
     "live-dashboard-submission.js",
+    "plugin-sheet-access-client.js",
     "capture-page-controller.js",
+    "content-script-injection.js",
     "capture-lab-scheduler-controller.js",
     "capture-tab-locator.js",
     "capture-image-maintenance-controller.js",
@@ -1197,6 +1211,8 @@ test("MV3 后台按声明顺序装载模块并可完成本机启动", async () =
   };
   const sandbox = {
     Blob,
+    FormData,
+    atob,
     URL,
     chrome,
     clearTimeout,
@@ -1226,6 +1242,7 @@ test("MV3 后台按声明顺序装载模块并可完成本机启动", async () =
   assert.equal(typeof sandbox.LiveDashboardBridgeController.create, "function");
   assert.equal(typeof sandbox.LiveDashboardAutoSubmissionController.create, "function");
   assert.equal(typeof sandbox.CapturePageController.create, "function");
+  assert.equal(typeof sandbox.ContentScriptInjection.create, "function");
   assert.equal(typeof sandbox.CaptureLabSchedulerController.create, "function");
   assert.equal(typeof sandbox.CaptureTabLocator.create, "function");
   assert.equal(typeof sandbox.CaptureImageMaintenanceController.create, "function");
@@ -1250,4 +1267,52 @@ test("MV3 后台按声明顺序装载模块并可完成本机启动", async () =
   assert.equal(unknownRouteResponse.ok, false);
   assert.equal(unknownRouteResponse.error, "未知消息类型: UNKNOWN_ROUTE");
   assert.doesNotMatch(background, /if \(message\.type === "BROWSER_SESSION_/);
+
+  // Exercise the loaded background, native identity client and upload controller together.
+  const uploaded = [];
+  chrome.runtime.sendNativeMessage = (_host, message, callback) => {
+    assert.equal(message.action, "getWorkstationIdentity");
+    callback({ id: message.id, ok: true, data: { id: "vm-device", label: "fixture", credential: "vm-proof" } });
+  };
+  const materialStorage = {};
+  chrome.storage.local.get = async () => materialStorage;
+  chrome.storage.local.set = async value => Object.assign(materialStorage, value);
+  chrome.tabs.query = async () => [{ id: 17, windowId: 1, url: "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1" }];
+  sandbox.fetch = async (url, options) => {
+    uploaded.push({ url, options });
+    return { ok: true, json: async () => ({ data: { accepted: true } }) };
+  };
+  const dispatch = payload => new Promise(resolve => listeners.message(payload, {}, resolve));
+  const registered = await dispatch({ type: "CAPTURE_LAB_REGISTER", payload: {
+    instanceId: "vm-material", profileId: "qianchuan_material", accountId: 7, connectionId: 71,
+    roomName: "room", accountName: "account", pageUrl: "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1",
+  } });
+  assert.equal(registered.ok, true, registered.error);
+  assert.equal(registered.data.active.connectionId, 71);
+  const formal = await dispatch({ type: "FORMAL_CAPTURE_UPLOAD", payload: {
+    executorInstanceId: "vm-material", profileId: "qianchuan_material", accountId: 999, connectionId: 999,
+    roomName: "room", accountName: "account", pageUrl: "https://qianchuan.jinritemai.com/uni-prom/detail?adId=1",
+  } });
+  assert.equal(formal.ok, true, formal.error);
+  const materialRequest = uploaded.find(item => item.url.endsWith("/api/qianchuan-materials/import"));
+  assert.equal(materialRequest.options.headers["x-collector-device-credential"], "vm-proof");
+  assert.equal(JSON.parse(materialRequest.options.body).accountId, 7);
+  assert.equal(JSON.parse(materialRequest.options.body).connectionId, 71);
+  assert.ok(!materialRequest.options.body.includes("vm-proof"));
+  const lab = await dispatch({ type: "CAPTURE_LAB_UPLOAD", payload: {
+    profileId: "qianchuan_dashboard", accountId: 7, status: "succeeded",
+    pageUrl: "https://qianchuan.jinritemai.com/live", imageDataUrl: "data:image/png;base64,aQ==",
+  } });
+  assert.equal(lab.ok, true, lab.error);
+  const labRequest = uploaded.find(item => item.url.endsWith("/api/capture-lab/runs"));
+  assert.equal(labRequest.options.headers["x-collector-device-credential"], "vm-proof");
+  assert.equal(labRequest.options.headers["Content-Type"], undefined, "FormData must generate its boundary");
+  assert.equal(JSON.parse(labRequest.options.body.get("payload")).accountId, 7);
+  const missing = await dispatch({ type: "FORMAL_CAPTURE_UPLOAD", payload: {
+    executorInstanceId: "removed", profileId: "qianchuan_material", accountId: 7,
+    roomName: "room", accountName: "account",
+  } });
+  assert.equal(missing.ok, false);
+  assert.match(missing.error, /已移除/);
+  assert.equal(uploaded.filter(item => item.url.endsWith("/api/qianchuan-materials/import")).length, 1);
 });

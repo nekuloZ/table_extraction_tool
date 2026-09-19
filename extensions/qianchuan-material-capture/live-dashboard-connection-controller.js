@@ -277,30 +277,8 @@
       };
     }
 
-    async function deleteLiveDashboardConnection(input = {}) {
-      const sourceId = String(input.sourceId || "").trim();
-      const sources = await getLiveDashboardConnectionSources();
-      const source = sources.find((item) => item.id === sourceId) || null;
-      if (!source) throw new Error("数据连接不存在或已更新");
-      const query = new URLSearchParams({
-        sourceType: source.sourceType,
-        roomName: source.roomName,
-        accountName: source.accountName,
-      });
-      if (Number.isSafeInteger(Number(source.connectionId)) && Number(source.connectionId) > 0) {
-        query.set("connectionId", String(Number(source.connectionId)));
-      }
-      if (Number.isSafeInteger(Number(source.accountId)) && Number(source.accountId) > 0) {
-        query.set("accountId", String(Number(source.accountId)));
-      }
-      const connection = await requestBrowserSessionJson(
-        "/api/browser-sessions/connections?" + query.toString(),
-        { method: "DELETE" }
-      );
-      return {
-        source: liveDashboardSourceFromConnection(connection),
-        sources: await getLiveDashboardConnectionSources(),
-      };
+    async function deleteLiveDashboardConnection() {
+      throw new Error("删除连接请登录工作台操作；插件仅支持解除绑定");
     }
 
     async function syncLiveDashboardConnectionPage(source = {}, pageUrl) {

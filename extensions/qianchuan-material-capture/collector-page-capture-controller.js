@@ -32,6 +32,12 @@
     let compassClickProbeSequence = 0;
 
     async function ensureCollectorContentScript(tab) {
+      if (dependencies.ensureContentScriptInjected) {
+        await dependencies.ensureContentScriptInjected(tab.id);
+        const response = await sendTabMessage(tab.id, { type: collectorTaskPingMessage });
+        if (!response?.ok) throw Object.assign(new Error("页面脚本未响应就绪检查"), { code: "CONTENT_SCRIPT_NOT_READY" });
+        return response;
+      }
       try {
         const response = await sendTabMessage(tab.id, { type: collectorTaskPingMessage });
         if (response?.ok) return response;
@@ -433,9 +439,9 @@
       const candidates = (await chrome.tabs.query({}).catch(() => []))
         .filter((item) => !existingTabIds.has(item?.id) && isBuyinDarenProfileUrl(item?.url));
       // 罗盘“查看详情”会弹出独立浏览器窗口，新标签不再与榜单共享 windowId。
-      // 优先通过 opener 精确关联；只有本次点击唯一产生一个候选时才接受无 opener 的旧浏览器行为。
-      return candidates.find((item) => item?.openerTabId === tab.id)
-        || (candidates.length === 1 ? candidates[0] : null);
+      // 唯一新增不是归属证据；多个关联页也不能任取第一条。
+      const related = candidates.filter((item) => item?.openerTabId === tab.id);
+      return related.length === 1 ? related[0] : null;
     }
 
     async function readCompassDetailProfileUrlFromFetch(tabId, requestId) {
@@ -710,7 +716,7 @@
             while (!settled) {
               const directTab = await findCompassDirectDetailProfileTab(tab, existingTabIds);
               if (directTab) {
-                finish(resolve, { profileUrl: String(directTab.url), source: "direct_navigation" });
+                finish(resolve, { profileUrl: String(directTab.url), source: "direct_navigation", tab: directTab });
                 return;
               }
               await wait(250);
@@ -771,6 +777,7 @@
         await triggerPromise;
         return {
           profileUrl: resolution.profileUrl,
+          profileTab: resolution.tab || null,
           detail: triggerResult?.detail || triggerResult || {},
           resolutionSource: resolution.source,
           clickEvidence,
@@ -905,7 +912,7 @@
 
     async function confirmProfileForLookup(tab, lookup, pageRoute) {
       const expected = lookup.expectedIdentity || {};
-      const reject = (code, message) => Object.assign(new Error(message), { code });
+      const reject = (code, message, stage) => Object.assign(new Error(message), { code, stage });
       if (lookup.purpose !== "profile_confirmation" || !expected.canonicalPlatformUid
         || !["creator", "enterprise"].includes(expected.targetKind)) {
         throw reject("PROFILE_CONFIRMATION_IDENTITY_MISMATCH", "缺少明确的目标身份");
@@ -915,17 +922,35 @@
       const task = { target: { sourceType: route, targetKind: expected.targetKind,
         douyinAccountId: expected.canonicalPlatformUid, name: lookup.accountName } };
       let entryUrl, expectedPageUid, detailTab;
+      let ownsDetailTab = false;
+      let enterpriseNavigationConfirmed = false;
       await ensureCollectorContentScript(tab);
       if (route === "buyin") {
         await ensureBuyinIdentityMainBridge(tab);
-        const response = await sendTabMessage(tab.id, { type: collectorTaskCaptureMessage, payload: { task } });
-        const selected = response?.data?.capture?.payload?.selectedItem;
-        if (!response?.ok || response.data?.capture?.kind !== "search_list" || !selected
-          || ![selected.douyinAccountId, selected.awemeId].includes(expected.canonicalPlatformUid)) {
-          throw reject("PROFILE_CONFIRMATION_IDENTITY_MISMATCH", "搜索结果未能精确确认目标账号");
+        const response = await sendTabMessage(tab.id, { type: "BUYIN_COMPETITOR_CAPTURE",
+          payload: { keyword: expected.canonicalPlatformUid, name: lookup.accountName, targetKind: expected.targetKind } });
+        if (!response?.ok) throw reject("PROFILE_CONFIRMATION_SEARCH_FAILED", response?.error || "达人搜索执行失败");
+        if (response.data?.kind !== "search_list") {
+          throw reject("PROFILE_CONFIRMATION_SEARCH_UNAVAILABLE",
+            String(response.data?.message || response.data?.payload?.message || response.data?.kind || "搜索未返回列表").slice(0,400));
         }
-        const page = profileUrlContract.parsePersistentProfileUrl(selected.profileUrl);
-        if (!page || page.uid !== selected.uid) throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "搜索结果主页不一致");
+        const selected = response?.data?.payload?.selectedItem;
+        if (!selected
+          || ![selected.douyinAccountId, selected.awemeId].includes(expected.canonicalPlatformUid)) {
+          throw reject("PROFILE_CONFIRMATION_IDENTITY_MISMATCH",
+            `搜索结果未能精确确认目标账号（期望 ${expected.canonicalPlatformUid}；返回抖音号 ${String(selected?.douyinAccountId || "").slice(0,120)} / awemeId ${String(selected?.awemeId || "").slice(0,120)}）`);
+        }
+        const page = profileUrlContract.parseNavigationProfileUrl(selected.profileUrl);
+        if (!page || page.uid !== selected.uid) {
+          // Report only shape/identity diagnostics, never the raw URL or query values.
+          let shape = "invalid-url";
+          try {
+            const candidateUrl = new URL(selected.profileUrl);
+            shape = `host=${candidateUrl.hostname};path=${candidateUrl.pathname};keys=${[...candidateUrl.searchParams.keys()].join(",")};uidLength=${(candidateUrl.searchParams.get("uid") || "").length};uidSafe=${/^[A-Za-z0-9_-]+$/.test(candidateUrl.searchParams.get("uid") || "")}`;
+          } catch (_) {}
+          throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH",
+            `搜索结果主页不一致 [url-check-v2;parsed=${Boolean(page)};uidType=${typeof selected.uid};uidEqual=${Boolean(page && page.uid === String(selected.uid))};${shape}]`);
+        }
         entryUrl = page.profileUrl;
         expectedPageUid = page.uid;
       } else {
@@ -939,29 +964,56 @@
           return { detail: response.data.detail, clickTarget: response.data.clickTarget || {} };
         });
         entryUrl = resolved.profileUrl;
-        const entry = new URL(entryUrl);
-        const page = profileUrlContract.parsePersistentProfileUrl(entry.searchParams.get("target_url") || entryUrl);
-        if (!page) throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "详情入口没有明确的最终主页");
+        detailTab = resolved.profileTab;
+        // Only the exact Author ID row above can establish this enterprise navigation.
+        enterpriseNavigationConfirmed = resolved.resolutionSource === "direct_navigation"
+          ? Boolean(detailTab?.id && (detailTab.id === tab.id || detailTab.openerTabId === tab.id))
+          : resolved.resolutionSource === "fetch_response" && !detailTab;
+        const page = profileUrlContract.parseProfileEntryUrl(entryUrl);
+        if (!page) throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH",
+          `详情入口没有明确的最终主页 [stage=entry;source=${resolved.resolutionSource === "fetch_response" ? "fetch_response" : resolved.resolutionSource === "direct_navigation" ? "direct_navigation" : "unknown"}]`);
         expectedPageUid = page.uid;
       }
       try {
-        detailTab = await chrome.tabs.create({ url: entryUrl, active: false, windowId: tab.windowId });
+        // 复用本次关联主页；仅可信入口未返回关联页面时创建本任务拥有的页。
+        if (!detailTab?.id) {
+          detailTab = await chrome.tabs.create({ url: entryUrl, active: false, windowId: tab.windowId });
+          ownsDetailTab = true;
+        }
         const ready = await waitForCompassDetailProfileTab(detailTab.id);
-        const page = profileUrlContract.parsePersistentProfileUrl(ready.url);
-        if (!page || (expectedPageUid && expectedPageUid !== page.uid)) {
-          throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "最终主页与定位结果不一致");
+        const page = profileUrlContract.parseNavigationProfileUrl(ready.url);
+        if (!page) {
+          throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "最终主页地址未通过验证 [stage=final_url]", "final_url");
+        }
+        // 罗盘入口与 Buyin 最终 UID 不要求跨系统等值；仅接受已确认目标行的关联跳转。
+        // 达人号、未知归属页仍使用原校验；读取期间的主页一致性检查也保留。
+        if (expectedPageUid !== page.uid
+          && !(expected.targetKind === "enterprise" && enterpriseNavigationConfirmed)) {
+          throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "最终主页与定位结果不一致 [stage=final_identity]", "final_identity");
         }
         await ensureCollectorContentScript(ready);
-        const response = await sendTabMessage(ready.id, { type: "BUYIN_PROFILE_METADATA_READ", payload: { expectedPageUid: page.uid } });
+        let response;
+        for (let attempt = 0; attempt < 21; attempt += 1) {
+          const current = await chrome.tabs.get(ready.id);
+          if (profileUrlContract.parseNavigationProfileUrl(current?.url)?.uid !== page.uid) {
+            throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "等待资料期间主页发生变化", "metadata_identity");
+          }
+          response = await sendTabMessage(ready.id, { type: "BUYIN_PROFILE_METADATA_READ",
+            payload: { expectedPageUid: page.uid, requireAvatar: true } });
+          if (response?.ok || response?.code !== "PROFILE_METADATA_NOT_READY" || attempt === 20) break;
+          await wait(500);
+        }
         if (!response?.ok) throw reject(response?.code || "PROFILE_METADATA_NOT_READY", response?.error || "主页资料未加载");
         const metadata = response.data || {};
-        if (metadata.pageUid !== page.uid || metadata.profileUrl !== page.profileUrl) {
-          throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "资料读取期间主页发生变化");
+        const afterRead = await chrome.tabs.get(ready.id);
+        if (metadata.pageUid !== page.uid || metadata.profileUrl !== page.profileUrl
+          || profileUrlContract.parseNavigationProfileUrl(afterRead?.url)?.uid !== page.uid) {
+          throw reject("PROFILE_CONFIRMATION_PAGE_MISMATCH", "资料读取期间主页发生变化 [stage=metadata_identity]", "metadata_identity");
         }
         return { ...metadata, targetKind: expected.targetKind, canonicalPlatformUid: expected.canonicalPlatformUid,
           douyinAccountId: expected.targetKind === "creator" ? expected.canonicalPlatformUid : "" };
       } finally {
-        if (detailTab?.id) await chrome.tabs.remove(detailTab.id).catch(() => {});
+        if (ownsDetailTab && detailTab?.id) await chrome.tabs.remove(detailTab.id).catch(() => {});
       }
     }
 
@@ -969,22 +1021,35 @@
       const target = collectorTaskTarget(task);
       const saved = target.confirmedProfile;
       const expected = profileUrlContract?.parsePersistentProfileUrl(saved?.profileUrl);
+      // Claimed task snapshots carry the target identity in douyinAccountId (also for enterprise Author IDs).
+      // Accept the explicit canonical field where present, but never accept conflicting identities.
+      const targetIdentity = target.canonicalPlatformUid || target.douyinAccountId;
+      const conflictingIdentity = target.canonicalPlatformUid && target.douyinAccountId
+        && target.canonicalPlatformUid !== target.douyinAccountId;
       const fail = (code, message) => ({ failure: { status: "failed", errorCode: code, errorMessage: message } });
       if (!expected || !saved.profileUid || !saved.canonicalPlatformUid
-        || saved.targetKind !== target.targetKind || saved.canonicalPlatformUid !== target.canonicalPlatformUid) {
+        || conflictingIdentity || saved.targetKind !== target.targetKind || saved.canonicalPlatformUid !== targetIdentity) {
         return fail("PROFILE_DIRECT_INVALID_SNAPSHOT", "主页资料快照无效，请更新资料后重试");
       }
       // Check the current browser URL, not the tab URL captured before navigation.
       const current = await chrome.tabs.get(tab.id);
-      if (profileUrlContract.parsePersistentProfileUrl(current.url)?.uid !== expected.uid) {
+      if (profileUrlContract.parseNavigationProfileUrl(current.url)?.uid !== expected.uid) {
         return fail("PROFILE_DIRECT_PAGE_MISMATCH", "当前页面与保存的主页不符，请更新资料");
       }
       const verifyPage = async () => {
-        const response = await sendTabMessage(tab.id, {
-          type: "BUYIN_PROFILE_METADATA_READ", payload: { expectedPageUid: expected.uid },
-        });
-        return response?.ok === true && response.data?.pageUid === expected.uid
-          && profileUrlContract.parsePersistentProfileUrl(response.data?.profileUrl)?.uid === expected.uid;
+        for (let attempt = 0; attempt <= 20; attempt++) {
+          const live = await chrome.tabs.get(tab.id);
+          if (profileUrlContract.parseNavigationProfileUrl(live?.url)?.uid !== expected.uid) return false;
+          const response = await sendTabMessage(tab.id, {
+            type: "BUYIN_PROFILE_METADATA_READ", payload: { expectedPageUid: expected.uid },
+          });
+          if (response?.ok) return response.data?.pageUid === expected.uid
+            && profileUrlContract.parsePersistentProfileUrl(response.data?.profileUrl)?.uid === expected.uid;
+          if (response?.code !== "PROFILE_METADATA_NOT_READY") return false;
+          if (attempt === 20) throw Object.assign(new Error("主页资料卡加载超时，尚未开始或完成表格采集"),
+            { code: "PROFILE_METADATA_NOT_READY" });
+          await wait(500);
+        }
       };
       if (!await verifyPage()) return fail("PROFILE_DIRECT_PAGE_MISMATCH", "主页不可用或已变化，请更新资料");
       const response = await sendTabMessage(tab.id, {

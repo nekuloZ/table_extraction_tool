@@ -23,14 +23,14 @@ const readLiveDashboardConnectionSources = () =>
     readExtensionFile("live-dashboard-connection-controller.js"),
   ].join("\n");
 
-test("数据连接抽屉支持预留、解绑、删除、打开所属会话和新建独立会话", () => {
+test("数据连接抽屉保留预留与解绑，删除交回工作台，并支持打开所属会话和新建独立会话", () => {
   const connectionSources = readLiveDashboardConnectionSources();
+  const connectionController = readExtensionFile("live-dashboard-connection-controller.js");
   const contentScript = readContentPageSources();
 
   assert.match(connectionSources, /LIVE_DASHBOARD_SOURCE_RESERVE/);
   assert.match(connectionSources, /请选择已确认的全局账号/);
   assert.match(connectionSources, /accountId: Number\(source\.accountId\)/);
-  assert.match(connectionSources, /query\.set\("connectionId"/);
   assert.match(connectionSources, /installationId: context\.installationId/);
   assert.match(connectionSources, /deviceCredential: context\.deviceCredential/);
   assert.match(contentScript, /创建会话并预留连接/);
@@ -38,15 +38,17 @@ test("数据连接抽屉支持预留、解绑、删除、打开所属会话和�
   assert.doesNotMatch(contentScript, /暂不能创建数据连接/);
   assert.match(connectionSources, /BROWSER_SESSION_CONNECTION_UNBIND/);
   assert.match(connectionSources, /BROWSER_SESSION_CONNECTION_DELETE/);
-  assert.match(connectionSources, /method: "DELETE"/);
+  assert.match(connectionController, /async function deleteLiveDashboardConnection\(\)\s*\{\s*throw new Error\("删除连接请登录工作台操作；插件仅支持解除绑定"\);/);
+  assert.doesNotMatch(connectionController, /method:\s*["']DELETE["']/);
   assert.match(connectionSources, /BROWSER_SESSION_CONNECTION_OPEN/);
   assert.match(connectionSources, /BROWSER_SESSION_CONTAINER_CREATE/);
   assert.match(connectionSources, /openContainer/);
   assert.match(contentScript, /liveDashboardSourceCreateSession/);
   assert.match(contentScript, /liveDashboardSourceUnbind/);
   assert.match(contentScript, /liveDashboardSourceDelete/);
-  assert.match(contentScript, /确定删除/);
-  assert.match(contentScript, /已有业务数据不会被删除/);
+  assert.match(contentScript, /refs\.sourceDelete\.disabled = true/);
+  assert.match(contentScript, /refs\.sourceDelete\.textContent = "删除请到工作台"/);
+  assert.doesNotMatch(contentScript, /type:\s*["']BROWSER_SESSION_CONNECTION_DELETE["']/);
   assert.match(contentScript, /liveDashboardDrawerOpenSession/);
   assert.match(contentScript, /\.drawer-header>div:first-child\{min-width:0;flex:1 1 auto\}/);
   assert.match(contentScript, /\.actions\{display:flex;flex:0 0 auto;align-items:center;gap:6px;white-space:nowrap\}/);
@@ -87,7 +89,8 @@ test("扩展清单与内容脚本声明同一版本，确保重新绑定逻辑�
   const manifest = JSON.parse(readExtensionFile("manifest.json"));
   const contentScript = readExtensionFile("content-script.js");
 
-  assert.match(contentScript, new RegExp(`BROWSER_EXTENSION_VERSION = "${manifest.version.replace(/\./g, "\\.")}"`));
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+  assert.match(contentScript, /BROWSER_EXTENSION_VERSION = chrome\.runtime\.getManifest\(\)\.version/);
 });
 
 test("账号会话打开已绑定网址，侧边抽屉覆盖平台内所有业务页", () => {

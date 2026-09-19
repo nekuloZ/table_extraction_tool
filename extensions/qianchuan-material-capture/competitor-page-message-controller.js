@@ -40,7 +40,7 @@
           if (!isBuyinDarenProfilePage() || isBuyinLoginPage() || isBuyinAccessDenied() || isBuyinWorkbenchMismatch()) {
             throw Object.assign(new Error("当前页面不可确认达人资料"), { code: "PROFILE_PAGE_UNAVAILABLE" });
           }
-          sendResponse({ ok: true, data: readBuyinProfileMetadata(message.payload?.expectedPageUid) });
+          sendResponse({ ok: true, data: readBuyinProfileMetadata(message.payload?.expectedPageUid, message.payload?.requireAvatar === true) });
         } catch (error) {
           sendResponse({ ok: false, error: error.message, code: error.code || "PROFILE_METADATA_NOT_READY" });
         }

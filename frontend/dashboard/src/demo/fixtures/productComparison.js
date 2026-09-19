@@ -33,20 +33,53 @@ function identity(value) {
 export function buildDemoProductChains(scope) {
   const data = identity(buildDemoComparisonChains({ ...scope, roomId: 3 }));
   const hasData = included(scope);
-  const period = (summary) => {
+  const period = (summary, businessDate, idOffset = 0) => {
+    // Explicit synthetic response shape, not a second implementation of statistics.
+    const accounts = hasData ? data.accounts.map(account => ({ ...account, ...GROUP,
+      dates: account.dates.map(date => ({ ...date, businessDate,
+        chains: date.chains.map(chain => {
+          const hostSessions = chain.hostSessions.map(host => ({ ...host,
+            sheets: host.sheets.map(sheet => ({ ...sheet, ...GROUP, businessDate, inScope: true,
+              sourceSheetId: sheet.sourceSheetId + idOffset,
+              topologyLiveSheetId: sheet.sourceSheetId + idOffset,
+              predecessorLiveSheetId: sheet.predecessorSheetId == null ? null : sheet.predecessorSheetId + idOffset,
+              timeEvidenceStatus: "verified", timeEvidenceSource: "recorded_data_sheet" })),
+          }));
+          return { ...chain, ...GROUP, businessDate, chainId: chain.chainId + ":" + businessDate,
+            hostSessions, segments: hostSessions.flatMap(host => host.sheets) };
+        }),
+      })),
+    })) : [];
+    const chains = accounts.flatMap(account => account.dates.flatMap(date => date.chains));
+    const segments = chains.flatMap(chain => chain.segments);
+    const sourceSheetIds = segments.map(sheet => sheet.sourceSheetId);
+    const accountTotals = hasData ? summary.accountTotals.map(row => ({ ...row, ...GROUP,
+      sourceSheetIds, chainIds: chains.map(chain => chain.chainId) })) : [];
+    const streamerTotals = chains.flatMap(chain => chain.hostSessions.map(host => ({
+      productId: GROUP.productId, groupKey: `${GROUP.productId}:streamer:${host.streamerId}`,
+      streamerId: host.streamerId, hostName: host.hostName, identityStatus: "resolved",
+      durationMinutes: host.endMinute - host.startMinute, metrics: host.metrics,
+      sourceSheetIds: host.sheets.map(sheet => sheet.sourceSheetId),
+      statisticSourceSheetIds: host.sheets.map(sheet => sheet.sourceSheetId),
+      chainIds: [chain.chainId], coverage: { included: host.sheets.length },
+    })));
     const rangeTotal = hasData ? { ...summary.roomTotal, accountCount: 1 }
       : { metrics: {}, chainCount: 0, durationMinutes: 0, accountCount: 0 };
     return {
-      rangeTotal,
-      productTotals: hasData ? [{ ...rangeTotal, productId: GROUP.productId }] : [],
-      accountTotals: hasData ? summary.accountTotals.map(row => ({ ...row, ...GROUP })) : [],
+      accounts,
+      summary: { rangeTotal,
+        productTotals: hasData ? [{ ...rangeTotal, productId: GROUP.productId }] : [], accountTotals },
+      analysis: { version: 1, appliedFilters: { active: false }, sourceSheetIds,
+        statisticSourceSheetIds: sourceSheetIds, streamerTotals,
+        dailyAccountTotals: accountTotals.map(row => ({ ...row, businessDate, groupKey: row.groupKey + ":" + businessDate })),
+        dailyStreamerTotals: streamerTotals.map(row => ({ ...row, businessDate, groupKey: row.groupKey + ":" + businessDate })),
+      },
     };
   };
   return {
     ...data, roomId: null, products: DEMO_OPERATING_PRODUCTS,
-    summary: period(data.summary),
-    baseline: { ...data.baseline, roomId: null, summary: period(data.baseline.summary) },
-    accounts: hasData ? data.accounts.map(row => ({ ...row, ...GROUP })) : [],
+    ...period(data.summary, data.endDate),
+    baseline: { ...data.baseline, roomId: null, ...period(data.baseline.summary, data.baseline.endDate, 100) },
     comparison: {
       rangeTotal: hasData ? data.comparison.roomTotal : null,
       productTotals: hasData ? [{ ...data.comparison.roomTotal, productId: GROUP.productId }] : [],

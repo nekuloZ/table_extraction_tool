@@ -1,7 +1,7 @@
 const express = require("express");
 const { notifyMutation } = require("../collaboration/route-mutation");
 
-function createQianchuanMaterialsRouter({ service, captureService = null, collaboration = null }) {
+function createQianchuanMaterialsRouter({ service, captureService = null, collaboration = null, uploadAccess }) {
   const router = express.Router();
 
   async function notify(req, data, operation, resourceId) {
@@ -71,7 +71,10 @@ function createQianchuanMaterialsRouter({ service, captureService = null, collab
 
   router.post("/import", async (req, res, next) => {
     try {
-      const result = await service.importMaterials(req.body || {});
+      if (!uploadAccess) throw Object.assign(new Error("采集上传鉴权未配置"), { status: 503 });
+      const auth = await uploadAccess.authenticate(req.headers);
+      res.set("Cache-Control", "no-store");
+      const result = await uploadAccess.importMaterials(req.body || {}, auth);
       await notify(req, result, "import", req.body?.qianchuanDataSheetId);
       res.status(201).json({ data: result });
     } catch (error) {

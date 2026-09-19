@@ -1,5 +1,6 @@
 appId: com.jarvis.live-workbench.collector
 productName: 直播工作台采集终端
+afterPack: scripts/verify-collector-profile-package.js
 directories:
   output: dist/collector
 files:

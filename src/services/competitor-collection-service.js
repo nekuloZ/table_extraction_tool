@@ -515,7 +515,11 @@ function createCompetitorCollectionService({
       return serializeIdentityLookup(saved);
     },
 
-    async getPlatformCategoryCatalogStatus() {
+    async getPlatformCategoryCatalogStatus(input = {}) {
+      await browserSessionContainerService.getAuthorizedTerminalDeviceContext({
+        deviceId: input.deviceId || input.installationId,
+        deviceCredential: input.deviceCredential,
+      });
       if (typeof repository.getLatestPlatformCategoryCatalog !== "function") {
         throw collectionError("服务端尚不支持平台类目目录", 503);
       }

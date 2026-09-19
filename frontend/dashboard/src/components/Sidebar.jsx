@@ -14,9 +14,12 @@ import {
   PanelRight,
   Sun,
   Moon,
+  LogOut,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { employeeAuthEnabled } from "../auth/employeeFetch";
+import { loginDestination } from "../auth/employeeSession";
 import {
   createDrawerInteractionController,
   focusMainAfterNavigation,
@@ -300,6 +303,17 @@ export function Sidebar({
               : "items-center justify-end gap-1"
           )}
         >
+          {employeeAuthEnabled() && (
+            <a
+              href={'/login?' + new URLSearchParams({ returnPath: loginDestination(location.pathname + location.search + location.hash) })}
+              className="flex h-11 min-w-11 items-center justify-center gap-2 rounded-md px-2 text-sm text-ed-ink-soft hover:bg-ed-surface-soft hover:text-ed-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus"
+              aria-label="登录与退出"
+              title="登录与退出"
+            >
+              <LogOut className="h-5 w-5 shrink-0" aria-hidden="true" />
+              {!collapsed && <span className="whitespace-nowrap">登录与退出</span>}
+            </a>
+          )}
           <button
             type="button"
             onClick={onToggleCollapse}

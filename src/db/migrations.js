@@ -1,4 +1,6 @@
 const { flattenMigrationGroups } = require("./migration-groups");
+const { EMPLOYEE_AUTH_MIGRATIONS } = require("./employee-auth-migrations");
+const { CAPTURE_EXECUTOR_AUTH_MIGRATIONS } = require("./capture-executor-auth-migrations");
 const { SCHEDULE_SHEET_SYNC_MIGRATIONS } = require("./schedule-sheet-sync-migrations");
 const QUICK_REPLIES_SEED = require("./quick-replies-seed.json");
 
@@ -5241,6 +5243,13 @@ const COMPETITOR_AVATAR_STORAGE_MIGRATIONS = [
      ADD COLUMN IF NOT EXISTS avatar_content_type TEXT`,
 ];
 
+// Snapshot attribution: no backfill or cascading dependency on the employee row.
+const COLLABORATION_EMPLOYEE_AUDIT_MIGRATIONS = [
+  `ALTER TABLE collaboration_audit
+     ADD COLUMN IF NOT EXISTS employee_user_id BIGINT CHECK (employee_user_id > 0),
+     ADD COLUMN IF NOT EXISTS employee_name TEXT CHECK (char_length(employee_name) <= 200)`,
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
@@ -5268,6 +5277,9 @@ const MIGRATION_GROUPS = [
   { name: "competitor_profile_metadata", migrations: COMPETITOR_PROFILE_METADATA_MIGRATIONS },
   { name: "competitor_profile_confirmation", migrations: COMPETITOR_PROFILE_CONFIRMATION_MIGRATIONS },
   { name: "competitor_avatar_storage", migrations: COMPETITOR_AVATAR_STORAGE_MIGRATIONS },
+  { name: "employee_auth", migrations: EMPLOYEE_AUTH_MIGRATIONS },
+  { name: "capture_executor_auth", migrations: CAPTURE_EXECUTOR_AUTH_MIGRATIONS },
+  { name: "collaboration_employee_audit", migrations: COLLABORATION_EMPLOYEE_AUDIT_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);
