@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ImagePlus, Image, RefreshCw } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp, ImagePlus, Image, RefreshCw } from 'lucide-react';
 import { api } from '@/api';
 import { ImageDialog } from '@/live-data/components/ImageDialog';
 import { backupScopeKey } from './screenshotBackupModel';
@@ -57,10 +57,17 @@ export function ScreenshotBackupPanel({ apiBase, sheet, queue, disabled = false,
   const panel = useRef(null);
   const [message, setMessage] = useState(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [expanded, setExpanded] = useState(true);
+  const bodyId = useId();
   const scope = backupScopeKey(apiBase, sheet.id);
   const savedRevision = queue.items.filter(item => item.scope === scope && item.state === 'saved').map(item => item.requestId).join(',');
-  useEffect(() => { setMessage(null); setHistoryOpen(false); }, [scope]);
-  const receive = files => { const errors = queue.enqueue(files, sheet); setMessage(errors.join('；') || null); };
+  const queueFeedback = ['uploading', 'queued', 'failed', 'unknown'].map(state => {
+    const count = queue.items.filter(item => item.state === state).length;
+    return count ? `${labels[state]} ${count} 张` : null;
+  }).filter(Boolean);
+  if (queue.items.some(item => item.refreshError)) queueFeedback.push('备份数量刷新失败');
+  useEffect(() => { setMessage(null); setHistoryOpen(false); setExpanded(true); }, [scope]);
+  const receive = files => { setExpanded(true); const errors = queue.enqueue(files, sheet); setMessage(errors.join('；') || null); };
   useEffect(() => {
     if (disabled || !active) return;
     const paste = event => {
@@ -68,8 +75,8 @@ export function ScreenshotBackupPanel({ apiBase, sheet, queue, disabled = false,
       if (!panel.current?.getClientRects().length || document.querySelector('[role="dialog"]')) return;
       if (event.defaultPrevented || target?.closest?.('input,textarea,[contenteditable]:not([contenteditable="false"]),[role="dialog"]')) return;
       if (target?.closest?.('[data-ocr-supplement]')) return;
-      // The existing OCR surface retains its own paste action while open.
-      if (document.querySelector('[data-ocr-supplement]') && !panel.current?.contains(target)) return;
+      // Only a visible OCR surface owns body paste; collapsed history keeps its draft mounted.
+      if ([...document.querySelectorAll('[data-ocr-supplement]')].some(node => node.getClientRects().length) && !panel.current?.contains(target)) return;
       const files = [...(event.clipboardData?.files || [])].filter(file => file.type.startsWith('image/'));
       if (!files.length) return;
       event.preventDefault(); receive(files);
@@ -80,13 +87,21 @@ export function ScreenshotBackupPanel({ apiBase, sheet, queue, disabled = false,
   return <section ref={panel} tabIndex={0} data-backup-scope={scope} aria-label="截图备份" className="screenshot-backup-panel min-w-0 rounded-lg border border-ed-border bg-ed-surface-soft p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ed-focus">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div><h3 className="text-sm font-bold text-ed-ink">截图备份</h3><ScreenshotBackupStatus summary={queue.summaryFor(sheet)} /></div>
-      <button type="button" className={buttonClass} disabled={disabled} onClick={() => input.current?.click()}><ImagePlus size={16} />选择截图</button>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={buttonClass} disabled={disabled} onClick={() => input.current?.click()}><ImagePlus size={16} />选择截图</button>
+        <button type="button" className={buttonClass} data-backup-toggle aria-expanded={expanded} aria-controls={bodyId} onClick={() => setExpanded(value => !value)}>
+          {expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}{expanded ? '收起备份' : '展开备份'}
+        </button>
+      </div>
       <input ref={input} type="file" accept="image/png,image/jpeg" multiple className="sr-only" tabIndex={-1} aria-label="选择备份截图文件" disabled={disabled}
         onChange={event => { receive([...event.target.files]); event.target.value = ''; }} />
     </div>
+    {message ? <p role="alert" className="mt-2 text-sm text-ed-danger">{message}</p> : null}
+    {!expanded && queueFeedback.length ? <p role="status" data-backup-queue-summary className="mt-2 break-words text-sm text-ed-warning">本页队列：{queueFeedback.join('；')}。展开备份查看详情。</p> : null}
+    {/* Keep history/OCR mounted so collapsing cannot discard an unfinished review. */}
+    <div id={bodyId} hidden={!expanded} data-backup-body>
     <p className="mt-2 text-xs text-ed-muted">{disabled ? '本单只读，可查看已备份原图。' : '粘贴截图即可备份，也可连续选择多张。只保存原图，不识别、不改变数据。'}</p>
     <p className="mt-1 break-words text-xs text-ed-muted">当前归属：{apiBase.includes('qianchuan') ? '千川' : '直播'} · {sheet.businessDate} · {sheet.accountName} · {sheet.hostName} · #{sheet.id}</p>
-    {message ? <p role="alert" className="mt-2 text-sm text-ed-danger">{message}</p> : null}
     <ul aria-live="polite" aria-relevant="additions text" className="mt-2 divide-y divide-ed-border">
       {queue.items.map(item => <li key={item.requestId} data-backup-job={item.requestId} data-state={item.state} className="flex flex-wrap items-center gap-2 py-2">
         {item.previewUrl ? <img src={item.previewUrl} alt="待备份截图缩略图" className="h-12 w-16 shrink-0 object-contain" /> : <Image size={18} className="shrink-0 text-ed-success" aria-hidden="true" />}
@@ -103,5 +118,6 @@ export function ScreenshotBackupPanel({ apiBase, sheet, queue, disabled = false,
     {queue.summaryFor(sheet).stale ? <button type="button" className={`${buttonClass} mt-2`} onClick={() => void queue.refresh().catch(error => setMessage(error.message))}>刷新备份数量</button> : null}
     <button type="button" className={`${buttonClass} mt-2`} aria-expanded={historyOpen} onClick={() => setHistoryOpen(value => !value)}>{historyOpen ? '收起历史截图' : '查看历史截图'}</button>
     {historyOpen ? <BackupHistory key={scope} scope={scope} savedRevision={savedRevision} ocr={ocr} /> : null}
+    </div>
   </section>;
 }

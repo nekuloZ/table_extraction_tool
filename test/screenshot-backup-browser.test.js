@@ -24,14 +24,14 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
       const sheet = {id:11,businessDate:'2026-09-20',accountName:'水泵',hostName:'英子',startMinute:180,endMinute:420,status:'pending',screenshotBackup:{state:'known',count:2}};
       const short = {...sheet,id:12,hostName:'短场次',startMinute:420,endMinute:435,screenshotBackup:{state:'unknown',count:null}};
       const refreshDay = async () => { window.refreshCount = (window.refreshCount || 0)+1; if(window.refreshHook) return window.refreshHook(); if(window.failRefresh) return {ok:false}; return {ok:true}; };
-      function Harness({apiBase, selected = sheet, disabled = false}) {
+      function Harness({apiBase, selected = sheet, disabled = false, ocr}) {
         const queue = useScreenshotBackups({apiBase,businessDate:selected.businessDate,refreshDay});
         window.queue = queue; window.selected = selected;
         return <main className="mx-auto min-w-0 max-w-5xl space-y-4 p-4">
           <ScreenshotBackupLeaveGuard pending={queue.pending}/><Link id="leave" to="/other">离开模块</Link>
           <AccountSheetTimeline businessDate={selected.businessDate} rows={[{accountKey:'a',accountName:'水泵',sheets:[selected,short]}]} selectedId={selected.id}/>
           <input id="text" aria-label="文字输入"/>
-          <ScreenshotBackupPanel apiBase={apiBase} sheet={selected} queue={queue} disabled={disabled}/>
+          <ScreenshotBackupPanel apiBase={apiBase} sheet={selected} queue={queue} disabled={disabled} ocr={ocr}/>
         </main>;
       }
       const router = createMemoryRouter([{path:'/',element:<Harness apiBase='/api/live-data-sheets'/>},{path:'/other',element:<p>已离开</p>}]);
@@ -97,6 +97,97 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
   const capture = async (page, name) => { if(process.env.BACKUP_VISUAL_DIR) {fs.mkdirSync(process.env.BACKUP_VISUAL_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.BACKUP_VISUAL_DIR,`${name}.png`),fullPage:true})} };
   const clickText = (page,text) => page.evaluate(text=>[...document.querySelectorAll('button')].find(x=>x.textContent===text)?.click(),text);
   try {
+    for (const domain of ['live','qianchuan']) await t.test(`${domain}: collapse preserves OCR draft and history; paste reopens without duplicate uploads`, async()=>{
+      const {page,requests,errors}=await fixture();
+      try {
+        await page.evaluate(domain=>{
+          window.ocrCalls=0;window.submits=0;
+          mount({apiBase:'/api/'+domain+'-data-sheets',ocr:{
+            fields:[{key:'gmv',label:'成交金额',acceptsInput:true}],
+            onPrepareSaved:async id=>{ocrCalls++;return {id:41,snapshotId:id,basePatch:{gmv:123}}},
+            onSubmit:async()=>{submits++;return {candidateCreated:true,inputVersionId:42}},
+          }});
+        },domain);
+        assert.equal(await page.$eval('[data-backup-toggle]',el=>el.getAttribute('aria-expanded')),'true');
+        await clickText(page,'查看历史截图');await page.waitForSelector('[data-backup-history] li');
+        await clickText(page,'OCR 补数据');await clickText(page,'识别这张截图');
+        await page.waitForSelector('[data-ocr-field]');
+        await page.click('[data-ocr-field] input[type="checkbox"]');
+        await page.focus('[aria-label="成交金额本次值"]');
+        await page.keyboard.down('Control');await page.keyboard.press('KeyA');await page.keyboard.up('Control');
+        await page.keyboard.type('456');
+        const reads=requests.filter(row=>row.method==='GET'&&row.path.endsWith('/screenshot-backups')).length;
+        await page.focus('[data-backup-toggle]');await page.keyboard.press('Enter');
+        assert.deepEqual(await page.evaluate(()=>{
+          const button=document.querySelector('[data-backup-toggle]');
+          const body=document.getElementById(button.getAttribute('aria-controls'));
+          return {expanded:button.getAttribute('aria-expanded'),hidden:body.hidden,rects:body.getClientRects().length,
+            status:!!document.querySelector('[data-backup-scope] .screenshot-backup-status').getClientRects().length};
+        }),{expanded:'false',hidden:true,rects:0,status:true});
+        await page.keyboard.press('Space');
+        assert.equal(await page.$eval('[aria-label="成交金额本次值"]',el=>el.value),'456');
+        assert.equal(await page.$eval('[data-ocr-field] input[type="checkbox"]',el=>el.checked),true);
+        assert.equal(requests.filter(row=>row.method==='GET'&&row.path.endsWith('/screenshot-backups')).length,reads);
+        assert.deepEqual(await page.evaluate(()=>[ocrCalls,submits]),[1,0]);
+        await clickText(page,'收起备份');
+        assert.equal(await page.evaluate(()=>paste()),true,'hidden history OCR must not steal backup paste');
+        await settled(page);
+        assert.equal(await page.$eval('[data-backup-toggle]',el=>el.getAttribute('aria-expanded')),'true');
+        assert.equal(requests.filter(row=>row.method==='POST').length,1);
+        assert.equal(await page.$eval('[aria-label="成交金额本次值"]',el=>el.value),'456');
+        await clickText(page,'收起备份');
+        await page.evaluate(domain=>mount({apiBase:'/api/'+domain+'-data-sheets',selected:{...sheet,id:22}}),domain);
+        await page.waitForFunction(()=>document.querySelector('[data-backup-toggle]')?.getAttribute('aria-expanded')==='true');
+        assert.equal(await page.$('[data-backup-history]'),null);
+        assert.deepEqual(errors,[]);
+      } finally {await page.close()}
+    });
+    await t.test('collapsed file selection reopens; refresh failure and validation stay visible',async()=>{
+      const {page,requests}=await fixture();
+      try {
+        await clickText(page,'收起备份');
+        await page.evaluate(()=>{
+          window.failRefresh=true;
+          const data=new DataTransfer();data.items.add(new File(['png'],'selected.png',{type:'image/png'}));
+          const input=document.querySelector('[aria-label="选择备份截图文件"]');
+          input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+        });
+        await settled(page);
+        assert.equal(await page.$eval('[data-backup-toggle]',el=>el.getAttribute('aria-expanded')),'true');
+        assert.equal(requests.filter(row=>row.method==='POST').length,1);
+        await page.waitForFunction(()=>queue.items[0].refreshError);
+        await clickText(page,'收起备份');
+        assert.match(await page.$eval('[data-backup-queue-summary]',el=>el.innerText),/备份数量刷新失败/);
+        await clickText(page,'展开备份');
+        await page.evaluate(()=>{
+          const data=new DataTransfer();data.items.add(new File(['gif'],'invalid.gif',{type:'image/gif'}));
+          const input=document.querySelector('[aria-label="选择备份截图文件"]');
+          input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+        });
+        await clickText(page,'收起备份');
+        assert.match(await page.$eval('[data-backup-scope] > [role="alert"]',el=>el.innerText),/PNG/);
+        await page.evaluate(()=>mount({apiBase:'/api/live-data-sheets',disabled:true}));
+        await clickText(page,'展开备份');
+        assert.equal(await page.$eval('[data-backup-toggle]',el=>el.getAttribute('aria-expanded')),'true');
+        assert.equal(await page.evaluate(()=>paste()),false);
+        assert.equal(requests.filter(row=>row.method==='POST').length,1);
+      } finally {await page.close()}
+    });
+    for (const [status,label] of [[400,'保存失败'],[503,'保存结果未知']]) await t.test(`collapsed upload continues and shows ${label}`,async()=>{
+      let release,reached;
+      const gate=new Promise(r=>release=r),arrived=new Promise(r=>reached=r);
+      const {page,requests}=await fixture({before:row=>{if(row.method==='POST'){reached();return gate}},reply:row=>row.method==='POST'?{status,body:{error:'test failure'}}:null});
+      try {
+        await page.evaluate(()=>enqueue(2));await arrived;
+        await clickText(page,'收起备份');
+        assert.match(await page.$eval('[data-backup-queue-summary]',el=>el.innerText),/正在保存.*1.*等待上传.*1/);
+        release();await settled(page);
+        assert.match(await page.$eval('[data-backup-queue-summary]',el=>el.innerText),new RegExp(label+'.*2'));
+        assert.equal(await page.$eval('[data-backup-toggle]',el=>el.getAttribute('aria-expanded')),'false');
+        assert.equal(requests.filter(row=>row.method==='POST').length,2);
+        await capture(page,`collapsed-${status}`);
+      } finally {release();await page.close()}
+    });
     for (const domain of ['live','qianchuan']) await t.test(`${domain}: serial multi-image upload freezes destination and releases files`, async()=>{
       let release, reached;
       const gate=new Promise(r=>release=r), arrived=new Promise(r=>reached=r);
@@ -276,6 +367,15 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
         assert.ok(geometry.badges.every(x=>x.width<=x.parent),JSON.stringify(geometry));
         assert.ok(geometry.buttons.every(x=>x>=44));
         if(output)await page.screenshot({path:path.join(output,`${theme}-${label}.png`),fullPage:true});
+        await clickText(page,'收起备份');
+        const collapsed=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,
+          body:document.querySelector('[data-backup-body]').getClientRects().length,
+          buttons:[...document.querySelectorAll('.screenshot-backup-panel button')].filter(el=>el.getClientRects().length).map(el=>el.getBoundingClientRect().height)}));
+        assert.equal(collapsed.body,0);
+        assert.ok(collapsed.scroll<=collapsed.width+1,JSON.stringify(collapsed));
+        assert.ok(collapsed.buttons.every(height=>height>=44));
+        await capture(page,`${theme}-${label}-collapsed`);
+        await clickText(page,'展开备份');
       }
       assert.deepEqual(errors,[]);await page.close();
     });
