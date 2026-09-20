@@ -4,6 +4,22 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const root = path.join(__dirname, "../frontend/dashboard/src");
+
+test("排班页移除飞书表格预览入口，保留发送排班、记录和复制动作", () => {
+  const toolbar = fs.readFileSync(path.join(root, "schedule/components/ScheduleToolbar.jsx"), "utf8");
+  const view = fs.readFileSync(path.join(root, "views/ScheduleView.jsx"), "utf8");
+  assert.doesNotMatch(toolbar, /同步飞书|onOpenSheetSync|sheetSyncDisabled/);
+  assert.doesNotMatch(view, /ScheduleSheetSyncDrawer|sheetSyncScope|setSheetSyncScope|onOpenSheetSync|sheetSyncDisabled/);
+  assert.match(toolbar, /onClick=\{onOpenShare\}/);
+  assert.match(toolbar, /发送排班/);
+  assert.match(toolbar, /onClick=\{onOpenShareRecords\}/);
+  assert.match(toolbar, /发送记录/);
+  assert.match(view, /onOpenShare=\{openShareConfirm\}/);
+  assert.match(view, /<ScheduleShareRecordsDrawer/);
+  assert.match(view, /useScheduleActions\(/);
+  assert.match(view, /handleContextCopy/);
+  assert.match(view, /handleContextPaste/);
+});
 test("按天只选当天可写排班，按开播时间排序，不混入其他日期", async () => {
   const { sheetSyncDayItems } = await import(pathToFileURL(path.join(root, "schedule/sheetSyncPreviewModel.js")));
   const item = (id, date, time, eligibility = "eligible") => ({ scheduleId: id, eligibility, fingerprint: "hash", operationId: "uuid", draft: { values: { date, timeRange: time } } });

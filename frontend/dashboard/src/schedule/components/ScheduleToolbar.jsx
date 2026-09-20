@@ -24,8 +24,6 @@ export function ScheduleToolbar({
   onOpenHelp,
   onOpenRoomSettings,
   onOpenExport,
-  onOpenSheetSync,
-  sheetSyncDisabled,
   onOpenShare,
   onOpenShareRecords,
   onOpenAccounts,
@@ -132,9 +130,6 @@ export function ScheduleToolbar({
           icon={Send}
         >
           {sharingSchedule ? "创建记录中…" : "发送排班"}
-        </Button>
-        <Button variant="secondary" onClick={onOpenSheetSync} disabled={sheetSyncDisabled} icon={Table2}>
-          同步飞书 · 预览
         </Button>
         <Button variant="secondary" onClick={onOpenShareRecords} icon={History}>
           发送记录
