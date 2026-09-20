@@ -228,7 +228,7 @@ test("real browser: compiled page, scoped requests, pinned sorting, drawer, resp
   assert.equal(await page.$('[data-testid="benchmark-result"]'),null,"first load failure is not empty success");
   failure=false;
 
-  const output=path.join(__dirname,"../output/account-benchmark-frontend");
+  const output=path.join(__dirname,"../.runtime/account-benchmark-frontend");
   fs.mkdirSync(output,{recursive:true});
   await page.goto(route.replace("7,8","7"),{waitUntil:"networkidle0"});
   await waitData();
