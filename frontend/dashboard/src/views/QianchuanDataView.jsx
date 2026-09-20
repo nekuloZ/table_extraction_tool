@@ -10,6 +10,7 @@ import { replaceSheetDomainContext, sheetDeepLink } from "@/hooks/sheetDeepLink"
 import { SheetWeekGrid } from "@/components/SheetWeekGrid";
 import { SheetWorkbenchView, SheetScopeTabPills } from "@/components/SheetWorkbenchView";
 import { AccountSheetTimeline } from "@/sheets/AccountSheetTimeline";
+import { useScreenshotBackups, ScreenshotBackupLeaveGuard } from '@/sheets/useScreenshotBackups';
 import {
   buildSheetWeekAccountTabs,
   filterSheetWeekByAccount,
@@ -59,6 +60,7 @@ export function QianchuanDataView() {
     remotePending,
     applyPending,
   } = useQianchuanSheets(selectedDate);
+  const screenshotBackups = useScreenshotBackups({ apiBase: '/api/qianchuan-data-sheets', businessDate: selectedDate, refreshDay: refresh });
   const sheetReview = useSheetReview({
     apiBase: "/api/qianchuan-data-sheets",
     selectedSheet,
@@ -190,10 +192,12 @@ export function QianchuanDataView() {
 
   const handleDayAccountSheetSelect = useCallback(
     (sheet) => {
+      // The timeline spans all rooms; refresh preserves selection within this room.
+      setSelectedRoom(sheet.roomName || "");
       setSelectedAccountKey(accountKeyOf(sheet));
       handleSheetSelect(sheet.id);
     },
-    [handleSheetSelect]
+    [handleSheetSelect, setSelectedRoom]
   );
 
   const handleMobileBack = () => {
@@ -248,6 +252,7 @@ export function QianchuanDataView() {
 
   return (
     <Layout>
+      <ScreenshotBackupLeaveGuard pending={screenshotBackups.pending} />
       <SheetWorkbenchView
         pageFlow={!isWeekView}
         header={{
@@ -297,6 +302,7 @@ export function QianchuanDataView() {
           <AccountSheetTimeline
             businessDate={selectedDate}
             rows={accountTimelineRows}
+            backupSummaryFor={screenshotBackups.summaryFor}
             selectedId={selectedId}
             onSelectSheet={handleDayAccountSheetSelect}
             statusMeta={QIANCHUAN_STATUS_META}
@@ -323,11 +329,15 @@ export function QianchuanDataView() {
             <div className="flex min-h-[40rem] flex-1 flex-col overflow-visible rounded-lg border border-ed-border bg-ed-surface md:min-h-0">
               <SheetDetail
                 sheet={sheetReview.reviewSheet}
+                backup={selectedSheet ? { apiBase: '/api/qianchuan-data-sheets', sheet: selectedSheet, queue: screenshotBackups } : null}
                 navigation={navigation}
                 review={sheetReview.review}
                 targetCandidateId={Number(selectedId) === initialDeepLink.sheetId ? initialDeepLink.candidateId : null}
                 reviewLoading={sheetReview.reviewLoading}
+                reviewError={sheetReview.reviewError}
+                onReviewRetry={sheetReview.refreshReview}
                 onPrepareOcr={sheetReview.prepareOcr}
+                onPrepareSavedOcr={sheetReview.prepareSavedOcr}
                 onSubmitOcr={sheetReview.submitOcr}
                 onSubmitManual={sheetReview.submitManual}
                 onAdoptCandidate={sheetReview.adoptCandidate}

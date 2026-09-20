@@ -162,6 +162,25 @@ function createQianchuanDataSheetsRouter({
     }
   });
 
+  router.get('/:id/screenshot-backups', async (req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      res.json({ data: await service.listScreenshotBackups(req.params.id, {
+        requestId: req.query.requestId, beforeId: req.query.beforeId ?? null, limit: req.query.limit ?? 30,
+      }) });
+    } catch (error) { next(error); }
+  });
+
+  router.post('/:id/screenshot-backups', uploadLimiter, upload.single('image'), async (req, res, next) => {
+    try {
+      const data = await service.saveScreenshotBackup(req.params.id, {
+        requestId: req.body?.requestId, file: req.file, sourceIp: req.ip,
+      });
+      await notify(req, { id: Number(req.params.id) }, 'screenshot_backup_saved', ['screenshots']);
+      res.status(201).json({ data });
+    } catch (error) { next(error); }
+  });
+
   router.post(
     "/:id/ocr-previews",
     uploadLimiter,

@@ -85,6 +85,7 @@ export function SheetReviewPanel({
   actionLoading = false,
   onPrepareOcr,
   onSubmitOcr,
+  onRefreshOcr,
   onSubmitManual,
   onAdopt,
   onIgnore,
@@ -174,6 +175,7 @@ export function SheetReviewPanel({
           metricValues={review.currentVersion?.baseMetrics || review.sheet?.rawMetrics || {}}
           onPrepareOcr={onPrepareOcr}
           onSubmitOcr={onSubmitOcr}
+          onRefreshOcr={onRefreshOcr}
           onSubmitManual={onSubmitManual}
         />
       </div>

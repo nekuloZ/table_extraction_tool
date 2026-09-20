@@ -456,40 +456,54 @@ function createQianchuanDataSheetService({
         code: "SHEET_INPUT_TARGET_READ_ONLY",
       });
     }
-    if (!input.file?.buffer) throw sheetError("请选择 OCR 补录截图");
-    const contentSha256 = crypto
-      .createHash("sha256")
-      .update(input.file.buffer)
-      .digest("hex");
-    const uploaded = await snapshotService.uploadSnapshot({
-      file: input.file,
-      sourceIp: input.sourceIp,
-      businessDate: dateText(sheet.business_date || sheet.businessDate),
-      qianchuanDataSheetId: Number(sheet.id),
-      capturedAt: input.capturedAt,
-      ...(Number.isInteger(Number(sheet.room_id ?? sheet.roomId)) &&
-      Number(sheet.room_id ?? sheet.roomId) > 0
-        ? { roomId: Number(sheet.room_id ?? sheet.roomId) }
-        : {}),
-      roomName: String(sheet.room_name || sheet.roomName || ""),
-      accountName: String(sheet.account_name || sheet.accountName || ""),
-      profileType: snapshotProfileType,
-      compare: false,
-      definitions: QIANCHUAN_METRIC_DEFINITIONS,
-      retainOnOcrFailure: true,
-    });
-    const snapshot = uploaded.snapshot;
-    const details = await snapshotService.getSnapshotDetails(snapshot.id);
+    const savedImage = Object.hasOwn(input, 'snapshotId');
+    if (savedImage && input.file) throw sheetError('已存截图与新图片不能同时提交');
+    let snapshot, recognition, contentSha256;
+    if (savedImage) {
+      ({ snapshot, recognition, contentSha256 } = await snapshotService.recognizeSheetSnapshot({
+        sheetType: 'qianchuan', sheetId: sheet.id, snapshotId: input.snapshotId,
+        definitions: QIANCHUAN_METRIC_DEFINITIONS,
+      }));
+      if (!canReceiveInput(await getRequiredSheet(id))) {
+        throw sheetError('目标数据单不可写入 OCR 补录', { status: 409, code: 'SHEET_INPUT_TARGET_READ_ONLY' });
+      }
+    } else {
+      if (!input.file?.buffer) throw sheetError("请选择 OCR 补录截图");
+      contentSha256 = crypto
+        .createHash("sha256")
+        .update(input.file.buffer)
+        .digest("hex");
+      const uploaded = await snapshotService.uploadSnapshot({
+        file: input.file,
+        sourceIp: input.sourceIp,
+        businessDate: dateText(sheet.business_date || sheet.businessDate),
+        qianchuanDataSheetId: Number(sheet.id),
+        capturedAt: input.capturedAt,
+        ...(Number.isInteger(Number(sheet.room_id ?? sheet.roomId)) &&
+        Number(sheet.room_id ?? sheet.roomId) > 0
+          ? { roomId: Number(sheet.room_id ?? sheet.roomId) }
+          : {}),
+        roomName: String(sheet.room_name || sheet.roomName || ""),
+        accountName: String(sheet.account_name || sheet.accountName || ""),
+        profileType: snapshotProfileType,
+        compare: false,
+        definitions: QIANCHUAN_METRIC_DEFINITIONS,
+        retainOnOcrFailure: true,
+      });
+      snapshot = uploaded.snapshot;
+      const details = await snapshotService.getSnapshotDetails(snapshot.id);
+      recognition = { ...snapshot, ocrRaw: details.snapshot?.ocrRaw ?? null };
+    }
     const preview = await requireOcrPreviewRepository().createPreview({
       sheetType: "qianchuan",
       sheetId: sheet.id,
       snapshotId: snapshot.id,
       contentSha256,
-      basePatch: snapshot.metrics || {},
+      basePatch: recognition.metrics || {},
       sourceMetadata: {
-        ocrRaw: details.snapshot?.ocrRaw ?? null,
-        ocrStatus: snapshot.status,
-        ocrRequestId: snapshot.ocrRequestId || null,
+        ocrRaw: recognition.ocrRaw ?? null,
+        ocrStatus: recognition.status,
+        ocrRequestId: recognition.ocrRequestId || null,
         evidence: {
           objectKey: snapshot.imageObjectKey,
           mimeType: snapshot.mimeType,
@@ -1170,7 +1184,11 @@ function createQianchuanDataSheetService({
       }));
       sortSheetsByStartAndRoom(partitioned.current);
       sortSheetsByStartAndRoom(partitioned.history);
-      const sheets = partitioned.current.map(serializeSheet);
+      const backupSummaries = snapshotService?.sheetBackupSummaries
+        ? await snapshotService.sheetBackupSummaries('qianchuan', partitioned.current.map(row => Number(row.id))).catch(() => null)
+        : null;
+      const sheets = partitioned.current.map(row => ({ ...serializeSheet(row),
+        screenshotBackup: backupSummaries?.get(Number(row.id)) || { state: 'unknown', count: null } }));
       return {
         businessDate,
         sheets,
@@ -1182,6 +1200,14 @@ function createQianchuanDataSheetService({
           inputVersionRepository,
         }),
       };
+    },
+
+    saveScreenshotBackup(id, input) {
+      return snapshotService.saveSheetBackup({ ...input, sheetType: 'qianchuan', sheetId: id });
+    },
+
+    listScreenshotBackups(id, input) {
+      return snapshotService.listSheetBackups({ ...input, sheetType: 'qianchuan', sheetId: id });
     },
 
     async get(id) {

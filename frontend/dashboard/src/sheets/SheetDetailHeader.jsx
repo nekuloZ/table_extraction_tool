@@ -8,6 +8,7 @@ export function SheetDetailHeader({
   context,
   navigation = null,
   actions = null,
+  evidenceStatus = null,
 }) {
   return (
     <header className="flex min-w-0 flex-col gap-3 md:flex-row md:items-start md:justify-between">
@@ -16,6 +17,7 @@ export function SheetDetailHeader({
           <span className="text-sm font-medium text-ed-primary">{timeLabel}</span>
           <StatusPill tone={status.tone}>{status.label}</StatusPill>
           {readOnlyStatus ? <StatusPill tone="warning">{readOnlyStatus}</StatusPill> : null}
+          {evidenceStatus}
         </div>
         <h2 className="text-xl font-bold text-ed-ink md:text-2xl">{title}</h2>
         <p className="mt-1 text-sm text-ed-muted">{context}</p>

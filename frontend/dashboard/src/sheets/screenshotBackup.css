@@ -1,0 +1,14 @@
+.screenshot-backup-status { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; }
+.screenshot-backup-status svg { flex: none; }
+.screenshot-backup-status[data-backup-state="success"] { color: rgb(var(--ed-success)); }
+.screenshot-backup-status[data-backup-state="warning"] { color: rgb(var(--ed-warning)); }
+.screenshot-backup-status[data-backup-state="muted"] { color: rgb(var(--ed-muted)); }
+.backup-timeline-segment { container-type: inline-size; }
+.backup-short-label { display: none; }
+.backup-timeline-segment .screenshot-backup-status { white-space: nowrap; }
+@container (max-width: 150px) {
+  .backup-timeline-segment .backup-full-label { display: none; }
+  .backup-timeline-segment .backup-short-label { display: inline; font-variant-numeric: tabular-nums; }
+}
+.screenshot-backup-panel button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.screenshot-backup-panel button { min-height: 44px; }

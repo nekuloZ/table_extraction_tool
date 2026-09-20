@@ -1,198 +1,147 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ClipboardPaste, FileImage, Loader2, Send, Upload } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ImageDialog, SnapshotImage } from "@/live-data/components/ImageDialog";
+import { metricNumber, selectedOcrPatch, ocrSubmissionUncertain } from "./ocrSupplementModel";
+import "./ocrSupplement.css";
 
-function plainValue(value) {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value.value ?? ""
-    : value ?? "";
+// A visit owns its preview; A → B → A and different original images never share drafts.
+export function OcrSupplementFlow(props) {
+  return <OcrFlow key={`${props.scopeKey || 'current'}:${props.savedSnapshot?.id || 'upload'}`} {...props} />;
 }
 
-function updatePatchValue(patch, key, value) {
-  const current = patch[key];
-  const normalized = value === "" ? null : Number.isFinite(Number(value)) ? Number(value) : value;
-  return {
-    ...patch,
-    [key]: current && typeof current === "object" && !Array.isArray(current)
-      ? { ...current, value: normalized }
-      : normalized,
-  };
-}
-
-export function OcrSupplementFlow({
-  disabled = false,
-  fields = [],
-  onPrepare,
-  onSubmit,
-}) {
-  const fileRef = useRef(null);
+function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapshot,
+  onPrepare, onPrepareSaved, onSubmit, onRefresh }) {
+  const input = useRef(null);
+  const visit = useRef(0);
+  const busy = useRef(false);
   const [preview, setPreview] = useState(null);
-  const [draftPatch, setDraftPatch] = useState({});
-  const [preparing, setPreparing] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [draft, setDraft] = useState({});
+  const [selected, setSelected] = useState({});
+  const [phase, setPhase] = useState('idle');
   const [error, setError] = useState(null);
-  const fieldByKey = useMemo(
-    () => Object.fromEntries((fields || []).map((field) => [field.key, field])),
-    [fields]
-  );
+  const [created, setCreated] = useState(null);
+  const [uncertain, setUncertain] = useState(false);
+  const [zoom, setZoom] = useState(false);
+  useLayoutEffect(() => { visit.current++; return () => { visit.current++; }; }, []);
+  const inputFields = fields.filter(field => field.acceptsInput);
+  const locked = disabled || phase !== 'idle' || Boolean(created) || uncertain;
+  const snapshotId = preview?.snapshotId || savedSnapshot?.id;
 
-  useEffect(() => {
-    setPreview(null);
-    setDraftPatch({});
-    setError(null);
-  }, [disabled]);
-
-  const prepareFile = useCallback(async (file) => {
-    if (!file || preparing || disabled) return;
-    setPreparing(true);
-    setError(null);
+  const prepare = useCallback(async (file) => {
+    if (disabled || busy.current || (!file && !savedSnapshot)) return;
+    busy.current = true;
+    const token = visit.current;
+    setPhase('preparing'); setError(null);
     try {
-      const nextPreview = await onPrepare(file);
-      setPreview(nextPreview);
-      setDraftPatch(nextPreview?.basePatch || {});
+      const next = savedSnapshot ? await onPrepareSaved(savedSnapshot.id) : await onPrepare(file);
+      if (token !== visit.current) return;
+      if (!next?.id) throw new Error('OCR 预览未返回，请重试识别');
+      setPreview(next);
+      setDraft(Object.fromEntries(Object.entries(next.basePatch || {}).map(([key,value]) => [key,metricNumber(value) ?? ''])));
+      setSelected({});
     } catch (nextError) {
-      setError(nextError?.message || "OCR 预览生成失败");
+      if (token === visit.current) setError(nextError.message || '识别失败，原图仍保留');
     } finally {
-      setPreparing(false);
+      if (token === visit.current) { busy.current = false; setPhase('idle'); }
     }
-  }, [disabled, onPrepare, preparing]);
+  }, [disabled, savedSnapshot, onPrepare, onPrepareSaved]);
 
-  const handleFile = (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    void prepareFile(file);
-  };
-
-  const handleClipboard = async () => {
-    if (!navigator.clipboard?.read) {
-      setError("当前浏览器无法读取剪贴板，请选择截图文件");
-      return;
-    }
+  const clipboard = async () => {
+    const token = visit.current;
     try {
+      if (!navigator.clipboard?.read) throw new Error('当前浏览器无法读取剪贴板，请选择截图文件');
       const items = await navigator.clipboard.read();
       for (const item of items) {
-        const type = item.types.find((candidate) => candidate.startsWith("image/"));
+        const type = item.types.find(type => ['image/png','image/jpeg'].includes(type));
         if (!type) continue;
         const blob = await item.getType(type);
-        await prepareFile(new File([blob], "clipboard.png", { type }));
+        if (token === visit.current) await prepare(new File([blob], 'clipboard.png', {type}));
         return;
       }
-      setError("剪贴板中没有图片");
-    } catch (nextError) {
-      setError(nextError?.message || "无法读取剪贴板，请选择截图文件");
-    }
+      if (token === visit.current) setError('剪贴板中没有 PNG/JPEG 图片');
+    } catch (nextError) { if (token === visit.current) setError(nextError.message); }
   };
 
   useEffect(() => {
-    if (preview || disabled) return undefined;
-    const onPaste = (event) => {
-      const target = event.target;
-      if (target instanceof HTMLElement && target.closest("input, textarea, [contenteditable='true']")) return;
-      const file = Array.from(event.clipboardData?.files || []).find((item) =>
-        item.type.startsWith("image/")
-      );
-      if (!file) return;
-      event.preventDefault();
-      void prepareFile(file);
+    if (preview || disabled || savedSnapshot) return;
+    const onPaste = event => {
+      if (event.defaultPrevented || event.target?.closest?.('input,textarea,[contenteditable="true"],[role="dialog"]')) return;
+      const file = Array.from(event.clipboardData?.files || []).find(file => ['image/png','image/jpeg'].includes(file.type));
+      if (file) { event.preventDefault(); void prepare(file); }
     };
     document.addEventListener("paste", onPaste);
     return () => document.removeEventListener("paste", onPaste);
-  }, [disabled, prepareFile, preview]);
+  }, [preview, disabled, savedSnapshot, prepare]);
 
-  const handleSubmit = async () => {
-    if (!preview?.id || submitting || disabled) return;
-    setSubmitting(true);
-    setError(null);
+  const submit = async () => {
+    if (locked || busy.current || !preview?.id) return;
+    let basePatch;
+    try { basePatch = selectedOcrPatch(inputFields, preview.basePatch || {}, draft, selected); }
+    catch (nextError) { setError(nextError.message); return; }
+    busy.current = true;
+    const token = visit.current;
+    setPhase('submitting'); setError(null);
     try {
-      await onSubmit({ previewId: preview.id, basePatch: draftPatch });
-      setPreview(null);
-      setDraftPatch({});
+      const result = await onSubmit({previewId:preview.id, basePatch});
+      if (token !== visit.current) return;
+      if (!result?.candidateCreated) throw new Error('候选提交结果未知，请刷新候选记录核对');
+      setCreated(result);
     } catch (nextError) {
-      setError(nextError?.message || "OCR 候选提交失败");
-    } finally {
-      setSubmitting(false);
-    }
+      if (token === visit.current) {
+        setError(nextError.message || '候选提交失败');
+        setUncertain(ocrSubmissionUncertain(nextError));
+      }
+    } finally { if (token === visit.current) {busy.current = false; setPhase('idle');} }
   };
 
-  return (
-    <div className="rounded-lg border border-ed-border bg-ed-surface-soft p-3">
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/png,image/jpeg"
-        className="sr-only"
-        onChange={handleFile}
-      />
-      {!preview ? (
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-sm font-semibold text-ed-ink">OCR 人工补录 / 修正</p>
-            <p className="mt-1 text-xs text-ed-muted">粘贴或上传截图后核对 OCR 结果，再确认保存修正。</p>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={disabled || preparing}
-              onClick={() => void handleClipboard()}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <ClipboardPaste className="h-4 w-4" />粘贴截图
-            </button>
-            <button
-              type="button"
-              disabled={disabled || preparing}
-              onClick={() => fileRef.current?.click()}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {preparing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-              {preparing ? "正在识别…" : "选择截图"}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-sm font-semibold text-ed-ink">OCR 预览已就绪</p>
-              <p className="mt-0.5 text-xs text-ed-muted">可直接修改识别值；确认保存后会留下原图与修正版本。</p>
-            </div>
-            <a
-              href={`/api/snapshots/${preview.snapshotId}/image`}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-ed-primary hover:underline"
-            >
-              <FileImage className="h-3.5 w-3.5" /> 查看原图
-            </a>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {Object.keys(draftPatch).map((key) => {
-              const field = fieldByKey[key];
-              return (
-                <label key={key} className="block min-w-0 text-xs text-ed-muted">
-                  <span className="block truncate" title={field?.label || key}>{field?.label || key}</span>
-                  <input
-                    value={plainValue(draftPatch[key])}
-                    onChange={(event) => setDraftPatch((current) => updatePatchValue(current, key, event.target.value))}
-                    className="mt-1 h-9 w-full rounded-md border border-ed-border bg-ed-surface px-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
-                  />
-                </label>
-              );
-            })}
-          </div>
-          <details className="rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-xs text-ed-muted">
-            <summary className="cursor-pointer font-semibold text-ed-ink">查看 OCR 原文</summary>
-            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5">{JSON.stringify(preview.sourceMetadata?.ocrRaw ?? null, null, 2)}</pre>
-          </details>
-          <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" onClick={() => { setPreview(null); setDraftPatch({}); }} className="h-9 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-semibold text-ed-ink hover:bg-ed-surface-soft">放弃本次预览</button>
-            <button type="button" disabled={disabled || submitting} onClick={handleSubmit} className="inline-flex h-9 items-center gap-1.5 rounded-md bg-ed-primary px-3 text-sm font-semibold text-ed-surface hover:bg-ed-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
-              {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-              {submitting ? "正在保存…" : "确认保存修正"}
-            </button>
-          </div>
-        </div>
-      )}
-      {error ? <p role="alert" className="mt-3 text-sm text-ed-danger">{error}</p> : null}
+  const refresh = async () => {
+    if (!onRefresh || busy.current) return;
+    busy.current = true; const token = visit.current; setPhase('refreshing'); setError(null);
+    try {
+      await onRefresh();
+      if (token === visit.current) setCreated(value => value ? {...value,refreshError:null} : value);
+    } catch (nextError) { if (token === visit.current) setError(nextError.message || '候选刷新失败'); }
+    finally { if (token === visit.current) {busy.current=false;setPhase('idle');} }
+  };
+
+  return <div data-ocr-supplement className="ocr-supplement rounded-lg border border-ed-border bg-ed-surface-soft p-3">
+    <h4 className="text-sm font-semibold text-ed-ink">{savedSnapshot ? `历史截图 #${savedSnapshot.id} · OCR 补数据` : 'OCR 人工补录 / 修正'}</h4>
+    <p className="my-2 text-xs text-ed-muted">先对照原图，再勾选字段创建候选；不会自动采用或覆盖当前版本。</p>
+    {!preview ? <div className="ocr-actions">
+      {savedSnapshot ? <button type="button" disabled={locked} onClick={() => void prepare()}>识别这张截图</button> : <>
+        <input ref={input} type="file" className="sr-only" tabIndex={-1} accept="image/png,image/jpeg" aria-label="选择 OCR 截图" onChange={event => { const file=event.target.files?.[0];event.target.value='';void prepare(file); }} />
+        <button type="button" disabled={locked} onClick={() => void clipboard()}>粘贴截图</button>
+        <button type="button" disabled={locked} onClick={() => input.current?.click()}>选择截图</button>
+      </>}
+    </div> : null}
+    {phase !== 'idle' ? <p role="status" className="my-2 text-sm text-ed-muted">{phase === 'preparing' ? '正在识别…' : phase === 'submitting' ? '正在创建候选…' : '正在刷新候选…'}</p> : null}
+    <div className="ocr-compare">
+      {snapshotId ? <div className="ocr-original">
+        <div className="ocr-image"><SnapshotImage key={snapshotId} snapshotId={snapshotId} /></div>
+        <button type="button" onClick={() => setZoom(true)}>放大原图</button>
+      </div> : null}
+      {preview ? <div className="ocr-fields">
+        <p className="text-sm font-semibold text-ed-ink">字段核对 · 默认不选</p>
+        {inputFields.map(field => {
+          const current = metricNumber(metricValues[field.key]);
+          const recognized = metricNumber(preview.basePatch?.[field.key]);
+          return <fieldset key={field.key} data-ocr-field={field.key} disabled={locked}>
+            <label className="ocr-check"><input type="checkbox" checked={Boolean(selected[field.key])} onChange={event => setSelected(value => ({...value,[field.key]:event.target.checked}))} /><span>{field.label || field.key}</span></label>
+            <div className="ocr-values"><span>当前值：{current ?? '缺失'}</span><span>OCR：{recognized ?? '未识别'}</span></div>
+            <label className="ocr-edit"><span>本次值</span><input inputMode="decimal" aria-label={`${field.label || field.key}本次值`} value={draft[field.key] ?? ''} onChange={event => setDraft(value => ({...value,[field.key]:event.target.value}))} /></label>
+            {selected[field.key] && current !== null ? <p className="text-xs text-ed-warning">已选择替换现有值；采用候选后才生效。</p> : null}
+            {recognized === null ? <p className="text-xs text-ed-muted">未识别到有效数值，可对照原图填写；留空不按 0 处理。</p> : null}
+          </fieldset>;
+        })}
+        {!inputFields.length ? <p role="alert">字段定义暂不可用，请刷新当前数据单后核对。</p> : null}
+        {!created && !uncertain ? <button type="button" disabled={locked || !Object.values(selected).some(Boolean)} onClick={() => void submit()}>创建候选</button> : null}
+      </div> : null}
     </div>
-  );
+    {preview ? <details className="my-3 text-xs text-ed-muted"><summary>查看 OCR 原文</summary><pre className="whitespace-pre-wrap break-words">{JSON.stringify(preview.sourceMetadata?.ocrRaw ?? null, null, 2)}</pre></details> : null}
+    {created ? <p role="status" className="my-3 text-sm text-ed-success">候选 #{created.inputVersionId} 已创建，请在本单“待采用输入”中核对采用。</p> : null}
+    {created?.refreshError ? <p role="alert" className="text-sm text-ed-warning">候选已创建，但刷新失败。无需再次提交。{created.refreshError}</p> : null}
+    {uncertain ? <p role="alert" className="text-sm text-ed-warning">提交结果待核对，本预览不再重复提交。请刷新候选记录确认。</p> : null}
+    {(created || uncertain) && onRefresh ? <button type="button" disabled={phase !== 'idle'} onClick={() => void refresh()}>刷新候选</button> : null}
+    {error ? <p role="alert" className="mt-3 text-sm text-ed-danger">{error}</p> : null}
+    <ImageDialog isOpen={zoom} onClose={() => setZoom(false)} snapshotId={snapshotId} />
+  </div>;
 }

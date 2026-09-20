@@ -1,5 +1,73 @@
+const { withTransaction } = require('./transaction');
+
+function backupColumn(sheetType) {
+  if (sheetType === 'live') return 'live_data_sheet_id';
+  if (sheetType === 'qianchuan') return 'qianchuan_data_sheet_id';
+  throw new Error('Invalid screenshot backup domain');
+}
+
+const BACKUP_FIELDS = "id, uploaded_at, business_date::text AS business_date, original_filename, mime_type, image_width, image_height, file_size, status, backup_request_id, content_sha256, ocr_request_id, (metrics <> '{}'::jsonb) AS has_ocr_metrics";
+
 function createSnapshotRepository(pool) {
   return {
+    withTransaction(operation) {
+      return withTransaction(pool, client => operation(createSnapshotRepository(client)));
+    },
+
+    async getBackupTarget(sheetType, id, { lock = false } = {}) {
+      backupColumn(sheetType);
+      const table = sheetType === 'live' ? 'live_data_sheets' : 'qianchuan_data_sheets';
+      const read = async (tableName, key, locked = false) => (await pool.query(
+        `SELECT *${tableName === 'schedule_entries' ? '' : ', business_date::text AS business_date'} FROM ${tableName} WHERE id = $1${locked ? ' FOR SHARE NOWAIT' : ''}`, [key]
+      )).rows[0] || null;
+      const initial = await read(table, id);
+      if (!initial) return null;
+      const parentId = sheetType === 'live' ? initial.id : initial.live_data_sheet_id;
+      const initialParent = sheetType === 'live' ? initial : parentId ? await read('live_data_sheets', parentId) : null;
+      // Match cancellation order: schedule -> live parent -> child. NOWAIT avoids
+      // waiting in a cycle with legacy mutations; caller retries the same request.
+      const scheduleId = initialParent?.schedule_entry_id;
+      const schedule = scheduleId ? await read('schedule_entries', scheduleId, lock) : null;
+      const parent = parentId ? await read('live_data_sheets', parentId, lock) : null;
+      const sheet = sheetType === 'live' ? parent : await read(table, id, lock);
+      if (!sheet) return null;
+      return { sheet, parent, schedule,
+        relationChanged: String(parent?.schedule_entry_id ?? '') !== String(scheduleId ?? '') ||
+          (sheetType === 'qianchuan' && String(sheet.live_data_sheet_id ?? '') !== String(parentId ?? '')) };
+    },
+
+    async findBackupRequest(sheetType, sheetId, requestId) {
+      const column = backupColumn(sheetType);
+      return (await pool.query(`SELECT ${BACKUP_FIELDS} FROM snapshots WHERE ${column} = $1 AND backup_request_id = $2`, [sheetId, requestId])).rows[0] || null;
+    },
+
+    async insertBackup(input) {
+      const column = backupColumn(input.sheetType);
+      const result = await pool.query(`INSERT INTO snapshots
+        (business_date, source_ip, image_object_key, original_filename, mime_type,
+         image_width, image_height, file_size, status, ${column}, backup_request_id, content_sha256,
+         captured_at, room_id, room_name, account_name, profile_type)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'stored',$9,$10,$11,NOW(),$12,$13,$14,$15)
+        ON CONFLICT DO NOTHING RETURNING ${BACKUP_FIELDS}`,
+      [input.businessDate, input.sourceIp, input.imageObjectKey, input.originalFilename,
+        input.mimeType, input.imageWidth, input.imageHeight, input.fileSize, input.sheetId, input.requestId, input.contentSha256,
+        input.roomId, input.roomName, input.accountName, input.profileType]);
+      return result.rows[0] || this.findBackupRequest(input.sheetType, input.sheetId, input.requestId);
+    },
+
+    async listSheetBackups(sheetType, sheetId, { limit, beforeId }) {
+      const column = backupColumn(sheetType);
+      return (await pool.query(`SELECT ${BACKUP_FIELDS} FROM snapshots
+        WHERE ${column} = $1 AND ($2::bigint IS NULL OR id < $2)
+        ORDER BY id DESC LIMIT $3`, [sheetId, beforeId, limit])).rows;
+    },
+
+    async summarizeSheetBackups(sheetType, ids) {
+      const column = backupColumn(sheetType);
+      if (!ids.length) return [];
+      return (await pool.query(`SELECT ${column} AS sheet_id, COUNT(*)::integer AS count
+        FROM snapshots WHERE ${column} = ANY($1::bigint[]) GROUP BY ${column}`, [ids])).rows;
+    },
     async insertSnapshot(snapshot) {
       const result = await pool.query(
         `

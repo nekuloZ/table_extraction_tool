@@ -1,8 +1,8 @@
 const { scaleWanToBase } = require("../../data-processing");
 const { METRIC_DEFINITIONS } = require("./metric-definitions");
 const {
-  QIANCHUAN_METRIC_DEFINITIONS,
-} = require("./qianchuan-metric-definitions");
+  parseDurationSeconds,
+} = require("./qianchuan-sheet-metrics");
 const {
   extractModuleStructures,
 } = require("./extract-module-structures");
@@ -39,6 +39,11 @@ function getBox(detection) {
 function parseMetricValue(raw, kind) {
   const original = String(raw || "").trim();
   if (!original || /^[—-]+$/.test(original)) return null;
+
+  if (kind === "duration") {
+    const value = parseDurationSeconds(original);
+    return value === null ? null : { value, raw: original, kind };
+  }
 
   const normalized = original
     .replace(/[￥¥,，\s]/g, "")
@@ -141,12 +146,15 @@ function findInlineValue(labelDetection, definition) {
   const suffix = normalizedText.slice(suffixStart);
   const skippedPrefix = suffix.match(/^[^\d￥¥+-]{0,4}/)?.[0] || "";
   const valueStartInSuffix = skippedPrefix.length;
-  const valueMatch = suffix
-    .slice(valueStartInSuffix)
-    .match(/^[￥¥]?[+-]?\d[\d,，]*(?:\.\d+)?万?%?/);
+  const valueText = suffix.slice(valueStartInSuffix);
+  // Keep the entire duration token (e.g. 1分11秒), not just its first number.
+  const valueMatch = valueText.match(definition.kind === "duration"
+    ? /^[\d.小时分钟秒]+/
+    : /^[￥¥]?[+-]?\d[\d,，]*(?:\.\d+)?万?%?/);
   if (!valueMatch) return null;
 
   const raw = valueMatch[0];
+  if (definition.kind === "duration" && /^[%元万:：a-zA-Z]/.test(valueText.slice(raw.length))) return null;
   const parsed = parseMetricValue(raw, definition.kind);
   if (!parsed) return null;
 

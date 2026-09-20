@@ -5250,6 +5250,33 @@ const COLLABORATION_EMPLOYEE_AUDIT_MIGRATIONS = [
      ADD COLUMN IF NOT EXISTS employee_name TEXT CHECK (char_length(employee_name) <= 200)`,
 ];
 
+const SHEET_SCREENSHOT_BACKUP_MIGRATIONS = [
+  // A saved original can be recognized repeatedly. Keep each preview ID and its
+  // candidate references intact; do not upsert/overwrite the previous result.
+  `ALTER TABLE sheet_ocr_previews
+     DROP CONSTRAINT IF EXISTS sheet_ocr_previews_sheet_type_snapshot_id_key`,
+  `ALTER TABLE snapshots DROP CONSTRAINT IF EXISTS snapshots_status_check;
+   ALTER TABLE snapshots ADD CONSTRAINT snapshots_status_check
+     CHECK (status IN ('success', 'failed', 'stored'))`,
+  `ALTER TABLE snapshots
+     ADD COLUMN IF NOT EXISTS backup_request_id UUID,
+     ADD COLUMN IF NOT EXISTS content_sha256 TEXT`,
+  `DO $$ BEGIN
+     IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'snapshots'::regclass AND conname = 'snapshots_backup_request_check') THEN
+       ALTER TABLE snapshots ADD CONSTRAINT snapshots_backup_request_check CHECK (
+         backup_request_id IS NULL OR (
+           content_sha256 IS NOT NULL AND content_sha256 ~ '^[a-f0-9]{64}$'
+           AND num_nonnulls(live_data_sheet_id, qianchuan_data_sheet_id) <= 1
+         )
+       );
+     END IF;
+   END $$`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS snapshots_live_backup_request_idx
+     ON snapshots (live_data_sheet_id, backup_request_id) WHERE backup_request_id IS NOT NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS snapshots_qianchuan_backup_request_idx
+     ON snapshots (qianchuan_data_sheet_id, backup_request_id) WHERE backup_request_id IS NOT NULL`,
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
@@ -5280,6 +5307,7 @@ const MIGRATION_GROUPS = [
   { name: "employee_auth", migrations: EMPLOYEE_AUTH_MIGRATIONS },
   { name: "capture_executor_auth", migrations: CAPTURE_EXECUTOR_AUTH_MIGRATIONS },
   { name: "collaboration_employee_audit", migrations: COLLABORATION_EMPLOYEE_AUDIT_MIGRATIONS },
+  { name: "sheet_screenshot_backup", migrations: SHEET_SCREENSHOT_BACKUP_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { sheetStatusPresentation } from "@/components/SheetStatusPresentation";
 import { minuteLabel, timeRange } from "@/lib/date";
+import { ScreenshotBackupStatus } from './ScreenshotBackupStatus';
+import { backupPresentation } from './screenshotBackupModel';
 import {
   buildSheetTimelinePlacement,
   buildSheetTimelineAxis,
@@ -56,7 +58,7 @@ function segmentClassName({ selected, tone }) {
     danger: "border-ed-danger/55 bg-ed-danger-soft text-ed-ink",
     info: "border-ed-info/55 bg-ed-info-soft text-ed-ink",
   }[tone] || "border-ed-border bg-ed-surface-soft text-ed-ink";
-  return `absolute top-0.5 z-10 flex h-11 min-w-11 items-center overflow-hidden rounded-md border px-2 text-left text-xs shadow-sm transition-colors hover:z-20 hover:brightness-95 focus-visible:z-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus md:top-1 md:h-10 md:min-w-10 ${toneClass} ${
+  return `backup-timeline-segment absolute top-0.5 z-10 flex h-14 min-w-11 flex-col items-start justify-center overflow-hidden rounded-md border px-1 text-left text-xs shadow-sm transition-colors hover:z-20 hover:brightness-95 focus-visible:z-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus md:top-1 ${toneClass} ${
     selected ? "ring-2 ring-ed-primary ring-offset-1 ring-offset-ed-surface" : ""
   }`;
 }
@@ -74,6 +76,7 @@ export function AccountSheetTimeline({
   selectedId = null,
   onSelectSheet,
   statusMeta,
+  backupSummaryFor = sheet => sheet.screenshotBackup,
   initialLoading = false,
   loadError = null,
   onRetry,
@@ -144,7 +147,7 @@ export function AccountSheetTimeline({
                   <strong className="truncate text-sm text-ed-ink" title={row.accountName}>{row.accountName}</strong>
                   <span className="mt-0.5 text-xs text-ed-muted">{duplicateAccountNames.has(row.accountName) ? `${row.accountId ? `账号 #${row.accountId}` : row.sheets[0]?.roomName || "历史账号"} · ` : ""}{row.sheets.length} 场</span>
                 </div>
-                <div className="relative min-h-12 bg-ed-surface" style={{ paddingTop: row.sheets.some((sheet) => buildSheetTimelinePlacement(sheet, axis).kind === "proportional") ? 48 : 0 }}>
+                <div className="relative min-h-16 bg-ed-surface" style={{ paddingTop: row.sheets.some((sheet) => buildSheetTimelinePlacement(sheet, axis).kind === "proportional") ? 64 : 0 }}>
                   {ticks.map((tick) => (
                     <i
                       key={tick}
@@ -166,6 +169,8 @@ export function AccountSheetTimeline({
                     const placement = buildSheetTimelinePlacement(sheet, axis);
                     const selected = Number(sheet.id) === Number(selectedId);
                     const status = sheetStatusPresentation(sheet.status, statusMeta);
+                    const backupSummary = backupSummaryFor(sheet);
+                    const backupLabel = backupPresentation(backupSummary).label;
                     const detail = [sheet.hostName || "主播未确认", placement.kind === "proportional" ? timeRange(sheet) : null, sheet.roomName]
                       .filter(Boolean)
                       .join(" · ");
@@ -180,9 +185,11 @@ export function AccountSheetTimeline({
                           className={`relative z-10 m-0.5 flex min-h-11 w-[calc(100%-0.25rem)] items-center rounded-md border border-dashed border-ed-border px-2 text-left text-xs text-ed-muted hover:bg-ed-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ed-focus md:m-1 md:min-h-9 md:w-[calc(100%-0.5rem)] ${
                             selected ? "border-ed-primary text-ed-ink" : ""
                           }`}
-                          title={`${detail} · ${placement.label}`}
+                          title={`${detail} · ${placement.label} · ${backupLabel}`}
+                          aria-label={`${detail} · ${placement.label} · ${backupLabel}`}
                         >
-                          {detail} · {placement.label}
+                          <span className="min-w-0 flex-1">{detail} · {placement.label}</span>
+                          <ScreenshotBackupStatus summary={backupSummary} />
                         </button>
                       );
                     }
@@ -195,9 +202,11 @@ export function AccountSheetTimeline({
                         onClick={() => onSelectSheet?.(sheet)}
                         className={segmentClassName({ selected, tone: status.tone })}
                         style={{ left: `${placement.left}%`, width: `${placement.width}%` }}
-                        title={`${detail} · ${status.label}`}
+                        title={`${detail} · ${status.label} · ${backupLabel}`}
+                        aria-label={`${detail} · ${status.label} · ${backupLabel}`}
                       >
-                        <span className="truncate whitespace-nowrap">{sheet.hostName || "主播未确认"} · {timeRange(sheet)}</span>
+                        <span className="max-w-full truncate whitespace-nowrap">{sheet.hostName || "主播未确认"} · {timeRange(sheet)}</span>
+                        <ScreenshotBackupStatus summary={backupSummary} compact />
                       </button>
                     );
                   })}

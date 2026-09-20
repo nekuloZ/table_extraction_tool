@@ -16,6 +16,7 @@ import { replaceSheetDomainContext, sheetDeepLink } from "@/hooks/sheetDeepLink"
 import { SheetWeekGrid } from "@/components/SheetWeekGrid";
 import { SheetWorkbenchView, SheetScopeTabPills } from "@/components/SheetWorkbenchView";
 import { AccountSheetTimeline } from "@/sheets/AccountSheetTimeline";
+import { useScreenshotBackups, ScreenshotBackupLeaveGuard } from '@/sheets/useScreenshotBackups';
 import { STATUS_META } from "@/lib/metrics";
 import {
   accountKeyOf,
@@ -82,6 +83,7 @@ export function LiveDataView() {
     remotePending,
     applyPending,
   } = useSheets(selectedDate);
+  const screenshotBackups = useScreenshotBackups({ apiBase: '/api/live-data-sheets', businessDate: selectedDate, refreshDay: refreshWithFeedback });
   const sheetReview = useSheetReview({
     apiBase: "/api/live-data-sheets",
     selectedSheet,
@@ -329,6 +331,7 @@ export function LiveDataView() {
 
   return (
     <Layout>
+      <ScreenshotBackupLeaveGuard pending={screenshotBackups.pending} />
       <SheetWorkbenchView
         pageFlow={!isWeekView}
         header={{
@@ -392,6 +395,7 @@ export function LiveDataView() {
           <AccountSheetTimeline
             businessDate={selectedDate}
             rows={accountTimelineRows}
+            backupSummaryFor={screenshotBackups.summaryFor}
             selectedId={selectedId}
             onSelectSheet={handleDayAccountSheetSelect}
             statusMeta={STATUS_META}
@@ -417,6 +421,7 @@ export function LiveDataView() {
             <div className="flex min-h-[40rem] flex-1 flex-col overflow-visible rounded-lg border border-ed-border bg-ed-surface md:min-h-0">
               <SheetDetail
                 sheet={sheetReview.reviewSheet}
+                backup={selectedSheet ? { apiBase: '/api/live-data-sheets', sheet: selectedSheet, queue: screenshotBackups } : null}
                 navigation={navigation}
                 review={sheetReview.review}
                 targetCandidateId={Number(selectedId) === initialDeepLink.sheetId ? initialDeepLink.candidateId : null}
@@ -424,6 +429,7 @@ export function LiveDataView() {
                 reviewError={sheetReview.reviewError}
                 onReviewRetry={sheetReview.refreshReview}
                 onPrepareOcr={sheetReview.prepareOcr}
+                onPrepareSavedOcr={sheetReview.prepareSavedOcr}
                 onSubmitOcr={sheetReview.submitOcr}
                 onSubmitManual={sheetReview.submitManual}
                 onAdoptCandidate={sheetReview.adoptCandidate}

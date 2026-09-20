@@ -8,7 +8,7 @@ function demoSnapshotUrl(snapshotId) {
   return `/demo-snapshots/${files[snapshotId % files.length]}`;
 }
 
-function SnapshotImage({ snapshotId }) {
+export function SnapshotImage({ snapshotId }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 

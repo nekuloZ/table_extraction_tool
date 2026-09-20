@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState } from 'react';
+import { ImagePlus, Image, RefreshCw } from 'lucide-react';
+import { api } from '@/api';
+import { ImageDialog } from '@/live-data/components/ImageDialog';
+import { backupScopeKey } from './screenshotBackupModel';
+import { ScreenshotBackupStatus } from './ScreenshotBackupStatus';
+import { OcrSupplementFlow } from './OcrSupplementFlow';
+
+const buttonClass = 'inline-flex items-center justify-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50';
+const labels = { queued: '等待上传', uploading: '正在保存…', saved: '已备份', failed: '保存失败', unknown: '保存结果未知' };
+
+function BackupHistory({ scope, savedRevision, ocr }) {
+  const [state, setState] = useState({ rows: [], loaded: false, loading: true, error: null, cursor: null });
+  const [imageId, setImageId] = useState(null);
+  const [ocrSnapshot, setOcrSnapshot] = useState(null);
+  const sequence = useRef(0);
+  const controller = useRef(null);
+  const read = async (cursor = null) => {
+    const token = ++sequence.current;
+    controller.current?.abort(); controller.current = new AbortController();
+    setState(value => ({ ...value, loading: true, error: null }));
+    try {
+      const result = await api.get(`${scope}/screenshot-backups?limit=20${cursor ? `&beforeId=${cursor}` : ''}`, { signal: controller.current.signal });
+      if (token !== sequence.current) return;
+      if (!Array.isArray(result.data?.snapshots)) throw new Error('历史截图响应不完整');
+      setState(value => ({ rows: cursor ? [...value.rows, ...result.data.snapshots] : result.data.snapshots,
+        cursor: result.data.nextBeforeId, loaded: true, loading: false, error: null }));
+    } catch (error) {
+      if (token === sequence.current) setState(value => ({ ...value, loading: false, error: error.message || '历史读取失败' }));
+    }
+  };
+  useEffect(() => { void read(); return () => { sequence.current++; controller.current?.abort(); }; }, [scope, savedRevision]);
+  return <div className="mt-3 border-t border-ed-border pt-3" data-backup-history>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h4 className="text-sm font-semibold text-ed-ink">历史截图</h4>
+      <button type="button" className={buttonClass} disabled={state.loading} onClick={() => void read()}><RefreshCw size={14} />刷新历史</button>
+    </div>
+    {state.error ? <p role="alert" className="my-2 text-sm text-ed-danger">历史截图读取失败，已显示的记录保留。{state.error}</p> : null}
+    {state.loading ? <p role="status" className="my-2 text-sm text-ed-muted">正在读取历史截图…</p> : null}
+    {!state.loading && !state.error && state.loaded && !state.rows.length ? <p className="py-3 text-sm text-ed-muted">本单尚无历史截图</p> : null}
+    <ul className="divide-y divide-ed-border">
+      {state.rows.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+        <div className="min-w-0 flex-1 text-sm text-ed-ink"><span className="break-all">{row.originalFilename || `截图 #${row.id}`}</span>
+          <p className="text-xs text-ed-muted">{row.uploadedAt ? new Date(row.uploadedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '保存时间未知'} · {row.status === 'stored' ? '未识别' : row.status === 'failed' ? '原图已保存 · OCR 曾失败' : '历史原图'}</p></div>
+        <button type="button" className={buttonClass} onClick={() => setImageId(row.id)}>查看原图</button>
+        {ocr ? <button type="button" className={buttonClass} disabled={ocr.disabled} onClick={() => setOcrSnapshot(row)}>OCR 补数据</button> : null}
+      </li>)}
+    </ul>
+    {state.cursor ? <button type="button" className={`${buttonClass} mt-2`} disabled={state.loading} onClick={() => void read(state.cursor)}>加载更早截图</button> : null}
+    <ImageDialog isOpen={imageId !== null} onClose={() => setImageId(null)} snapshotId={imageId} />
+    {ocrSnapshot && ocr ? <OcrSupplementFlow {...ocr} scopeKey={scope} savedSnapshot={ocrSnapshot} /> : null}
+  </div>;
+}
+
+export function ScreenshotBackupPanel({ apiBase, sheet, queue, disabled = false, active = true, ocr }) {
+  const input = useRef(null);
+  const panel = useRef(null);
+  const [message, setMessage] = useState(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const scope = backupScopeKey(apiBase, sheet.id);
+  const savedRevision = queue.items.filter(item => item.scope === scope && item.state === 'saved').map(item => item.requestId).join(',');
+  useEffect(() => { setMessage(null); setHistoryOpen(false); }, [scope]);
+  const receive = files => { const errors = queue.enqueue(files, sheet); setMessage(errors.join('；') || null); };
+  useEffect(() => {
+    if (disabled || !active) return;
+    const paste = event => {
+      const target = event.target;
+      if (!panel.current?.getClientRects().length || document.querySelector('[role="dialog"]')) return;
+      if (event.defaultPrevented || target?.closest?.('input,textarea,[contenteditable]:not([contenteditable="false"]),[role="dialog"]')) return;
+      if (target?.closest?.('[data-ocr-supplement]')) return;
+      // The existing OCR surface retains its own paste action while open.
+      if (document.querySelector('[data-ocr-supplement]') && !panel.current?.contains(target)) return;
+      const files = [...(event.clipboardData?.files || [])].filter(file => file.type.startsWith('image/'));
+      if (!files.length) return;
+      event.preventDefault(); receive(files);
+    };
+    document.addEventListener('paste', paste, true);
+    return () => document.removeEventListener('paste', paste, true);
+  }, [disabled, active, scope, queue]);
+  return <section ref={panel} tabIndex={0} data-backup-scope={scope} aria-label="截图备份" className="screenshot-backup-panel min-w-0 rounded-lg border border-ed-border bg-ed-surface-soft p-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ed-focus">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div><h3 className="text-sm font-bold text-ed-ink">截图备份</h3><ScreenshotBackupStatus summary={queue.summaryFor(sheet)} /></div>
+      <button type="button" className={buttonClass} disabled={disabled} onClick={() => input.current?.click()}><ImagePlus size={16} />选择截图</button>
+      <input ref={input} type="file" accept="image/png,image/jpeg" multiple className="sr-only" tabIndex={-1} aria-label="选择备份截图文件" disabled={disabled}
+        onChange={event => { receive([...event.target.files]); event.target.value = ''; }} />
+    </div>
+    <p className="mt-2 text-xs text-ed-muted">{disabled ? '本单只读，可查看已备份原图。' : '粘贴截图即可备份，也可连续选择多张。只保存原图，不识别、不改变数据。'}</p>
+    <p className="mt-1 break-words text-xs text-ed-muted">当前归属：{apiBase.includes('qianchuan') ? '千川' : '直播'} · {sheet.businessDate} · {sheet.accountName} · {sheet.hostName} · #{sheet.id}</p>
+    {message ? <p role="alert" className="mt-2 text-sm text-ed-danger">{message}</p> : null}
+    <ul aria-live="polite" aria-relevant="additions text" className="mt-2 divide-y divide-ed-border">
+      {queue.items.map(item => <li key={item.requestId} data-backup-job={item.requestId} data-state={item.state} className="flex flex-wrap items-center gap-2 py-2">
+        {item.previewUrl ? <img src={item.previewUrl} alt="待备份截图缩略图" className="h-12 w-16 shrink-0 object-contain" /> : <Image size={18} className="shrink-0 text-ed-success" aria-hidden="true" />}
+        <div className="min-w-0 flex-1 basis-40">
+          <p className="break-all text-sm font-medium text-ed-ink">{item.filename} · {labels[item.state]}</p>
+          <p className="break-words text-xs text-ed-muted">{item.label}</p>
+          {item.error ? <p className="text-xs text-ed-danger">{item.error}</p> : null}
+          {item.refreshError ? <p className="text-xs text-ed-warning">{item.refreshError}</p> : null}
+        </div>
+        {['failed', 'unknown'].includes(item.state) ? <button type="button" className={buttonClass} onClick={() => queue.retry(item.requestId)}>重试</button> : null}
+        {item.state !== 'uploading' ? <button type="button" className={buttonClass} onClick={() => queue.remove(item.requestId)}>{item.state === 'saved' ? '收起记录' : '移除'}</button> : null}
+      </li>)}
+    </ul>
+    {queue.summaryFor(sheet).stale ? <button type="button" className={`${buttonClass} mt-2`} onClick={() => void queue.refresh().catch(error => setMessage(error.message))}>刷新备份数量</button> : null}
+    <button type="button" className={`${buttonClass} mt-2`} aria-expanded={historyOpen} onClick={() => setHistoryOpen(value => !value)}>{historyOpen ? '收起历史截图' : '查看历史截图'}</button>
+    {historyOpen ? <BackupHistory key={scope} scope={scope} savedRevision={savedRevision} ocr={ocr} /> : null}
+  </section>;
+}

@@ -93,6 +93,7 @@ function badRequest(message = "Bad request") {
 }
 
 const DEMO_REVIEW_CANDIDATES = new Map();
+let demoOcrPreviewId = 90_000;
 
 const DEMO_METRIC_LABELS = {
   onlineViewers: "下播/接播前在线人数",
@@ -593,10 +594,46 @@ function handleStreamer(method, pathname, searchParams, body) {
   return null;
 }
 
+// Per-domain demo evidence only; never calls storage, OCR, or a production API.
+const demoBackups = new Map();
+let demoBackupId = 900000;
+function backupRows(domain, id) {
+  const key = `${domain}:${id}`;
+  if (!demoBackups.has(key)) demoBackups.set(key, Array.from({ length: Number(id) % 3 }, (_, index) => ({
+    id: ++demoBackupId, originalFilename: `历史截图-${index + 1}.png`, status: index ? 'failed' : 'stored',
+    uploadedAt: '2026-09-19T12:00:00Z', requestId: null,
+  })));
+  return demoBackups.get(key);
+}
+function withBackupSummary(domain, sheet) {
+  return { ...sheet, screenshotBackup: { state: 'known', count: backupRows(domain, sheet.id).length } };
+}
+function handleScreenshotBackup(method, pathname, searchParams, body) {
+  const match = pathname.match(/^\/api\/(live|qianchuan)-data-sheets\/(\d+)\/screenshot-backups$/);
+  if (!match) return null;
+  const rows = backupRows(match[1], match[2]);
+  if (method === 'POST') {
+    let snapshot = rows.find(row => row.requestId === body?.requestId);
+    if (!snapshot) {
+      snapshot = { id: ++demoBackupId, requestId: body.requestId, originalFilename: body.image?.name || '粘贴截图.png',
+        uploadedAt: new Date().toISOString(), status: 'stored', ocrStatus: 'not_requested' };
+      rows.unshift(snapshot);
+    }
+    return ok({ snapshot });
+  }
+  if (method === 'GET' && searchParams.has('requestId')) return ok({ snapshot: rows.find(row => row.requestId === searchParams.get('requestId')) || null });
+  if (method === 'GET') {
+    const filtered = [...rows].sort((a, b) => b.id - a.id).filter(row => !searchParams.has('beforeId') || row.id < Number(searchParams.get('beforeId')));
+    const snapshots = filtered.slice(0, 20);
+    return ok({ snapshots, nextBeforeId: filtered.length > 20 ? snapshots.at(-1).id : null });
+  }
+  return null;
+}
+
 function handleLiveDataSheet(method, pathname, searchParams, body) {
   if (method === "GET" && pathname === "/api/live-data-sheets") {
     const date = searchParams.get("date") || getToday();
-    const sheets = getLiveDataSheets(date);
+    const sheets = getLiveDataSheets(date).map(sheet => withBackupSummary('live', sheet));
     return ok({ businessDate: date, sheets, issues: [], integrity: buildDemoIntegrity("live", sheets) });
   }
   if (method === "GET" && /^\/api\/live-data-sheets\/\d+\/review$/.test(pathname)) {
@@ -614,7 +651,7 @@ function handleLiveDataSheet(method, pathname, searchParams, body) {
   }
   if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/ocr-previews$/.test(pathname)) {
     const id = Number(pathname.split("/")[3]);
-    return ok({ id: 80_000 + id, basePatch: {}, sourceMetadata: { ocrRaw: { text: "演示 OCR 预览" } } });
+    return ok({ id: ++demoOcrPreviewId, snapshotId: body?.snapshotId || 3, basePatch: {liveRevenue:{value:0,raw:'0'},refundAmount:{value:28,raw:'28'}}, sourceMetadata: { ocrRaw: { text: "演示固定 OCR 样本，不调用真实识别" } } });
   }
   if (method === "POST" && /^\/api\/live-data-sheets\/\d+\/ocr-inputs$/.test(pathname)) {
     const id = Number(pathname.split("/")[3]);
@@ -674,7 +711,7 @@ function handleLiveDataSheet(method, pathname, searchParams, body) {
 function handleQianchuanDataSheet(method, pathname, searchParams, body) {
   if (method === "GET" && pathname === "/api/qianchuan-data-sheets") {
     const date = searchParams.get("date") || getToday();
-    const sheets = getQianchuanDataSheets(date);
+    const sheets = getQianchuanDataSheets(date).map(sheet => withBackupSummary('qianchuan', sheet));
     return ok({ businessDate: date, sheets, issues: [], integrity: buildDemoIntegrity("qianchuan", sheets) });
   }
   if (method === "GET" && /^\/api\/qianchuan-data-sheets\/\d+\/review$/.test(pathname)) {
@@ -692,7 +729,7 @@ function handleQianchuanDataSheet(method, pathname, searchParams, body) {
   }
   if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/ocr-previews$/.test(pathname)) {
     const id = Number(pathname.split("/")[3]);
-    return ok({ id: 81_000 + id, basePatch: {}, sourceMetadata: { ocrRaw: { text: "演示 OCR 预览" } } });
+    return ok({ id: ++demoOcrPreviewId, snapshotId: body?.snapshotId || 4, basePatch: {qianchuanSpend:{value:0,raw:'0'},qianchuanGmv:{value:320,raw:'320'}}, sourceMetadata: { ocrRaw: { text: "演示固定 OCR 样本，不调用真实识别" } } });
   }
   if (method === "POST" && /^\/api\/qianchuan-data-sheets\/\d+\/ocr-inputs$/.test(pathname)) {
     const id = Number(pathname.split("/")[3]);
@@ -1069,6 +1106,7 @@ export function handleRequest(method, path, body) {
   }
 
   const handlers = [
+    handleScreenshotBackup,
     handleStreamer,
     handleSchedule,
     handleDataSheetPendingMessages,

@@ -190,6 +190,7 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
     "employee_auth",
     "capture_executor_auth",
     "collaboration_employee_audit",
+    "sheet_screenshot_backup",
   ]);
   assert.equal(
     MIGRATIONS.length,

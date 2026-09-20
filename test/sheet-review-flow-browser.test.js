@@ -81,7 +81,7 @@ test('sheet review candidate workflow in real React', { timeout: 90000 }, async 
   }
   const writes = requests => requests.filter(row => row.method === 'POST');
   try {
-    for (const domain of ['live', 'qianchuan']) for (const kind of ['ocr', 'manual']) {
+    for (const domain of ['live', 'qianchuan']) for (const kind of ['manual']) {
       const apiBase = `/api/${domain}-data-sheets`;
       await t.test(`${domain}/${kind}: payload, latest revision, adoption and refresh`, async () => {
         const { page, requests, errors } = await fixture(apiBase);
@@ -115,7 +115,7 @@ test('sheet review candidate workflow in real React', { timeout: 90000 }, async 
     for (const [candidate, revision] of [[{inputVersionId:51,revision:5},5], [{inputVersionId:51},3], [{inputVersionId:51,sheet:{revision:0}},3]]) {
       await t.test(`revision selection ${JSON.stringify(candidate)}`, async () => {
         const { page, requests } = await fixture('/api/live-data-sheets', { candidate });
-        try { await submit(page, 'ocr'); assert.equal(writes(requests)[1].body.expectedRevision, revision); }
+        try { await submit(page, 'manual'); assert.equal(writes(requests)[1].body.expectedRevision, revision); }
         finally { await page.close(); }
       });
     }
@@ -220,8 +220,64 @@ test('sheet review candidate workflow in real React', { timeout: 90000 }, async 
         await page.waitForFunction(() => !flow.reviewLoading);
         release(); await page.evaluate(() => pending);
         assert.equal(await page.evaluate(() => refreshCount), 1);
-        assert.equal(writes(requests)[1].body.expectedRevision, 3, 'fallback revision belongs to original submission');
+        assert.equal(writes(requests).length, 1, 'OCR only creates a candidate');
+        assert.equal(writes(requests)[0].body.expectedRevision, 3, 'revision belongs to original submission');
         assert.equal(await page.evaluate(() => flow.review.sheet.id), 11);
+      } finally { release(); await page.close(); }
+    });
+    for (const domain of ['live', 'qianchuan']) {
+      for (const failure of [undefined, 'candidate', 'refresh', 'read-after-create']) {
+        await t.test(`${domain}/ocr: creates only once; ${failure || 'explicit adoption'} is separate`, async () => {
+          let created = false;
+          const { page, requests } = await fixture(`/api/${domain}-data-sheets`, { failure,
+            beforeRespond: row => { if (row.path.endsWith('/ocr-inputs')) created = true; },
+            reviewFailure: row => failure === 'read-after-create' && created && row.method === 'GET',
+          });
+          try {
+            const result = await submit(page, 'ocr');
+            assert.equal(writes(requests).length, 1);
+            assert.deepEqual(writes(requests)[0].body, { previewId: 'preview-1', basePatch: { metric: 0 }, expectedRevision: 3 });
+            if (failure === 'candidate') {
+              assert.equal(result.code, 'SHEET_REVISION_CONFLICT');
+            } else {
+              assert.equal(result.data.inputVersionId, 51);
+              assert.equal(result.data.candidateCreated, true);
+              if (failure) assert.ok(result.data.refreshError, 'created candidate is not reported as a failed write');
+              else {
+                await page.evaluate(() => { mount({ apiBase: flow.review.source.split('/11/')[0], selectedSheet: { id: 11, revision: 8 } }); });
+                await page.evaluate(() => flow.adoptCandidate(51));
+                assert.equal(writes(requests).length, 2);
+                assert.ok(writes(requests)[1].path.endsWith('/51/adopt'));
+                assert.equal(writes(requests)[1].body.expectedRevision, 8, 'explicit adoption uses current selection revision');
+              }
+            }
+          } finally { await page.close(); }
+        });
+      }
+    }
+    for (const destination of ['other', 'return', 'unmount']) await t.test(`late OCR candidate after ${destination} cannot refresh or adopt`, async () => {
+      let release, arrived;
+      const gate = new Promise(resolve => { release = resolve; });
+      const reached = new Promise(resolve => { arrived = resolve; });
+      const { page, requests } = await fixture('/api/live-data-sheets', { beforeRespond: row => {
+        if (row.path.endsWith('/ocr-inputs')) { arrived(); return gate; }
+      } });
+      try {
+        await page.click('#ocr'); await reached;
+        if (destination === 'unmount') await page.evaluate(() => unmount());
+        else {
+          await page.evaluate(() => mount({ apiBase: '/api/qianchuan-data-sheets', selectedSheet: { id: 11, revision: 8 } }));
+          await page.waitForFunction(() => flow.review?.source.includes('qianchuan'));
+          if (destination === 'return') {
+            await page.evaluate(() => mount({ apiBase: '/api/live-data-sheets', selectedSheet: { id: 11, revision: 8 } }));
+            await page.waitForFunction(() => flow.review?.source.includes('live-data'));
+          }
+        }
+        const reads = requests.filter(r => r.method === 'GET').length;
+        release(); await page.evaluate(() => pending);
+        assert.equal(writes(requests).length, 1);
+        assert.equal(requests.filter(r => r.method === 'GET').length, reads);
+        assert.equal(await page.evaluate(() => refreshCount), 0);
       } finally { release(); await page.close(); }
     });
     await t.test('newer read of the same selection wins over an older failure', async () => {

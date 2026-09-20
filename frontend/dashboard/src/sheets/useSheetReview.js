@@ -46,7 +46,6 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
       return result.data || null;
     } catch (nextError) {
       if (isCurrentSelection() && sequence === requestSequence.current) {
-        setReview(null);
         setError(nextError);
       }
       throw nextError;
@@ -95,14 +94,23 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
 
   const prepareOcr = useCallback(async (file) => {
     const sheetId = Number(selectedSheet?.id);
-    if (!Number.isInteger(sheetId) || !file) return null;
+    if (!isCurrentSelection() || !Number.isInteger(sheetId) || sheetId <= 0 || !file) return null;
     const formData = new FormData();
     formData.append("image", file, file.name || "ocr-supplement.png");
     return runMutation(async () => {
       const result = await api.post(`${apiBase}/${sheetId}/ocr-previews`, formData);
-      return result.data || null;
+      return isCurrentSelection() ? result.data || null : null;
     });
-  }, [apiBase, runMutation, selectedSheet?.id]);
+  }, [apiBase, isCurrentSelection, runMutation, selectedSheet?.id]);
+
+  const prepareSavedOcr = useCallback(async (snapshotId) => {
+    const sheetId = Number(selectedSheet?.id);
+    if (!isCurrentSelection() || !Number.isInteger(sheetId) || sheetId <= 0) return null;
+    return runMutation(async () => {
+      const result = await api.post(`${apiBase}/${sheetId}/ocr-previews`, { snapshotId });
+      return isCurrentSelection() ? result.data || null : null;
+    });
+  }, [apiBase, isCurrentSelection, runMutation, selectedSheet?.id]);
 
   const refreshCandidateAfterAdoptionFailure = useCallback(async () => {
     // 候选已成功写入，但完成态数据单会拒绝普通采用；立即刷新以显示整链重开入口。
@@ -140,13 +148,29 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
 
   const submitOcr = useCallback(async ({ previewId, basePatch }) => {
     const sheetId = Number(selectedSheet?.id);
-    if (!Number.isInteger(sheetId) || !previewId) return null;
-    return submitAndAdoptCandidate(sheetId, `${apiBase}/${sheetId}/ocr-inputs`, {
-      previewId,
-      basePatch,
-      expectedRevision: selectedSheet.revision,
+    if (!isCurrentSelection() || !Number.isInteger(sheetId) || sheetId <= 0 || !previewId) return null;
+    return runMutation(async () => {
+      const candidate = await api.post(`${apiBase}/${sheetId}/ocr-inputs`, {
+        previewId,
+        basePatch,
+        expectedRevision: selectedSheet.revision,
+      });
+      const candidateId = Number(candidate.data?.inputVersionId);
+      if (!Number.isInteger(candidateId) || candidateId <= 0) {
+        const nextError = new Error("候选提交结果未知，请刷新候选记录核对，不要重复提交");
+        nextError.code = "OCR_CANDIDATE_RESULT_UNKNOWN";
+        throw nextError;
+      }
+      // The write has completed. A failed read must not turn it into a retryable write.
+      let refreshError = null;
+      try {
+        await refreshAfterMutation();
+      } catch (nextError) {
+        refreshError = nextError.message || "候选已创建，但刷新失败";
+      }
+      return { ...candidate.data, candidateCreated: true, refreshError };
     });
-  }, [apiBase, selectedSheet, submitAndAdoptCandidate]);
+  }, [apiBase, isCurrentSelection, refreshAfterMutation, runMutation, selectedSheet]);
 
   const submitManual = useCallback(async ({ basePatch, reason }) => {
     const sheetId = Number(selectedSheet?.id);
@@ -233,6 +257,7 @@ export function useSheetReview({ apiBase, selectedSheet, refreshDay }) {
     refreshAfterConflict,
     reportRevisionConflict,
     prepareOcr,
+    prepareSavedOcr,
     submitOcr,
     submitManual,
     adoptCandidate,

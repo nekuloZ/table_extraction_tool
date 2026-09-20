@@ -9,6 +9,7 @@ export function FallbackCorrectionPanel({
   fields = [],
   onPrepareOcr,
   onSubmitOcr,
+  onRefreshOcr,
   onSubmitManual,
   metricValues = {},
   variant = "default",
@@ -28,6 +29,9 @@ export function FallbackCorrectionPanel({
             <button type="button" onClick={() => setMode("")} className="inline-flex h-8 items-center gap-1 rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink"><X className="h-3.5 w-3.5" />返回数据来源</button>
           </div>
           <OcrSupplementFlow
+            scopeKey={sheetId}
+            metricValues={metricValues}
+            onRefresh={onRefreshOcr}
             disabled={disabled}
             fields={fields.filter((field) => field.acceptsInput)}
             onPrepare={onPrepareOcr}
@@ -114,6 +118,9 @@ export function FallbackCorrectionPanel({
       {mode === "ocr" ? (
         <div className="mt-3">
           <OcrSupplementFlow
+            scopeKey={sheetId}
+            metricValues={metricValues}
+            onRefresh={onRefreshOcr}
             disabled={disabled}
             fields={fields.filter((field) => field.acceptsInput)}
             onPrepare={onPrepareOcr}

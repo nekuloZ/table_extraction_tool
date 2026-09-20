@@ -70,20 +70,17 @@ function numericValue(value) {
 }
 
 function parseDurationSeconds(raw) {
-  const text = String(raw || "").trim();
+  // OCR carries unit text; plugins and subsequent normalization carry numeric seconds.
+  const text = String(raw ?? "").replace(/\s+/g, "");
   if (!text) return null;
-
-  // 37秒, 2分30秒, 1小时20分30秒
-  const secondMatch = text.match(/(\d+(?:\.\d+)?)\s*秒/);
-  const minuteMatch = text.match(/(\d+)\s*分/);
-  const hourMatch = text.match(/(\d+)\s*小时/);
-
-  let seconds = 0;
-  if (hourMatch) seconds += Number(hourMatch[1]) * 3600;
-  if (minuteMatch) seconds += Number(minuteMatch[1]) * 60;
-  if (secondMatch) seconds += Number(secondMatch[1]);
-
-  return seconds > 0 ? seconds : null;
+  if (/^\d+(?:\.\d+)?$/.test(text)) {
+    const seconds = Number(text);
+    return Number.isFinite(seconds) ? seconds : null;
+  }
+  const match = text.match(/^(?:(\d+)小时)?(?:(\d+)分(?:钟)?)?(?:(\d+(?:\.\d+)?)秒)?$/);
+  if (!match) return null;
+  const seconds = Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0);
+  return Number.isFinite(seconds) ? seconds : null;
 }
 
 function normalizeMetrics(metrics = {}) {

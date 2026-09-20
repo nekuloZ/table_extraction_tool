@@ -21,9 +21,12 @@ import { SheetReviewPanel } from "@/sheets/SheetReviewPanel";
 import { RevisionConflictRecovery } from "@/sheets/RevisionConflictRecovery";
 import { isSheetRevisionConflict } from "@/sheets/revisionConflict";
 import { SheetDestructiveActions } from "@/sheets/SheetDestructiveActions";
+import { ScreenshotBackupPanel } from '@/sheets/ScreenshotBackupPanel';
+import { ScreenshotBackupStatus } from '@/sheets/ScreenshotBackupStatus';
 
 export function SheetDetail({
   sheet,
+  backup = null,
   navigation,
   review,
   targetCandidateId,
@@ -31,6 +34,7 @@ export function SheetDetail({
   reviewError,
   onReviewRetry,
   onPrepareOcr,
+  onPrepareSavedOcr,
   onSubmitOcr,
   onSubmitManual,
   onAdoptCandidate,
@@ -186,6 +190,7 @@ export function SheetDetail({
           readOnlyStatus={isReadOnly ? (isScheduleOrphaned ? "排班已删除" : "历史只读") : null}
           title={`${sheet.hostName} · ${sheet.roomName}`}
           context={contextLine}
+          evidenceStatus={backup ? <ScreenshotBackupStatus summary={backup.queue.summaryFor(backup.sheet)} /> : null}
           navigation={<SheetNavigationControls {...navigation} mobileTouchTargets />}
           actions={(
             <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 md:flex md:items-center">
@@ -251,7 +256,7 @@ export function SheetDetail({
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 border border-ed-danger/35 bg-ed-danger-soft px-3 py-2.5 text-sm text-ed-danger md:px-4"
           >
-            <span>当前版本读取失败，指标和补录操作尚未加载。</span>
+            <span>{review ? '当前版本刷新失败，保留上次内容；请重新读取后再操作。' : '当前版本读取失败，指标和补录操作尚未加载。'}</span>
             <button
               type="button"
               onClick={() => void onReviewRetry?.().catch(() => {})}
@@ -260,13 +265,15 @@ export function SheetDetail({
               重新读取
             </button>
           </div>
-        ) : review ? (
+        ) : null}
+        {review ? (
           <SheetReviewPanel
             review={review}
             targetCandidateId={targetCandidateId}
-            disabled={reviewLoading}
+            disabled={reviewLoading || !!reviewError}
             sourceTitle="直播插件数据"
             onPrepareOcr={onPrepareOcr}
+            onRefreshOcr={onReviewRetry}
             onSubmitOcr={onSubmitOcr}
             onSubmitManual={onSubmitManual}
             onAdopt={onAdoptCandidate}
@@ -279,6 +286,12 @@ export function SheetDetail({
             {reviewLoading ? "正在读取当前版本与指标…" : "当前版本尚未加载，请刷新后重试。"}
           </div>
         )}
+
+        {backup ? <ScreenshotBackupPanel {...backup} disabled={isReadOnly || sheet.status === 'not_started'}
+          ocr={{ fields: review?.metricRegistry?.fields || [],
+            metricValues: review?.currentVersion?.baseMetrics || review?.sheet?.rawMetrics || {},
+            onPrepareSaved: onPrepareSavedOcr, onSubmit: onSubmitOcr, onRefresh: onReviewRetry,
+            disabled: isReadOnly || sheet.status === 'not_started' || reviewLoading || !!reviewError || !review || review.workflow?.canRecordInput === false }} /> : null}
 
         {!reviewUnavailable ? <section className="border-t border-ed-border pt-3 md:pt-4">
           <div className="mb-2 flex items-center justify-between gap-3">

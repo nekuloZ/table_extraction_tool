@@ -23,7 +23,7 @@ test("直播与千川数据单详情都使用版本审核读模型，不再直�
   }
 });
 
-test("审核 hook 在用户确认 OCR 或人工核算后创建审计候选并直接采用", () => {
+test("审核 hook 的 OCR 只创建候选，人工核算仍创建后采用", () => {
   const hook = source("sheets", "useSheetReview.js");
 
   assert.match(hook, /\/review/);
@@ -37,7 +37,8 @@ test("审核 hook 在用户确认 OCR 或人工核算后创建审计候选并直
   assert.match(hook, /expectedRevision/);
   assert.match(hook, /candidate\.data\?\.sheet\?\.revision/);
   assert.match(hook, /latestRevision/);
-  assert.equal((hook.match(/return submitAndAdoptCandidate\(sheetId,/g) || []).length, 2);
+  assert.equal((hook.match(/return submitAndAdoptCandidate\(sheetId,/g) || []).length, 1);
+  assert.match(hook, /candidateCreated: true/);
   assert.equal((hook.match(/const inputVersionId = Number\(candidate\.data\?\.inputVersionId\)/g) || []).length, 1);
   assert.match(hook, /refreshAfterMutation/);
   assert.doesNotMatch(hook, /current-snapshot/);
@@ -52,7 +53,8 @@ test("OCR 恢复粘贴截图，人工补录支持选择单个基础字段并保�
   assert.match(ocr, /粘贴截图/);
   assert.match(ocr, /navigator\.clipboard\.read/);
   assert.match(ocr, /document\.addEventListener\("paste"/);
-  assert.match(ocr, /确认保存修正/);
+  assert.match(ocr, /创建候选/);
+  assert.doesNotMatch(ocr, /确认保存修正/);
   assert.doesNotMatch(ocr, /提交为待确认候选/);
   assert.match(ocr, /查看 OCR 原文/);
   assert.match(manual, /人工补录 \/ 字段修正/);

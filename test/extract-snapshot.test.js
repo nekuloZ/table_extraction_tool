@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { extractSnapshot } = require("../src/domain/extract-snapshot");
+const { extractSnapshot, parseMetricValue } = require("../src/domain/extract-snapshot");
 const {
   QIANCHUAN_METRIC_DEFINITIONS,
 } = require("../src/domain/qianchuan-metric-definitions");
@@ -18,6 +18,43 @@ function detection(text, left, top, right, bottom, confidence = 100) {
     ],
   };
 }
+
+test("真实千川 OCR 时长保留单位原文并转换为秒", () => {
+  // 2026-09-20 actual Tencent receipt: cb3ee7b7...525e3c. Only the two relevant boxes.
+  const result = extractSnapshot({ width: 3264, height: 1620,
+    definitions: QIANCHUAN_METRIC_DEFINITIONS, detections: [
+      detection("直播间平均停留时长(整场)", 170, 986, 494, 1029),
+      detection("55秒", 278, 1038, 389, 1103),
+    ] });
+  assert.equal(result.metrics.qianchuanAvgStayDuration?.value, 55);
+  assert.equal(result.metrics.qianchuanAvgStayDuration?.raw, "55秒");
+  assert.equal(result.metrics.qianchuanAvgStayDuration?.kind, "duration");
+});
+
+test("时长合并 OCR 行不能只截取分钟首个数字或丢单位", () => {
+  for (const [raw, expected] of [["55秒", 55], ["1分11秒", 71], ["1小时20分30秒", 4830], ["0秒", 0]]) {
+    const result = extractSnapshot({ width: 3264, height: 1620,
+      definitions: QIANCHUAN_METRIC_DEFINITIONS, detections: [
+        detection(`直播间平均停留时长(整场)${raw}直播间整体新增粉丝数91`, 100, 200, 1800, 265),
+      ] });
+    assert.equal(result.metrics.qianchuanAvgStayDuration?.value, expected, raw);
+    assert.equal(result.metrics.qianchuanAvgStayDuration?.raw, raw);
+    assert.equal(result.metrics.qianchuanNewFans?.value, 91);
+  }
+});
+
+test("duration 单位不能影响金额、人数或百分比解析", () => {
+  for (const [raw, expected] of [["55秒", 55], ["2分钟", 120], ["1分11秒", 71], ["0秒", 0], ["0", 0], ["55.5", 55.5]]) {
+    assert.deepEqual(parseMetricValue(raw, "duration"), { value: expected, raw, kind: "duration" });
+  }
+  for (const raw of ["", "—", "-", "55%", "55元", "¥55", "55万", "-5秒", "约55秒", "55秒后", "1:20", "1分2分", "55秒1分"]) {
+    assert.equal(parseMetricValue(raw, "duration"), null, raw);
+  }
+  for (const kind of ["currency", "counter", "percentage"]) assert.equal(parseMetricValue("55秒", kind), null);
+  assert.equal(parseMetricValue("￥1,082.49", "currency").value, 1082.49);
+  assert.equal(parseMetricValue("9.48万", "counter").value, 94800);
+  assert.equal(parseMetricValue("0.12%", "percentage").value, 0.12);
+});
 
 const dashboardFixture = [
   detection("2", 1029, 26, 1043, 38),

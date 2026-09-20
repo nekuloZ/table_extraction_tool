@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ScreenshotBackupPanel } from '@/sheets/ScreenshotBackupPanel';
+import { ScreenshotBackupStatus } from '@/sheets/ScreenshotBackupStatus';
 import { timeRange } from "@/lib/date";
 import { QIANCHUAN_STATUS_META } from "@/qianchuan-data/lib/metrics";
 import { ImageDialog } from "@/live-data/components/ImageDialog";
@@ -21,11 +23,15 @@ import { SheetDestructiveActions } from "@/sheets/SheetDestructiveActions";
 
 export function SheetDetail({
   sheet,
+  backup = null,
   navigation,
   review,
   targetCandidateId,
   reviewLoading,
+  reviewError,
+  onReviewRetry,
   onPrepareOcr,
+  onPrepareSavedOcr,
   onSubmitOcr,
   onSubmitManual,
   onAdoptCandidate,
@@ -172,6 +178,7 @@ export function SheetDetail({
           readOnlyStatus={isReadOnly ? readOnlyCopy.label : null}
           title={`${sheet.hostName} · ${sheet.roomName}`}
           context={contextLine}
+          evidenceStatus={backup ? <ScreenshotBackupStatus summary={backup.queue.summaryFor(backup.sheet)} /> : null}
           navigation={<SheetNavigationControls {...navigation} mobileTouchTargets />}
           actions={(
             <div className="flex justify-end">
@@ -198,13 +205,18 @@ export function SheetDetail({
       />
 
       <div className={`space-y-4 p-3 md:space-y-5 md:p-4 ${contentFlow ? "" : "flex-1 min-h-0 overflow-auto"}`}>
+        {reviewError ? <div role="alert" className="flex flex-wrap items-center gap-3 border border-ed-danger/35 p-3 text-sm text-ed-danger">
+          <span>当前版本读取失败，保留已有内容；请重新读取后再操作。</span>
+          <button type="button" className="min-h-11 rounded border border-ed-border px-3" onClick={() => void onReviewRetry?.().catch(() => {})}>重新读取</button>
+        </div> : null}
         {review ? (
           <SheetReviewPanel
             review={review}
             targetCandidateId={targetCandidateId}
-            disabled={reviewLoading}
+            disabled={reviewLoading || !!reviewError}
             sourceTitle="千川插件数据"
             onPrepareOcr={onPrepareOcr}
+            onRefreshOcr={onReviewRetry}
             onSubmitOcr={onSubmitOcr}
             onSubmitManual={onSubmitManual}
             onAdopt={onAdoptCandidate}
@@ -213,6 +225,12 @@ export function SheetDetail({
             onRestoreMetricVersion={onRestoreMetricVersion}
           />
         ) : null}
+
+        {backup ? <ScreenshotBackupPanel {...backup} disabled={isReadOnly || sheet.status === 'not_started'}
+          ocr={{ fields: review?.metricRegistry?.fields || [],
+            metricValues: review?.currentVersion?.baseMetrics || review?.sheet?.rawMetrics || {},
+            onPrepareSaved: onPrepareSavedOcr, onSubmit: onSubmitOcr, onRefresh: onReviewRetry,
+            disabled: isReadOnly || sheet.status === 'not_started' || reviewLoading || !!reviewError || !review || review.workflow?.canRecordInput === false }} /> : null}
 
         <section className="border-t border-ed-border pt-3 md:pt-4">
           <div className="mb-2 flex items-center justify-between gap-3">

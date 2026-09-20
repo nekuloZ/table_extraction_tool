@@ -7,7 +7,7 @@ const originalFetch = window.fetch;
 function parseBody(init) {
   const body = init?.body;
   if (!body) return undefined;
-  if (body instanceof FormData) return {};
+  if (body instanceof FormData) return Object.fromEntries(body.entries());
   if (typeof body === "string") {
     try {
       return JSON.parse(body);

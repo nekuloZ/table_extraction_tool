@@ -5,7 +5,22 @@ const {
   buildFinalMetrics,
   calculateMetrics,
   normalizeMetrics,
+  parseDurationSeconds,
 } = require("../src/domain/qianchuan-sheet-metrics");
+
+test("千川时长同时接受插件数字秒和带单位原文，零与缺失不混淆", () => {
+  for (const [raw, expected] of [[55, 55], [0, 0], ["55", 55], ["0秒", 0], ["55秒", 55],
+    ["1分11秒", 71], ["2分钟", 120], ["1小时20分30秒", 4830], [" 2 分 0.5 秒 ", 120.5]]) {
+    assert.equal(parseDurationSeconds(raw), expected, String(raw));
+    const first = normalizeMetrics({ qianchuanAvgStayDuration: { value: raw, raw: String(raw) } });
+    assert.equal(first.qianchuanAvgStayDuration.value, expected);
+    assert.deepEqual(normalizeMetrics(first), first, "normalization must preserve numeric seconds");
+    assert.equal(calculateMetrics(first).metrics.qianchuanAvgStayDuration.value, expected);
+  }
+  for (const raw of [null, undefined, "", "—", "-", false, NaN, Infinity, -1, "-5秒", "55%", "55元", "约55秒", "55秒后", "1分2分", "55秒1分"]) {
+    assert.equal(parseDurationSeconds(raw), null, String(raw));
+  }
+});
 
 test("千川接播累计值倒退时整张停止计算并进入复核", () => {
   const result = calculateMetrics(
