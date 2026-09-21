@@ -60,6 +60,7 @@ export function SheetDetail({
   contentFlow = false,
 }) {
   const [feedback, setFeedback] = useState(null);
+  const ocrEntryRef = useRef(null);
   const [saving, setSaving] = useState(false);
   const activeSheetIdRef = useRef(sheet?.id ?? null);
   const operationSequenceRef = useRef(0);
@@ -268,6 +269,8 @@ export function SheetDetail({
         ) : null}
         {review ? (
           <SheetReviewPanel
+            ocrEntryRef={ocrEntryRef}
+            onPrepareSavedOcr={onPrepareSavedOcr}
             review={review}
             targetCandidateId={targetCandidateId}
             disabled={reviewLoading || !!reviewError}
@@ -288,9 +291,7 @@ export function SheetDetail({
         )}
 
         {backup ? <ScreenshotBackupPanel {...backup} disabled={isReadOnly || sheet.status === 'not_started'}
-          ocr={{ fields: review?.metricRegistry?.fields || [],
-            metricValues: review?.currentVersion?.baseMetrics || review?.sheet?.rawMetrics || {},
-            onPrepareSaved: onPrepareSavedOcr, onSubmit: onSubmitOcr, onRefresh: onReviewRetry,
+          ocr={{ onSelect: snapshot => ocrEntryRef.current?.openSaved(snapshot),
             disabled: isReadOnly || sheet.status === 'not_started' || reviewLoading || !!reviewError || !review || review.workflow?.canRecordInput === false }} /> : null}
 
         {!reviewUnavailable ? <section className="border-t border-ed-border pt-3 md:pt-4">

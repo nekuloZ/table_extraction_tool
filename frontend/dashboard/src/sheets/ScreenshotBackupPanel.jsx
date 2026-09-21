@@ -4,7 +4,6 @@ import { api } from '@/api';
 import { ImageDialog } from '@/live-data/components/ImageDialog';
 import { backupScopeKey } from './screenshotBackupModel';
 import { ScreenshotBackupStatus } from './ScreenshotBackupStatus';
-import { OcrSupplementFlow } from './OcrSupplementFlow';
 
 const buttonClass = 'inline-flex items-center justify-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50';
 const labels = { queued: '等待上传', uploading: '正在保存…', saved: '已备份', failed: '保存失败', unknown: '保存结果未知' };
@@ -12,7 +11,6 @@ const labels = { queued: '等待上传', uploading: '正在保存…', saved: '�
 function BackupHistory({ scope, savedRevision, ocr }) {
   const [state, setState] = useState({ rows: [], loaded: false, loading: true, error: null, cursor: null });
   const [imageId, setImageId] = useState(null);
-  const [ocrSnapshot, setOcrSnapshot] = useState(null);
   const sequence = useRef(0);
   const controller = useRef(null);
   const read = async (cursor = null) => {
@@ -43,12 +41,11 @@ function BackupHistory({ scope, savedRevision, ocr }) {
         <div className="min-w-0 flex-1 text-sm text-ed-ink"><span className="break-all">{row.originalFilename || `截图 #${row.id}`}</span>
           <p className="text-xs text-ed-muted">{row.uploadedAt ? new Date(row.uploadedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '保存时间未知'} · {row.status === 'stored' ? '未识别' : row.status === 'failed' ? '原图已保存 · OCR 曾失败' : '历史原图'}</p></div>
         <button type="button" className={buttonClass} onClick={() => setImageId(row.id)}>查看原图</button>
-        {ocr ? <button type="button" className={buttonClass} disabled={ocr.disabled} onClick={() => setOcrSnapshot(row)}>OCR 补数据</button> : null}
+        {ocr ? <button type="button" className={buttonClass} disabled={ocr.disabled} onClick={() => ocr.onSelect?.(row)}>OCR 补数据</button> : null}
       </li>)}
     </ul>
     {state.cursor ? <button type="button" className={`${buttonClass} mt-2`} disabled={state.loading} onClick={() => void read(state.cursor)}>加载更早截图</button> : null}
     <ImageDialog isOpen={imageId !== null} onClose={() => setImageId(null)} snapshotId={imageId} />
-    {ocrSnapshot && ocr ? <OcrSupplementFlow {...ocr} scopeKey={scope} savedSnapshot={ocrSnapshot} /> : null}
   </div>;
 }
 

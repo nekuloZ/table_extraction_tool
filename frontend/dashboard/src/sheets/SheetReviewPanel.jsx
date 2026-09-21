@@ -84,6 +84,8 @@ export function SheetReviewPanel({
   disabled = false,
   actionLoading = false,
   onPrepareOcr,
+  onPrepareSavedOcr,
+  ocrEntryRef,
   onSubmitOcr,
   onRefreshOcr,
   onSubmitManual,
@@ -168,6 +170,9 @@ export function SheetReviewPanel({
         </article>
 
         <FallbackCorrectionPanel
+          key={review.sheet.id}
+          ocrEntryRef={ocrEntryRef}
+          onPrepareSavedOcr={onPrepareSavedOcr}
           variant="source"
           sheetId={review.sheet.id}
           disabled={readOnly || busy || !canRecordInput}

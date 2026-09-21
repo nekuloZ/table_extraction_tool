@@ -9,10 +9,11 @@ export function OcrSupplementFlow(props) {
 }
 
 function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapshot,
-  onPrepare, onPrepareSaved, onSubmit, onRefresh }) {
+  onPrepare, onPrepareSaved, onSubmit, onRefresh, autoRecognize = false, onStateChange }) {
   const input = useRef(null);
   const visit = useRef(0);
   const busy = useRef(false);
+  const autoStarted = useRef(false);
   const [preview, setPreview] = useState(null);
   const [draft, setDraft] = useState({});
   const [selected, setSelected] = useState({});
@@ -20,11 +21,15 @@ function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapsh
   const [error, setError] = useState(null);
   const [created, setCreated] = useState(null);
   const [uncertain, setUncertain] = useState(false);
+  const [uncertainChecked, setUncertainChecked] = useState(false);
   const [zoom, setZoom] = useState(false);
   useLayoutEffect(() => { visit.current++; return () => { visit.current++; }; }, []);
   const inputFields = fields.filter(field => field.acceptsInput);
   const locked = disabled || phase !== 'idle' || Boolean(created) || uncertain;
   const snapshotId = preview?.snapshotId || savedSnapshot?.id;
+  useLayoutEffect(() => {
+    onStateChange?.({ busy: phase !== 'idle', hasDraft: Boolean(preview) && !created, uncertain: uncertain && !uncertainChecked });
+  }, [phase, preview, created, uncertain, uncertainChecked, onStateChange]);
 
   const prepare = useCallback(async (file) => {
     if (disabled || busy.current || (!file && !savedSnapshot)) return;
@@ -44,6 +49,17 @@ function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapsh
       if (token === visit.current) { busy.current = false; setPhase('idle'); }
     }
   }, [disabled, savedSnapshot, onPrepare, onPrepareSaved]);
+
+  useEffect(() => {
+    // StrictMode retires the first effect before the microtask starts a request.
+    let current = true;
+    queueMicrotask(() => {
+      if (!current || !autoRecognize || !savedSnapshot || disabled || autoStarted.current) return;
+      autoStarted.current = true;
+      void prepare();
+    });
+    return () => { current = false; };
+  }, [autoRecognize, savedSnapshot, disabled, prepare]);
 
   const clipboard = async () => {
     const token = visit.current;
@@ -98,7 +114,11 @@ function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapsh
     busy.current = true; const token = visit.current; setPhase('refreshing'); setError(null);
     try {
       await onRefresh();
-      if (token === visit.current) setCreated(value => value ? {...value,refreshError:null} : value);
+      if (token === visit.current) {
+        setCreated(value => value ? {...value,refreshError:null} : value);
+        // A successful read permits leaving, never replaying this uncertain preview.
+        setUncertainChecked(true);
+      }
     } catch (nextError) { if (token === visit.current) setError(nextError.message || '候选刷新失败'); }
     finally { if (token === visit.current) {busy.current=false;setPhase('idle');} }
   };

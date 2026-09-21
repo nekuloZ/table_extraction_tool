@@ -77,9 +77,11 @@ async function main() {
       assert.ok(requests.filter(x => x.method === 'POST').every(x => x.url === `${originalScope}/screenshot-backups`));
       await page.evaluate(() => [...document.querySelectorAll('[data-backup-history] button')].find(el => el.textContent === 'OCR 补数据').click());
       await page.waitForSelector('[data-ocr-supplement]');
-      assert.equal((await page.evaluate(() => backupRequests.filter(x => x.method === 'POST'))).length, 2, 'opening the image does not start OCR');
-      await page.evaluate(() => [...document.querySelectorAll('[data-ocr-supplement] button')].find(el => el.textContent === '识别这张截图').click());
       await page.waitForSelector('[data-ocr-field]');
+      assert.equal(await page.$$eval('[data-ocr-supplement]', els => els.length), 1, 'one OCR workspace per sheet');
+      assert.equal(await page.$$eval('[data-backup-history] [data-ocr-supplement]', els => els.length), 0, 'history does not own a second workspace');
+      assert.ok(await page.$('[aria-label="数据来源与版本"] [data-ocr-supplement]'), 'saved image enters original OCR source panel');
+      assert.equal((await page.evaluate(() => backupRequests.filter(x => x.method === 'POST'))).length, 3, 'one click starts exactly one OCR request without re-upload');
       await page.waitForFunction(() => {const image=document.querySelector('.ocr-image img');return image?.complete && image.naturalWidth > 0});
       assert.equal(await page.$$eval('[data-ocr-field] input:checked', els => els.length), 0);
       assert.ok(await page.$$eval('[data-ocr-field]', els => els.length >= 7), 'show all domain input fields, including unrecognized fields');

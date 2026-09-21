@@ -19,19 +19,24 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
       import {createMemoryRouter, RouterProvider, Link} from 'react-router-dom';
       import {useScreenshotBackups, ScreenshotBackupLeaveGuard} from './src/sheets/useScreenshotBackups';
       import {ScreenshotBackupPanel} from './src/sheets/ScreenshotBackupPanel';
+      import {FallbackCorrectionPanel} from './src/sheets/FallbackCorrectionPanel';
       import {AccountSheetTimeline} from './src/sheets/AccountSheetTimeline';
       const root = createRoot(document.getElementById('root'));
       const sheet = {id:11,businessDate:'2026-09-20',accountName:'水泵',hostName:'英子',startMinute:180,endMinute:420,status:'pending',screenshotBackup:{state:'known',count:2}};
       const short = {...sheet,id:12,hostName:'短场次',startMinute:420,endMinute:435,screenshotBackup:{state:'unknown',count:null}};
       const refreshDay = async () => { window.refreshCount = (window.refreshCount || 0)+1; if(window.refreshHook) return window.refreshHook(); if(window.failRefresh) return {ok:false}; return {ok:true}; };
       function Harness({apiBase, selected = sheet, disabled = false, ocr}) {
+        const ocrEntryRef=React.useRef(null);
         const queue = useScreenshotBackups({apiBase,businessDate:selected.businessDate,refreshDay});
         window.queue = queue; window.selected = selected;
         return <main className="mx-auto min-w-0 max-w-5xl space-y-4 p-4">
           <ScreenshotBackupLeaveGuard pending={queue.pending}/><Link id="leave" to="/other">离开模块</Link>
           <AccountSheetTimeline businessDate={selected.businessDate} rows={[{accountKey:'a',accountName:'水泵',sheets:[selected,short]}]} selectedId={selected.id}/>
           <input id="text" aria-label="文字输入"/>
-          <ScreenshotBackupPanel apiBase={apiBase} sheet={selected} queue={queue} disabled={disabled} ocr={ocr}/>
+          {ocr ? <FallbackCorrectionPanel key={apiBase+'/'+selected.id} sheetId={selected.id} variant="source"
+            ocrEntryRef={ocrEntryRef} fields={ocr.fields} onPrepareSavedOcr={ocr.onPrepareSaved} onSubmitOcr={ocr.onSubmit}/> : null}
+          <ScreenshotBackupPanel apiBase={apiBase} sheet={selected} queue={queue} disabled={disabled}
+            ocr={ocr ? {disabled:ocr.disabled,onSelect:snapshot=>ocrEntryRef.current?.openSaved(snapshot)} : null}/>
         </main>;
       }
       const router = createMemoryRouter([{path:'/',element:<Harness apiBase='/api/live-data-sheets'/>},{path:'/other',element:<p>已离开</p>}]);
@@ -110,7 +115,7 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
         },domain);
         assert.equal(await page.$eval('[data-backup-toggle]',el=>el.getAttribute('aria-expanded')),'true');
         await clickText(page,'查看历史截图');await page.waitForSelector('[data-backup-history] li');
-        await clickText(page,'OCR 补数据');await clickText(page,'识别这张截图');
+        await clickText(page,'OCR 补数据');
         await page.waitForSelector('[data-ocr-field]');
         await page.click('[data-ocr-field] input[type="checkbox"]');
         await page.focus('[aria-label="成交金额本次值"]');
@@ -130,7 +135,7 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
         assert.equal(requests.filter(row=>row.method==='GET'&&row.path.endsWith('/screenshot-backups')).length,reads);
         assert.deepEqual(await page.evaluate(()=>[ocrCalls,submits]),[1,0]);
         await clickText(page,'收起备份');
-        assert.equal(await page.evaluate(()=>paste()),true,'hidden history OCR must not steal backup paste');
+        assert.equal(await page.evaluate(()=>paste('[data-backup-scope]')),true,'explicit backup paste is independent of the original OCR workspace');
         await settled(page);
         assert.equal(await page.$eval('[data-backup-toggle]',el=>el.getAttribute('aria-expanded')),'true');
         assert.equal(requests.filter(row=>row.method==='POST').length,1);

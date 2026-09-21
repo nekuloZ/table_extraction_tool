@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Calculator, ImagePlus, X } from "lucide-react";
 import { OcrSupplementFlow } from "@/sheets/OcrSupplementFlow";
 import { ManualCalculationFlow } from "@/sheets/ManualCalculationFlow";
@@ -8,6 +8,8 @@ export function FallbackCorrectionPanel({
   disabled = false,
   fields = [],
   onPrepareOcr,
+  onPrepareSavedOcr,
+  ocrEntryRef,
   onSubmitOcr,
   onRefreshOcr,
   onSubmitManual,
@@ -15,20 +17,62 @@ export function FallbackCorrectionPanel({
   variant = "default",
 }) {
   const [mode, setMode] = useState("");
+  const [savedSnapshot, setSavedSnapshot] = useState(null);
+  const [entryError, setEntryError] = useState(null);
+  const flowState = useRef({});
+  const workspace = useRef(null);
+  const updateFlowState = useCallback(state => { flowState.current = state; }, []);
+  const focusWorkspace = () => {
+    workspace.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    workspace.current?.focus({ preventScroll: true });
+  };
+  const canLeave = () => {
+    if (flowState.current.busy) {
+      setEntryError('OCR 正在处理，请等待本次操作结束。');
+      return false;
+    }
+    if (flowState.current.uncertain) {
+      setEntryError('提交结果未知，请先刷新候选核对；不要重新识别或重复提交。');
+      return false;
+    }
+    return !(mode === 'manual' || flowState.current.hasDraft) ||
+      window.confirm('当前有未提交的补录内容，切换将放弃这份草稿。是否继续？');
+  };
+  const leave = () => {
+    if (!canLeave()) return;
+    setMode(''); setSavedSnapshot(null); setEntryError(null); flowState.current = {};
+  };
+  useImperativeHandle(ocrEntryRef, () => ({
+    openSaved(snapshot) {
+      if (disabled || !snapshot?.id) return;
+      if (mode === 'ocr' && savedSnapshot?.id === snapshot.id) { focusWorkspace(); return; }
+      if (!canLeave()) { focusWorkspace(); return; }
+      flowState.current = {};
+      setEntryError(null); setSavedSnapshot(snapshot); setMode('ocr');
+    },
+  }));
+  useEffect(() => {
+    if (mode === 'ocr') focusWorkspace();
+  }, [mode, savedSnapshot]);
 
   useEffect(() => {
     setMode("");
+    setSavedSnapshot(null); setEntryError(null); flowState.current = {};
   }, [sheetId]);
 
   if (variant === "source") {
     if (mode === "ocr") {
       return (
-        <div className="col-span-full rounded-lg border border-ed-border bg-ed-surface-soft p-3">
+        <div ref={workspace} tabIndex={-1} className="col-span-full rounded-lg border border-ed-border bg-ed-surface-soft p-3">
           <div className="mb-3 flex items-center justify-between gap-3">
             <p className="text-sm font-semibold text-ed-ink">OCR 辅助</p>
-            <button type="button" onClick={() => setMode("")} className="inline-flex h-8 items-center gap-1 rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink"><X className="h-3.5 w-3.5" />返回数据来源</button>
+            <button type="button" onClick={leave} className="inline-flex h-8 items-center gap-1 rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink"><X className="h-3.5 w-3.5" />返回数据来源</button>
           </div>
           <OcrSupplementFlow
+            savedSnapshot={savedSnapshot}
+            autoRecognize={Boolean(savedSnapshot)}
+            onPrepareSaved={onPrepareSavedOcr}
+            onStateChange={updateFlowState}
             scopeKey={sheetId}
             metricValues={metricValues}
             onRefresh={onRefreshOcr}
@@ -37,6 +81,7 @@ export function FallbackCorrectionPanel({
             onPrepare={onPrepareOcr}
             onSubmit={onSubmitOcr}
           />
+          {entryError ? <p role="alert" className="mt-2 text-sm text-ed-danger">{entryError}</p> : null}
         </div>
       );
     }
@@ -86,7 +131,7 @@ export function FallbackCorrectionPanel({
         {mode ? (
           <button
             type="button"
-            onClick={() => setMode("")}
+            onClick={leave}
             className="inline-flex h-8 w-fit items-center gap-1 rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink"
           >
             <X className="h-3.5 w-3.5" />返回选择
@@ -116,8 +161,12 @@ export function FallbackCorrectionPanel({
       ) : null}
 
       {mode === "ocr" ? (
-        <div className="mt-3">
+        <div ref={workspace} tabIndex={-1} className="mt-3">
           <OcrSupplementFlow
+            savedSnapshot={savedSnapshot}
+            autoRecognize={Boolean(savedSnapshot)}
+            onPrepareSaved={onPrepareSavedOcr}
+            onStateChange={updateFlowState}
             scopeKey={sheetId}
             metricValues={metricValues}
             onRefresh={onRefreshOcr}
@@ -126,6 +175,7 @@ export function FallbackCorrectionPanel({
             onPrepare={onPrepareOcr}
             onSubmit={onSubmitOcr}
           />
+          {entryError ? <p role="alert" className="mt-2 text-sm text-ed-danger">{entryError}</p> : null}
         </div>
       ) : null}
       {mode === "manual" ? (
