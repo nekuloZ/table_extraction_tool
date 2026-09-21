@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ImageDialog, SnapshotImage } from "@/live-data/components/ImageDialog";
-import { metricNumber, selectedOcrPatch, ocrSubmissionUncertain } from "./ocrSupplementModel";
+import { ImageDialog } from "@/live-data/components/ImageDialog";
+import { metricNumber, draftOcrPatch, ocrSubmissionUncertain } from "./ocrSupplementModel";
 import "./ocrSupplement.css";
 
 // A visit owns its preview; A → B → A and different original images never share drafts.
@@ -8,7 +8,7 @@ export function OcrSupplementFlow(props) {
   return <OcrFlow key={`${props.scopeKey || 'current'}:${props.savedSnapshot?.id || 'upload'}`} {...props} />;
 }
 
-function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapshot,
+function OcrFlow({ disabled = false, fields = [], savedSnapshot,
   onPrepare, onPrepareSaved, onSubmit, onRefresh, autoRecognize = false, onStateChange }) {
   const input = useRef(null);
   const visit = useRef(0);
@@ -16,7 +16,6 @@ function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapsh
   const autoStarted = useRef(false);
   const [preview, setPreview] = useState(null);
   const [draft, setDraft] = useState({});
-  const [selected, setSelected] = useState({});
   const [phase, setPhase] = useState('idle');
   const [error, setError] = useState(null);
   const [created, setCreated] = useState(null);
@@ -25,6 +24,7 @@ function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapsh
   const [zoom, setZoom] = useState(false);
   useLayoutEffect(() => { visit.current++; return () => { visit.current++; }; }, []);
   const inputFields = fields.filter(field => field.acceptsInput);
+  const previewFields = inputFields.filter(field => Object.hasOwn(preview?.basePatch || {}, field.key));
   const locked = disabled || phase !== 'idle' || Boolean(created) || uncertain;
   const snapshotId = preview?.snapshotId || savedSnapshot?.id;
   useLayoutEffect(() => {
@@ -42,7 +42,6 @@ function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapsh
       if (!next?.id) throw new Error('OCR 预览未返回，请重试识别');
       setPreview(next);
       setDraft(Object.fromEntries(Object.entries(next.basePatch || {}).map(([key,value]) => [key,metricNumber(value) ?? ''])));
-      setSelected({});
     } catch (nextError) {
       if (token === visit.current) setError(nextError.message || '识别失败，原图仍保留');
     } finally {
@@ -91,7 +90,7 @@ function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapsh
   const submit = async () => {
     if (locked || busy.current || !preview?.id) return;
     let basePatch;
-    try { basePatch = selectedOcrPatch(inputFields, preview.basePatch || {}, draft, selected); }
+    try { basePatch = draftOcrPatch(previewFields, preview.basePatch || {}, draft); }
     catch (nextError) { setError(nextError.message); return; }
     busy.current = true;
     const token = visit.current;
@@ -124,8 +123,13 @@ function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapsh
   };
 
   return <div data-ocr-supplement className="ocr-supplement rounded-lg border border-ed-border bg-ed-surface-soft p-3">
-    <h4 className="text-sm font-semibold text-ed-ink">{savedSnapshot ? `历史截图 #${savedSnapshot.id} · OCR 补数据` : 'OCR 人工补录 / 修正'}</h4>
-    <p className="my-2 text-xs text-ed-muted">先对照原图，再勾选字段创建候选；不会自动采用或覆盖当前版本。</p>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h4 className="text-sm font-semibold text-ed-ink">{preview ? 'OCR 预览已就绪' : 'OCR 人工补录 / 修正'}</h4>
+        <p className="my-2 text-xs text-ed-muted">{preview ? '可直接修改识别值；确认保存后生成待采用候选，保留原图与修正版本。留空的字段不提交。' : '粘贴或上传截图后核对 OCR 结果，再确认保存修正。'}</p>
+      </div>
+      {snapshotId ? <button type="button" onClick={() => setZoom(true)}>查看原图</button> : null}
+    </div>
     {!preview ? <div className="ocr-actions">
       {savedSnapshot ? <button type="button" disabled={locked} onClick={() => void prepare()}>识别这张截图</button> : <>
         <input ref={input} type="file" className="sr-only" tabIndex={-1} accept="image/png,image/jpeg" aria-label="选择 OCR 截图" onChange={event => { const file=event.target.files?.[0];event.target.value='';void prepare(file); }} />
@@ -134,29 +138,18 @@ function OcrFlow({ disabled = false, fields = [], metricValues = {}, savedSnapsh
       </>}
     </div> : null}
     {phase !== 'idle' ? <p role="status" className="my-2 text-sm text-ed-muted">{phase === 'preparing' ? '正在识别…' : phase === 'submitting' ? '正在创建候选…' : '正在刷新候选…'}</p> : null}
-    <div className="ocr-compare">
-      {snapshotId ? <div className="ocr-original">
-        <div className="ocr-image"><SnapshotImage key={snapshotId} snapshotId={snapshotId} /></div>
-        <button type="button" onClick={() => setZoom(true)}>放大原图</button>
-      </div> : null}
-      {preview ? <div className="ocr-fields">
-        <p className="text-sm font-semibold text-ed-ink">字段核对 · 默认不选</p>
-        {inputFields.map(field => {
-          const current = metricNumber(metricValues[field.key]);
-          const recognized = metricNumber(preview.basePatch?.[field.key]);
-          return <fieldset key={field.key} data-ocr-field={field.key} disabled={locked}>
-            <label className="ocr-check"><input type="checkbox" checked={Boolean(selected[field.key])} onChange={event => setSelected(value => ({...value,[field.key]:event.target.checked}))} /><span>{field.label || field.key}</span></label>
-            <div className="ocr-values"><span>当前值：{current ?? '缺失'}</span><span>OCR：{recognized ?? '未识别'}</span></div>
-            <label className="ocr-edit"><span>本次值</span><input inputMode="decimal" aria-label={`${field.label || field.key}本次值`} value={draft[field.key] ?? ''} onChange={event => setDraft(value => ({...value,[field.key]:event.target.value}))} /></label>
-            {selected[field.key] && current !== null ? <p className="text-xs text-ed-warning">已选择替换现有值；采用候选后才生效。</p> : null}
-            {recognized === null ? <p className="text-xs text-ed-muted">未识别到有效数值，可对照原图填写；留空不按 0 处理。</p> : null}
-          </fieldset>;
-        })}
-        {!inputFields.length ? <p role="alert">字段定义暂不可用，请刷新当前数据单后核对。</p> : null}
-        {!created && !uncertain ? <button type="button" disabled={locked || !Object.values(selected).some(Boolean)} onClick={() => void submit()}>创建候选</button> : null}
-      </div> : null}
-    </div>
+    {preview ? <div className="ocr-fields">
+      {previewFields.map(field => <label key={field.key} data-ocr-field={field.key} className="ocr-edit">
+        <span>{field.label || field.key}</span>
+        <input disabled={locked} inputMode="decimal" aria-label={`${field.label || field.key}本次值`} value={draft[field.key] ?? ''} onChange={event => setDraft(value => ({...value,[field.key]:event.target.value}))} />
+      </label>)}
+    </div> : null}
+    {preview && !previewFields.length ? <p role="alert" className="my-2 text-sm text-ed-warning">未识别到本单可补录字段，请核对原图后重新识别。</p> : null}
     {preview ? <details className="my-3 text-xs text-ed-muted"><summary>查看 OCR 原文</summary><pre className="whitespace-pre-wrap break-words">{JSON.stringify(preview.sourceMetadata?.ocrRaw ?? null, null, 2)}</pre></details> : null}
+    {preview && !created && !uncertain ? <div className="ocr-actions justify-end">
+      <button type="button" disabled={locked} onClick={() => { if (window.confirm('放弃本次 OCR 预览及未提交的修改？')) { setPreview(null); setDraft({}); setError(null); } }}>放弃本次预览</button>
+      <button type="button" disabled={locked || !previewFields.length} onClick={() => void submit()}>确认保存修正</button>
+    </div> : null}
     {created ? <p role="status" className="my-3 text-sm text-ed-success">候选 #{created.inputVersionId} 已创建，请在本单“待采用输入”中核对采用。</p> : null}
     {created?.refreshError ? <p role="alert" className="text-sm text-ed-warning">候选已创建，但刷新失败。无需再次提交。{created.refreshError}</p> : null}
     {uncertain ? <p role="alert" className="text-sm text-ed-warning">提交结果待核对，本预览不再重复提交。请刷新候选记录确认。</p> : null}

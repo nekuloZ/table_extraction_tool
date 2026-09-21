@@ -3,15 +3,7 @@
 .ocr-supplement button:disabled { opacity: .5; cursor: not-allowed; }
 .ocr-supplement :is(button,input):focus-visible { outline: 2px solid rgb(var(--ed-focus)); outline-offset: 2px; }
 .ocr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.ocr-compare { display: grid; gap: 16px; margin-top: 12px; }
-.ocr-original,.ocr-fields { min-width: 0; }
-.ocr-image { position: relative; display: flex; align-items: center; justify-content: center; min-height: 160px; max-height: 520px; margin-bottom: 8px; }
-.ocr-image img { max-height: 520px; }
-.ocr-fields { display: grid; gap: 12px; }
-.ocr-fields fieldset { min-width: 0; border: 1px solid rgb(var(--ed-border)); border-radius: 6px; padding: 8px; color: rgb(var(--ed-ink)); }
-.ocr-check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 600; cursor: pointer; }
-.ocr-check input { width: 20px; height: 20px; flex-shrink: 0; }
-.ocr-values { display: flex; flex-wrap: wrap; gap: 8px 16px; color: rgb(var(--ed-muted)); font-size: 12px; }
-.ocr-edit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; font-size: 12px; }
+.ocr-fields { min-width: 0; display: grid; gap: 8px; margin-top: 12px; }
+.ocr-edit { min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: rgb(var(--ed-muted)); }
 .ocr-edit input { min-width: 0; width: 100%; min-height: 44px; border: 1px solid rgb(var(--ed-border)); border-radius: 6px; background: rgb(var(--ed-surface)); padding: 8px; font-size: 14px; }
-@media (min-width: 1000px) { .ocr-compare { grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: start; } }
+@media (min-width: 640px) { .ocr-fields { grid-template-columns: minmax(0,1fr) minmax(0,1fr); } }

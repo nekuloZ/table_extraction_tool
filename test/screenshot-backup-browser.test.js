@@ -117,7 +117,6 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
         await clickText(page,'查看历史截图');await page.waitForSelector('[data-backup-history] li');
         await clickText(page,'OCR 补数据');
         await page.waitForSelector('[data-ocr-field]');
-        await page.click('[data-ocr-field] input[type="checkbox"]');
         await page.focus('[aria-label="成交金额本次值"]');
         await page.keyboard.down('Control');await page.keyboard.press('KeyA');await page.keyboard.up('Control');
         await page.keyboard.type('456');
@@ -131,7 +130,7 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
         }),{expanded:'false',hidden:true,rects:0,status:true});
         await page.keyboard.press('Space');
         assert.equal(await page.$eval('[aria-label="成交金额本次值"]',el=>el.value),'456');
-        assert.equal(await page.$eval('[data-ocr-field] input[type="checkbox"]',el=>el.checked),true);
+        assert.equal(await page.$$eval('[data-ocr-field] input[type="checkbox"]',els=>els.length),0);
         assert.equal(requests.filter(row=>row.method==='GET'&&row.path.endsWith('/screenshot-backups')).length,reads);
         assert.deepEqual(await page.evaluate(()=>[ocrCalls,submits]),[1,0]);
         await clickText(page,'收起备份');

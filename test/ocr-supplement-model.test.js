@@ -24,3 +24,13 @@ test('uncertain creation or submitted preview cannot silently repeat the write',
   assert.equal(ocrSubmissionUncertain({status:409,code:'SHEET_REVISION_CONFLICT'}),false);
   assert.equal(ocrSubmissionUncertain({status:400}),false);
 });
+
+test('old OCR form submits filled allowed fields, preserves evidence and zero, skips blanks', async () => {
+  const {draftOcrPatch} = await model();
+  const fields=[{key:'gmv',acceptsInput:true},{key:'cost',acceptsInput:true},{key:'roi',acceptsInput:false}];
+  const recognized={gmv:{value:90,raw:'90元'},cost:null,roi:45};
+  assert.deepEqual(draftOcrPatch(fields,recognized,{gmv:'0',cost:' ',roi:45,foreign:999}),{gmv:{value:0,raw:'90元'}});
+  assert.deepEqual(draftOcrPatch(fields,recognized,{gmv:'12.5',cost:'2'}),{gmv:{value:12.5,raw:'90元'},cost:2});
+  assert.throws(()=>draftOcrPatch(fields,recognized,{gmv:'',cost:null}),/至少填写/);
+  assert.throws(()=>draftOcrPatch(fields,recognized,{gmv:'abc'}),/有效数值/);
+});

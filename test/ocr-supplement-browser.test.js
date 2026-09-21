@@ -59,30 +59,31 @@ test('saved screenshot OCR executes actual React component, hook and HTTP transp
   };
   try {
     for(const domain of ['live','qianchuan']) {
-      await t.test(domain+': explicit zero and missing selection, original ID, candidate only',async()=>{
+      await t.test(domain+': old compact form preserves zero, omits empty values, original ID, candidate only',async()=>{
         const {page,rows,errors}=await fixture();await recognize(page,domain);
         assert.deepEqual(rows.filter(row=>row.method==='POST'),[{path:'/api/'+domain+'-data-sheets/11/ocr-previews',method:'POST',body:{snapshotId:31}}]);
         assert.equal(await page.$$eval('input:checked',els=>els.length),0);
-        assert.equal(await page.$$eval('[data-ocr-field]',els=>els.length),2);
-        assert.match(await page.$eval('[data-ocr-field=a]',el=>el.textContent),/当前值：12.*OCR：0/);
-        assert.match(await page.$eval('[data-ocr-field=b]',el=>el.textContent),/当前值：缺失.*OCR：未识别/);
-        await page.click('[data-ocr-field=b] input[type=checkbox]');await click(page,'创建候选');
-        await page.waitForFunction(()=>document.body.textContent.includes('请填写有效数值'));
+        assert.equal(await page.$$eval('[data-ocr-field]',els=>els.length),1);
+        assert.equal(await page.$$eval('input[type=checkbox],.ocr-original,.ocr-values',els=>els.length),0);
+        assert.equal(await page.$eval('[data-ocr-field=a] input',el=>el.value),'0');
+        await page.focus('[data-ocr-field=a] input');await page.keyboard.down('Control');await page.keyboard.press('KeyA');await page.keyboard.up('Control');await page.keyboard.press('Backspace');
+        await click(page,'确认保存修正');
+        await page.waitForFunction(()=>document.body.textContent.includes('请至少填写一个有效字段'));
         assert.equal(rows.filter(row=>row.path.endsWith('/ocr-inputs')).length,0);
-        await page.click('[data-ocr-field=b] input[type=checkbox]');await page.click('[data-ocr-field=a] input[type=checkbox]');
-        await click(page,'创建候选');await page.waitForFunction(()=>document.body.textContent.includes('候选 #51 已创建'));
+        await page.type('[data-ocr-field=a] input','0');
+        await click(page,'确认保存修正');await page.waitForFunction(()=>document.body.textContent.includes('候选 #51 已创建'));
         assert.deepEqual(rows.filter(row=>row.path.endsWith('/ocr-inputs')).map(row=>row.body),[{previewId:71,basePatch:{a:{value:0,raw:'0'}},expectedRevision:3}]);
         assert.equal(rows.filter(row=>row.path.endsWith('/adopt')).length,0);
         assert.deepEqual(errors,[]);await page.close();
       });
       for(const failure of ['readFailure','createFailure'])await t.test(domain+': '+failure+' cannot repeat creation',async()=>{
         const {page,rows}=await fixture({[failure]:true});await recognize(page,domain);
-        await page.click('[data-ocr-field=a] input[type=checkbox]');await click(page,'创建候选');
+        await click(page,'确认保存修正');
         await page.waitForFunction(()=>document.body.textContent.includes('候选 #51 已创建') || document.body.textContent.includes('提交结果待核对'));
-        assert.equal(await page.$$eval('button',els=>els.filter(el=>el.textContent==='创建候选').length),0);
+        assert.equal(await page.$$eval('button',els=>els.filter(el=>el.textContent==='确认保存修正').length),0);
         await click(page,'刷新候选');await page.waitForFunction(()=>!flow.reviewLoading);
         assert.equal(rows.filter(row=>row.path.endsWith('/ocr-inputs')).length,1);
-        assert.equal(await page.$$eval('[data-ocr-field=a] input:checked',els=>els.length),1,'failed read retains preview');
+        assert.equal(await page.$eval('[data-ocr-field=a] input',el=>el.value),'0','failed read retains preview');
         await page.close();
       });
     }

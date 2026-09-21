@@ -54,7 +54,8 @@ test("OCR 恢复粘贴截图，人工补录支持选择单个基础字段并保�
   assert.match(ocr, /navigator\.clipboard\.read/);
   assert.match(ocr, /document\.addEventListener\("paste"/);
   assert.match(ocr, /创建候选/);
-  assert.doesNotMatch(ocr, /确认保存修正/);
+  assert.match(ocr, /确认保存修正/);
+  assert.doesNotMatch(ocr, /type="checkbox"|ocr-original|ocr-values/);
   assert.doesNotMatch(ocr, /提交为待确认候选/);
   assert.match(ocr, /查看 OCR 原文/);
   assert.match(manual, /人工补录 \/ 字段修正/);

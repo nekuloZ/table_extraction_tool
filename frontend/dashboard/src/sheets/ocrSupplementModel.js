@@ -23,3 +23,13 @@ export function selectedOcrPatch(fields, recognized, draft, selected) {
 export function ocrSubmissionUncertain(error) {
   return !error?.status || error.status >= 500 || error.code === 'SHEET_OCR_PREVIEW_ALREADY_SUBMITTED';
 }
+
+// The original form submits its filled fields; clearing a value omits it, never writes zero.
+export function draftOcrPatch(fields, recognized, draft) {
+  const selected = Object.fromEntries(fields.filter(field => {
+    const value = draft[field.key];
+    return value !== null && value !== undefined && String(value).trim() !== '';
+  }).map(field => [field.key, true]));
+  if (!Object.keys(selected).length) throw new Error('请至少填写一个有效字段，空值不会按 0 保存');
+  return selectedOcrPatch(fields, recognized, draft, selected);
+}

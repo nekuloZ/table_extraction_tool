@@ -82,19 +82,18 @@ async function main() {
       assert.equal(await page.$$eval('[data-backup-history] [data-ocr-supplement]', els => els.length), 0, 'history does not own a second workspace');
       assert.ok(await page.$('[aria-label="数据来源与版本"] [data-ocr-supplement]'), 'saved image enters original OCR source panel');
       assert.equal((await page.evaluate(() => backupRequests.filter(x => x.method === 'POST'))).length, 3, 'one click starts exactly one OCR request without re-upload');
-      await page.waitForFunction(() => {const image=document.querySelector('.ocr-image img');return image?.complete && image.naturalWidth > 0});
-      assert.equal(await page.$$eval('[data-ocr-field] input:checked', els => els.length), 0);
-      assert.ok(await page.$$eval('[data-ocr-field]', els => els.length >= 7), 'show all domain input fields, including unrecognized fields');
+      assert.equal(await page.$$eval('[data-ocr-supplement] input[type=checkbox],.ocr-original,.ocr-values', els => els.length), 0, 'old form has no selection cards or inline original');
+      assert.ok(await page.$$eval('[data-ocr-field]', els => els.length > 0), 'show recognized editable domain fields');
       const geometry=await page.evaluate(()=>({
-        clipped:[...document.querySelectorAll('.ocr-fields fieldset,.ocr-edit input,.ocr-check')].filter(el=>{const r=el.getBoundingClientRect();return r.left < -1 || r.right > innerWidth+1}).length,
-        small:[...document.querySelectorAll('[data-ocr-supplement] button,.ocr-check,.ocr-edit input')].filter(el=>el.getBoundingClientRect().height < 44).length,
-        nestedScroll:[...document.querySelectorAll('.ocr-fields,.ocr-fields fieldset')].filter(el=>/auto|scroll/.test(getComputedStyle(el).overflowY)&&el.scrollHeight>el.clientHeight).length
+        clipped:[...document.querySelectorAll('.ocr-edit,.ocr-edit input')].filter(el=>{const r=el.getBoundingClientRect();return r.left < -1 || r.right > innerWidth+1}).length,
+        small:[...document.querySelectorAll('[data-ocr-supplement] button,.ocr-edit input')].filter(el=>el.getBoundingClientRect().height < 44).length,
+        nestedScroll:[...document.querySelectorAll('.ocr-fields,.ocr-edit')].filter(el=>/auto|scroll/.test(getComputedStyle(el).overflowY)&&el.scrollHeight>el.clientHeight).length
       }));
       assert.deepEqual(geometry,{clipped:0,small:0,nestedScroll:0});
       await page.$eval('[data-ocr-supplement]', el => el.scrollIntoView({block:'start'}));
       await page.screenshot({ path: path.join(output, `${domain}-${theme}-${width}-ocr.png`) });
       // Original modal must restore focus to its opener, also at narrow widths.
-      await page.evaluate(() => {const el=[...document.querySelectorAll('[data-ocr-supplement] button')].find(el=>el.textContent==='放大原图');el.focus();el.click()});
+      await page.evaluate(() => {const el=[...document.querySelectorAll('[data-ocr-supplement] button')].find(el=>el.textContent==='查看原图');el.focus();el.click()});
       try { await page.waitForSelector('[role=dialog] [id^="headlessui-dialog-panel"]', {visible:true,timeout:5000}); }
       catch(error) {
         fs.writeFileSync(path.join(output,'dialog-failure.json'),JSON.stringify({errors,state:await page.evaluate(()=>({text:document.body.textContent,dialogs:[...document.querySelectorAll('[role=dialog]')].map(el=>el.outerHTML),ocr:document.querySelector('[data-ocr-supplement]')?.outerHTML}))},null,2));
@@ -102,11 +101,10 @@ async function main() {
       }
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => !document.querySelector('[role=dialog]'));
-      assert.equal(await page.evaluate(() => document.activeElement.textContent), '放大原图');
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), '查看原图');
       const key = domain === 'live' ? 'liveRevenue' : 'qianchuanSpend';
-      await page.focus(`[data-ocr-field=${key}] input[type=checkbox]`);await page.keyboard.press('Space');
-      assert.equal(await page.$eval(`[data-ocr-field=${key}] input[type=checkbox]`,el=>el.checked),true);
-      await page.evaluate(() => [...document.querySelectorAll('[data-ocr-supplement] button')].find(el => el.textContent === '创建候选').click());
+      await page.focus(`[data-ocr-field=${key}] input`);
+      await page.evaluate(() => [...document.querySelectorAll('[data-ocr-supplement] button')].find(el => el.textContent === '确认保存修正').click());
       await page.waitForFunction(() => /候选 #\d+ 已创建/.test(document.querySelector('[data-ocr-supplement]')?.textContent || ''));
       const writes = await page.evaluate(() => backupRequests.filter(x => x.method === 'POST'));
       assert.deepEqual(writes.slice(2).map(x => x.url), [`${originalScope}/ocr-previews`,`${originalScope}/ocr-inputs`]);

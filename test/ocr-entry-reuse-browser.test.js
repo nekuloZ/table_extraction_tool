@@ -89,18 +89,18 @@ test('history and upload share one real OCR workspace', {timeout:120000}, async 
       assert.equal(await page.$$eval('[data-backup-history] [data-ocr-supplement]',els=>els.length),0);
       assert.deepEqual(posts().map(r=>({path:r.path,body:r.body,file:r.file})),[{path:'/api/'+domain+'-data-sheets/11/ocr-previews',body:{snapshotId:31},file:false}]);
       await historyClick(page);await page.waitForNetworkIdle();assert.equal(posts().length,1,'same selected image does not re-recognize');
-      await page.click('[data-ocr-field=a] input[type=checkbox]');await click(page,'创建候选');
+      assert.equal(await page.$$eval('[data-ocr-supplement] input[type=checkbox],.ocr-original,.ocr-values',els=>els.length),0);
+      await click(page,'确认保存修正');
       await page.waitForFunction(()=>document.body.textContent.includes('候选 #51 已创建'));
       assert.equal(posts().filter(r=>r.path.endsWith('/adopt')).length,0);
       await page.close();
     });
     await t.test('replacement cancel preserves draft; accept replaces in the same workspace',async()=>{
       rows.length=0;const page=await open();await historyClick(page);await page.waitForSelector('[data-ocr-field=a]');
-      await page.click('[data-ocr-field=a] input[type=checkbox]');
+      await page.focus('[data-ocr-field=a] input');await page.keyboard.down('Control');await page.keyboard.press('KeyA');await page.keyboard.up('Control');await page.keyboard.type('45');
       page.once('dialog',dialog=>dialog.dismiss());await historyClick(page,1);
-      assert.equal(posts().length,1);assert.equal(await page.$$eval('input:checked',els=>els.length),1);
+      assert.equal(posts().length,1);assert.equal(await page.$eval('[data-ocr-field=a] input',el=>el.value),'45');
       page.once('dialog',dialog=>dialog.accept());await historyClick(page,1);
-      await page.waitForFunction(()=>document.querySelector('[data-ocr-supplement]')?.textContent.includes('历史截图 #32'));
       await page.waitForFunction(()=>document.querySelector('[data-ocr-field=a] input[inputmode]')?.value==='32');
       assert.equal(posts().length,2);assert.equal(await page.$$eval('input:checked',els=>els.length),0);
       await page.close();
@@ -134,12 +134,12 @@ test('history and upload share one real OCR workspace', {timeout:120000}, async 
       });
       await page.waitForSelector('[data-ocr-field=a]');
       assert.equal(posts()[0].file,true);
-      writeFail=true;await page.click('[data-ocr-field=a] input[type=checkbox]');await click(page,'创建候选');
+      writeFail=true;await click(page,'确认保存修正');
       await page.waitForFunction(()=>document.body.textContent.includes('提交结果待核对'));
       await historyClick(page);assert.equal(posts().length,2);
       assert.equal(await page.$$eval('[data-ocr-supplement]',els=>els.length),1);
       await click(page,'刷新候选');await page.waitForFunction(()=>!flow.reviewLoading);
-      assert.equal(await page.$$eval('button',els=>els.filter(el=>el.textContent==='创建候选').length),0,'read success never unlocks replay of the uncertain preview');
+      assert.equal(await page.$$eval('button',els=>els.filter(el=>el.textContent==='确认保存修正').length),0,'read success never unlocks replay of the uncertain preview');
       page.once('dialog',dialog=>dialog.accept());await historyClick(page);
       await page.waitForFunction(()=>document.querySelector('[data-ocr-field=a] input[inputmode]')?.value==='31');
       assert.equal(posts().filter(r=>r.path.endsWith('/ocr-inputs')).length,1);
