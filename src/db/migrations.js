@@ -5017,8 +5017,16 @@ const COMPARISON_ACCOUNT_MIGRATIONS = [
     JOIN live_accounts AS account ON account.id = room_account.account_id
     WHERE comparison.room_id = room_account.room_id
       AND comparison.primary_alias_key = account.normalized_name
+      AND comparison.live_account_id IS NULL
+      AND comparison.merged_into_account_id IS NULL
       AND account.status = 'confirmed'
       AND account.merged_into_account_id IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM comparison_accounts AS canonical
+        WHERE canonical.room_id = comparison.room_id
+          AND canonical.live_account_id = account.id
+          AND canonical.merged_into_account_id IS NULL
+      )
   `,
   `
     INSERT INTO comparison_accounts (
@@ -5033,6 +5041,14 @@ const COMPARISON_ACCOUNT_MIGRATIONS = [
     JOIN live_accounts AS account ON account.id = room_account.account_id
     WHERE account.status = 'confirmed'
       AND account.merged_into_account_id IS NULL
+      -- A renamed account can already have a canonical row under its old name.
+      -- Stable identity wins over the legacy name-based bootstrap key.
+      AND NOT EXISTS (
+        SELECT 1 FROM comparison_accounts AS canonical
+        WHERE canonical.room_id = room_account.room_id
+          AND canonical.live_account_id = account.id
+          AND canonical.merged_into_account_id IS NULL
+      )
     ON CONFLICT (room_id, primary_alias_key)
     DO UPDATE SET
       live_account_id = COALESCE(
@@ -5135,22 +5151,30 @@ const COMPARISON_ACCOUNT_MIGRATIONS = [
         ORDER BY account.id
         LIMIT 1;
 
-        INSERT INTO comparison_accounts (
-          room_id, primary_alias_key, primary_display_name, live_account_id
-        ) VALUES (
-          NEW.room_id,
-          normalized_alias,
-          BTRIM(NEW.account_name),
-          matched_live_account_id
-        )
-        ON CONFLICT (room_id, primary_alias_key)
-        DO UPDATE SET
-          live_account_id = COALESCE(
-            comparison_accounts.live_account_id,
-            EXCLUDED.live_account_id
-          ),
-          updated_at = NOW()
-        RETURNING id INTO comparison_account_id;
+        SELECT comparison.id INTO comparison_account_id
+        FROM comparison_accounts AS comparison
+        WHERE comparison.room_id = NEW.room_id
+          AND comparison.live_account_id = matched_live_account_id
+          AND comparison.merged_into_account_id IS NULL;
+
+        IF comparison_account_id IS NULL THEN
+          INSERT INTO comparison_accounts (
+            room_id, primary_alias_key, primary_display_name, live_account_id
+          ) VALUES (
+            NEW.room_id,
+            normalized_alias,
+            BTRIM(NEW.account_name),
+            matched_live_account_id
+          )
+          ON CONFLICT (room_id, primary_alias_key)
+          DO UPDATE SET
+            live_account_id = COALESCE(
+              comparison_accounts.live_account_id,
+              EXCLUDED.live_account_id
+            ),
+            updated_at = NOW()
+          RETURNING id INTO comparison_account_id;
+        END IF;
 
         INSERT INTO comparison_account_aliases (
           account_id, room_id, source, alias_key, alias_display_name
