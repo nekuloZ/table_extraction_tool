@@ -661,6 +661,11 @@ function createLiveActualSegmentRepository() {
             )
             OR EXISTS (
               SELECT 1 FROM snapshots WHERE live_data_sheet_id = $1
+            )
+            OR EXISTS (
+              SELECT 1 FROM snapshots AS snapshot
+              JOIN qianchuan_data_sheets AS child ON child.id = snapshot.qianchuan_data_sheet_id
+              WHERE child.live_data_sheet_id = $1
             ) AS has_facts
           `,
           [current.id]
@@ -670,6 +675,8 @@ function createLiveActualSegmentRepository() {
             code: "SHEET_SEGMENT_HAS_FACTS",
           });
         }
+        // 包含删除未完成的子单截图。保留归属直到截图删除收尾，避免重试入口变成 404。
+        // 父单行锁也与截图上传/删除的短事务共享锁互斥，避免检查后新挂入备份。
         // 千川数据单由这条续播数据单派生；先删派生数据，避免外键置空后留下孤儿记录。
         await client.query(
           `

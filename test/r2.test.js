@@ -8,6 +8,21 @@ const {
   decryptBuffer,
 } = require("../src/storage/r2");
 
+test('R2 permanent removal uses only the stored key and retries transport failures', async () => {
+  const calls = [];
+  const storage = createR2Storage({ bucket: 'private', encryptionKey: Buffer.alloc(32, 7).toString('base64') }, {
+    sleep: async () => {}, client: { async removeObject(bucket, key) {
+      calls.push([bucket, key]);
+      if (calls.length === 1) throw Object.assign(new Error('connection reset'), { code: 'ECONNRESET' });
+    } },
+  });
+  await storage.deleteObject('original-key');
+  await storage.deleteObject('original-key'); // S3 delete on an absent object is idempotent.
+  assert.deepEqual(calls, Array(3).fill(['private', 'original-key']));
+  await assert.rejects(storage.deleteObject(''), /Invalid R2 object key/);
+  assert.equal(calls.length, 3);
+});
+
 test("R2 object key 使用独立前缀并清理文件名", () => {
   const key = buildObjectKey({
     prefix: "table-extraction",

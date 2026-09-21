@@ -5277,6 +5277,92 @@ const SHEET_SCREENSHOT_BACKUP_MIGRATIONS = [
      ON snapshots (qianchuan_data_sheet_id, backup_request_id) WHERE backup_request_id IS NOT NULL`,
 ];
 
+const SHEET_SCREENSHOT_DELETE_MIGRATIONS = [
+  `ALTER TABLE snapshots ADD COLUMN IF NOT EXISTS deletion_started_at TIMESTAMPTZ`,
+  // Not a recycle bin: no original bytes or restoration capability.
+  // No FK: the key must outlive the permanently removed snapshot row.
+  `CREATE TABLE IF NOT EXISTS snapshot_deletion_keys (
+     snapshot_id BIGINT PRIMARY KEY, image_object_key TEXT NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS snapshot_deletion_keys_object_idx ON snapshot_deletion_keys(image_object_key)`,
+  `ALTER TABLE snapshot_deletion_keys ADD COLUMN IF NOT EXISTS sheet_type TEXT`,
+  `ALTER TABLE snapshot_deletion_keys ADD COLUMN IF NOT EXISTS sheet_id BIGINT`,
+  `ALTER TABLE snapshot_deletion_keys ADD COLUMN IF NOT EXISTS backup_request_id UUID`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS snapshot_deletion_keys_request_idx
+     ON snapshot_deletion_keys(sheet_type,sheet_id,backup_request_id) WHERE backup_request_id IS NOT NULL`,
+  `INSERT INTO snapshot_deletion_keys(snapshot_id,image_object_key,sheet_type,sheet_id,backup_request_id)
+     SELECT id,image_object_key,
+       CASE WHEN live_data_sheet_id IS NOT NULL THEN 'live' ELSE 'qianchuan' END,
+       COALESCE(live_data_sheet_id,qianchuan_data_sheet_id),backup_request_id
+     FROM snapshots WHERE deletion_started_at IS NOT NULL
+     ON CONFLICT(snapshot_id) DO UPDATE SET
+       sheet_type=COALESCE(snapshot_deletion_keys.sheet_type,EXCLUDED.sheet_type),
+       sheet_id=COALESCE(snapshot_deletion_keys.sheet_id,EXCLUDED.sheet_id),
+       backup_request_id=COALESCE(snapshot_deletion_keys.backup_request_id,EXCLUDED.backup_request_id)`,
+  `CREATE OR REPLACE FUNCTION snapshot_evidence_references(items JSONB, snapshot_key BIGINT, object_key TEXT)
+   RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS $$
+     SELECT EXISTS(SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(items)='array' THEN items ELSE '[]'::jsonb END) AS item
+       WHERE ltrim(btrim(COALESCE(NULLIF(item->>'snapshotId',''),item->>'snapshot_id')),'0')=snapshot_key::text
+          OR btrim(COALESCE(NULLIF(item->>'objectKey',''),item->>'object_key'))=object_key)
+   $$`,
+  `CREATE OR REPLACE FUNCTION protect_snapshot_input_evidence() RETURNS trigger AS $$
+   DECLARE item JSONB; snapshot_key TEXT; object_key TEXT; original RECORD; id_found BOOLEAN;
+   BEGIN
+     FOR item IN SELECT value FROM jsonb_array_elements(CASE WHEN jsonb_typeof(NEW.evidence)='array' THEN NEW.evidence ELSE '[]'::jsonb END)
+     LOOP
+       snapshot_key := NULLIF(ltrim(btrim(COALESCE(NULLIF(item->>'snapshotId',''),item->>'snapshot_id')),'0'),'');
+       object_key := NULLIF(btrim(COALESCE(NULLIF(item->>'objectKey',''),item->>'object_key')),'');
+       IF snapshot_key IS NULL AND object_key IS NULL THEN CONTINUE; END IF;
+       id_found := FALSE;
+       -- Lock every matching original, even if evidence also carries inline data.
+       -- A reference that wins the lock prevents deletion's FOR UPDATE NOWAIT.
+       FOR original IN SELECT id,deletion_started_at FROM snapshots
+         WHERE id::text=snapshot_key OR image_object_key=object_key ORDER BY id FOR SHARE
+       LOOP
+         IF original.deletion_started_at IS NOT NULL THEN
+           RAISE EXCEPTION 'SNAPSHOT_DELETE_PENDING' USING ERRCODE='23514';
+         END IF;
+         IF original.id::text=snapshot_key THEN id_found := TRUE; END IF;
+       END LOOP;
+       IF (snapshot_key IS NOT NULL AND NOT id_found) OR EXISTS(
+         SELECT 1 FROM snapshot_deletion_keys WHERE snapshot_id::text=snapshot_key OR image_object_key=object_key
+       ) THEN
+         RAISE EXCEPTION 'SNAPSHOT_EVIDENCE_UNAVAILABLE' USING ERRCODE='23503';
+       END IF;
+       -- Unknown independent object keys still use the existing adoption-time
+       -- storage verifier. Only keys known to be deleted are rejected here.
+     END LOOP;
+     RETURN NEW;
+   END;
+   $$ LANGUAGE plpgsql`,
+  `DROP TRIGGER IF EXISTS protect_snapshot_input_evidence ON sheet_input_versions`,
+  `CREATE TRIGGER protect_snapshot_input_evidence BEFORE INSERT OR UPDATE OF evidence
+     ON sheet_input_versions FOR EACH ROW EXECUTE FUNCTION protect_snapshot_input_evidence()`,
+  // FOR SHARE conflicts with the deletion transaction's FOR UPDATE lock. Every
+  // persisted reference, including legacy current_snapshot_id writes, participates.
+  `CREATE OR REPLACE FUNCTION protect_snapshot_deletion_reference() RETURNS trigger AS $$
+   DECLARE snapshot_key BIGINT; deleting TIMESTAMPTZ;
+   BEGIN
+     snapshot_key := (to_jsonb(NEW)->>TG_ARGV[0])::bigint;
+     IF snapshot_key IS NULL THEN RETURN NEW; END IF;
+     SELECT deletion_started_at INTO deleting FROM snapshots WHERE id=snapshot_key FOR SHARE;
+     IF NOT FOUND THEN RAISE EXCEPTION 'SNAPSHOT_EVIDENCE_UNAVAILABLE' USING ERRCODE='23503'; END IF;
+     IF deleting IS NOT NULL THEN RAISE EXCEPTION 'SNAPSHOT_DELETE_PENDING' USING ERRCODE='23514'; END IF;
+     RETURN NEW;
+   END;
+   $$ LANGUAGE plpgsql`,
+  ...[
+    ['live_data_sheets', 'current_snapshot_id'],
+    ['qianchuan_data_sheets', 'current_snapshot_id'],
+    ['sheet_metric_versions', 'snapshot_id'],
+    ['sheet_ocr_previews', 'snapshot_id'],
+  ].flatMap(([table, column]) => [
+    `DROP TRIGGER IF EXISTS protect_snapshot_deletion ON ${table}`,
+    `CREATE TRIGGER protect_snapshot_deletion BEFORE INSERT OR UPDATE OF ${column}
+       ON ${table} FOR EACH ROW EXECUTE FUNCTION protect_snapshot_deletion_reference('${column}')`,
+  ]),
+];
+
 const MIGRATION_GROUPS = [
   { name: "snapshots", migrations: SNAPSHOT_MIGRATIONS },
   { name: "schedule", migrations: SCHEDULE_MIGRATIONS },
@@ -5308,6 +5394,7 @@ const MIGRATION_GROUPS = [
   { name: "capture_executor_auth", migrations: CAPTURE_EXECUTOR_AUTH_MIGRATIONS },
   { name: "collaboration_employee_audit", migrations: COLLABORATION_EMPLOYEE_AUDIT_MIGRATIONS },
   { name: "sheet_screenshot_backup", migrations: SHEET_SCREENSHOT_BACKUP_MIGRATIONS },
+  { name: "sheet_screenshot_delete", migrations: SHEET_SCREENSHOT_DELETE_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);

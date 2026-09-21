@@ -1182,6 +1182,10 @@ function createLiveDataSheetService({
       };
     },
 
+    deleteScreenshotBackup(id, snapshotId) {
+      return snapshotService.deleteSheetBackup({ sheetType: 'live', sheetId: id, snapshotId });
+    },
+
     saveScreenshotBackup(id, input) {
       return snapshotService.saveSheetBackup({ ...input, sheetType: 'live', sheetId: id });
     },

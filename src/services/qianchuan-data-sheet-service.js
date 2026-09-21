@@ -1202,6 +1202,10 @@ function createQianchuanDataSheetService({
       };
     },
 
+    deleteScreenshotBackup(id, snapshotId) {
+      return snapshotService.deleteSheetBackup({ sheetType: 'qianchuan', sheetId: id, snapshotId });
+    },
+
     saveScreenshotBackup(id, input) {
       return snapshotService.saveSheetBackup({ ...input, sheetType: 'qianchuan', sheetId: id });
     },

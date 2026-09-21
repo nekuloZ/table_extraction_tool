@@ -6,9 +6,13 @@ function backupColumn(sheetType) {
   throw new Error('Invalid screenshot backup domain');
 }
 
-const BACKUP_FIELDS = "id, uploaded_at, business_date::text AS business_date, original_filename, mime_type, image_width, image_height, file_size, status, backup_request_id, content_sha256, ocr_request_id, (metrics <> '{}'::jsonb) AS has_ocr_metrics";
+const BACKUP_FIELDS = "id, uploaded_at, business_date::text AS business_date, original_filename, mime_type, image_width, image_height, file_size, status, backup_request_id, content_sha256, ocr_request_id, deletion_started_at, (metrics <> '{}'::jsonb) AS has_ocr_metrics";
 
 function createSnapshotRepository(pool) {
+  // Called only inside the short backup/delete transaction, never during R2 I/O.
+  const lockRequest = (sheetType, sheetId, requestId) => pool.query(
+    'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+    [JSON.stringify(['screenshot-backup',sheetType,String(sheetId),requestId])]);
   return {
     withTransaction(operation) {
       return withTransaction(pool, client => operation(createSnapshotRepository(client)));
@@ -36,13 +40,66 @@ function createSnapshotRepository(pool) {
           (sheetType === 'qianchuan' && String(sheet.live_data_sheet_id ?? '') !== String(parentId ?? '')) };
     },
 
+    async lockSheetBackup(sheetType, sheetId, snapshotId) {
+      const column = backupColumn(sheetType);
+      return (await pool.query(`SELECT * FROM snapshots WHERE id=$1 AND ${column}=$2
+        AND num_nonnulls(live_data_sheet_id,qianchuan_data_sheet_id)=1 FOR UPDATE NOWAIT`,
+      [snapshotId, sheetId])).rows[0] || null;
+    },
+
+    async hasSnapshotReferences(id, objectKey) {
+      return (await pool.query(`SELECT
+        EXISTS(SELECT 1 FROM live_data_sheets WHERE current_snapshot_id=$1) OR
+        EXISTS(SELECT 1 FROM qianchuan_data_sheets WHERE current_snapshot_id=$1) OR
+        EXISTS(SELECT 1 FROM sheet_metric_versions WHERE snapshot_id=$1) OR
+        EXISTS(SELECT 1 FROM sheet_ocr_previews WHERE snapshot_id=$1) OR
+        EXISTS(SELECT 1 FROM sheet_input_versions WHERE snapshot_evidence_references(evidence,$1,$2)) OR
+        EXISTS(SELECT 1 FROM snapshots WHERE image_object_key=$2 AND id<>$1) AS referenced`,
+      [id, objectKey])).rows[0].referenced;
+    },
+
+    async markSnapshotDeleting(id) {
+      const snapshot = await this.getSnapshot(id);
+      if (snapshot?.backup_request_id) await lockRequest(
+        snapshot.live_data_sheet_id != null ? 'live' : 'qianchuan',
+        snapshot.live_data_sheet_id ?? snapshot.qianchuan_data_sheet_id, snapshot.backup_request_id);
+      // Keep only identity, not image content, after hard deletion. Late object-key
+      // references otherwise become indistinguishable from independent objects.
+      await pool.query(`WITH marked AS (
+        UPDATE snapshots SET deletion_started_at=NOW() WHERE id=$1 RETURNING *
+      ) INSERT INTO snapshot_deletion_keys(snapshot_id,image_object_key,sheet_type,sheet_id,backup_request_id)
+        SELECT id,image_object_key,
+          CASE WHEN live_data_sheet_id IS NOT NULL THEN 'live' ELSE 'qianchuan' END,
+          COALESCE(live_data_sheet_id,qianchuan_data_sheet_id),backup_request_id
+        FROM marked ON CONFLICT(snapshot_id) DO NOTHING`, [id]);
+    },
+
+    async finishSnapshotDeletion(snapshotId) {
+      // Scope was locked and authorized before the irreversible intent. A sheet
+      // can be removed during R2 I/O (ON DELETE SET NULL); still finish that intent.
+      const result = await pool.query('DELETE FROM snapshots WHERE id=$1 AND deletion_started_at IS NOT NULL RETURNING id', [snapshotId]);
+      if (!result.rowCount && await this.getSnapshot(snapshotId)) throw new Error('Snapshot deletion intent changed');
+    },
+
     async findBackupRequest(sheetType, sheetId, requestId) {
       const column = backupColumn(sheetType);
-      return (await pool.query(`SELECT ${BACKUP_FIELDS} FROM snapshots WHERE ${column} = $1 AND backup_request_id = $2`, [sheetId, requestId])).rows[0] || null;
+      // One MVCC snapshot: deletion cannot fall between a ledger read and a row
+      // read and turn an already retired request into an apparently unused one.
+      const row = (await pool.query(`SELECT EXISTS(SELECT 1 FROM snapshot_deletion_keys
+          WHERE sheet_type=$3 AND sheet_id=$1 AND backup_request_id=$2) AS retired,
+        (SELECT row_to_json(original) FROM (SELECT ${BACKUP_FIELDS} FROM snapshots
+          WHERE ${column}=$1 AND backup_request_id=$2) original) AS snapshot`,
+      [sheetId, requestId, sheetType])).rows[0];
+      return row?.retired ? { backup_request_retired: true } : row?.snapshot || null;
     },
 
     async insertBackup(input) {
       const column = backupColumn(input.sheetType);
+      await lockRequest(input.sheetType, input.sheetId, input.requestId);
+      const existing = await this.findBackupRequest(input.sheetType, input.sheetId, input.requestId);
+      // Do not attempt a conflicting INSERT while holding the request lock:
+      // deletion may already hold that original row's lock and wait for us.
+      if (existing) return existing;
       const result = await pool.query(`INSERT INTO snapshots
         (business_date, source_ip, image_object_key, original_filename, mime_type,
          image_width, image_height, file_size, status, ${column}, backup_request_id, content_sha256,

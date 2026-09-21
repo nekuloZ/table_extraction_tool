@@ -254,6 +254,14 @@ function createLiveDataSheetsRouter({ service, config, collaboration = null, inp
     }
   });
 
+  router.delete('/:id/screenshot-backups/:snapshotId', async (req, res, next) => {
+    try {
+      const data = await service.deleteScreenshotBackup(req.params.id, req.params.snapshotId);
+      await notify(req, { id: Number(req.params.id) }, 'screenshot_backup_deleted', ['screenshots']);
+      res.json({ data });
+    } catch (error) { next(error); }
+  });
+
   router.get('/:id/screenshot-backups', async (req, res, next) => {
     try {
       res.set('Cache-Control', 'no-store');

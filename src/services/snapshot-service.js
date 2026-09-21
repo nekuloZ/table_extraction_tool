@@ -142,19 +142,26 @@ function createSnapshotService({
       mimeType: row.mime_type || row.mimeType,
       imageWidth: Number(row.image_width || row.imageWidth), imageHeight: Number(row.image_height || row.imageHeight),
       fileSize: Number(row.file_size || row.fileSize), status: row.status,
+      deletionPending: Boolean(row.deletion_started_at),
       requestId: row.backup_request_id || row.requestId || null,
       ocrStatus: row.status === 'stored' ? 'not_requested' : row.status === 'failed' ? 'failed' :
         row.ocr_request_id ? (row.has_ocr_metrics ? 'recognized' : 'empty') : 'pending',
       imageUrl: `/api/snapshots/${row.id}/image`,
     };
   }
+  function assertBackupRequestAvailable(row) {
+    if (row?.backup_request_retired) throw backupError(
+      '该截图已删除或正在删除，旧上传请求已停用；请刷新历史核对', 'BACKUP_REQUEST_RETIRED');
+  }
   function receipt(row, hash) {
+    assertBackupRequestAvailable(row);
     if (!row || (row.content_sha256 || row.contentSha256) !== hash) {
       throw backupError('该请求编号已用于另一张截图', 'BACKUP_REQUEST_CONFLICT');
     }
     return { snapshot: backupView(row) };
   }
   async function readSnapshotImage(row) {
+    assertSnapshotAvailable(row);
     return {
       buffer: await storage.downloadBuffer(row.image_object_key || row.imageObjectKey),
       mimeType: row.mime_type || row.mimeType || 'application/octet-stream',
@@ -165,7 +172,40 @@ function createSnapshotService({
     const extracted = extractSnapshot({ detections: ocrResult.detections, width, height, definitions });
     return { ocrResult, extracted };
   }
+  function assertSnapshotAvailable(row) {
+    if (row?.deletion_started_at) throw backupError('截图删除未完成，请在历史截图中重试删除', 'BACKUP_DELETE_INCOMPLETE');
+  }
   return {
+    async deleteSheetBackup({ sheetType, sheetId, snapshotId }) {
+      sheetId = backupScope(sheetType, sheetId);
+      snapshotId = backupScope(sheetType, snapshotId);
+      let row;
+      try {
+        row = await repository.withTransaction(async tx => {
+          const target = await tx.getBackupTarget(sheetType, sheetId, { lock: true });
+          const snapshot = await tx.lockSheetBackup(sheetType, sheetId, snapshotId);
+          if (!snapshot) throw backupError('本单截图不存在，请刷新历史核对', 'BACKUP_NOT_FOUND', 404);
+          // A committed deletion intent must remain resumable even if the sheet
+          // becomes read-only later. It can never introduce a new deletion.
+          if (!snapshot.deletion_started_at) assertBackupTarget(target, sheetType);
+          if (await tx.hasSnapshotReferences(snapshotId, snapshot.image_object_key)) {
+            throw backupError('截图已被 OCR 预览、数据版本或其他记录引用，不能删除', 'BACKUP_REFERENCED');
+          }
+          if (!snapshot.deletion_started_at) await tx.markSnapshotDeleting(snapshotId);
+          return snapshot;
+        });
+        await storage.deleteObject(row.image_object_key);
+        await repository.finishSnapshotDeletion(snapshotId);
+        return { deleted: true, snapshotId };
+      } catch (error) {
+        if (!row && error.expose) throw error;
+        if (error.code === '55P03') throw backupError('截图或数据单正在使用，请稍后重试删除', 'BACKUP_TARGET_BUSY');
+        // A timeout/commit error is not proof of rollback. The persisted intent
+        // lets the same DELETE resume; never claim the original is still intact.
+        throw backupError('删除尚未确认完成，原图可能已删除；请重试删除或刷新历史核对', 'BACKUP_DELETE_INCOMPLETE', 503);
+      }
+    },
+
     async recognizeSheetSnapshot({ sheetType, sheetId, snapshotId, definitions }) {
       sheetId = backupScope(sheetType, sheetId);
       if (!['string', 'number'].includes(typeof snapshotId) ||
@@ -179,6 +219,7 @@ function createSnapshotService({
         throw backupError('本单截图不存在或归属不匹配', 'SHEET_OCR_SNAPSHOT_NOT_FOUND', 404);
       }
       // Read original -> recognize this request -> caller inserts a NEW preview.
+      assertSnapshotAvailable(row);
       // Never use rerunOcr/updateSnapshotRecognition or reread mutable OCR results.
       let image;
       try { image = await readSnapshotImage(row); }
@@ -246,6 +287,7 @@ function createSnapshotService({
       // Read-only receipts/history remain inspectable after target deactivation.
       if (requestId !== undefined) {
         const row = await repository.findBackupRequest(sheetType, sheetId, requestKey(requestId));
+        assertBackupRequestAvailable(row);
         return { snapshot: row ? backupView(row) : null };
       }
       if (!/^[1-9]\d*$/.test(String(limit)) || Number(limit) > 100) throw publicError('limit 必须为 1–100');
@@ -433,6 +475,7 @@ function createSnapshotService({
     async reprocessSnapshotMetrics(id, { definitions } = {}) {
       const row = await repository.getSnapshot(id);
       if (!row) throw publicError("记录不存在", 404);
+      assertSnapshotAvailable(row);
       if (row.status === 'stored') throw backupError('备份原图须通过独立识别预览补录，不能覆盖原记录', 'BACKUP_REQUIRES_OCR_PREVIEW');
       const width = Number(row.image_width || row.imageWidth || 0);
       const height = Number(row.image_height || row.imageHeight || 0);
@@ -462,6 +505,7 @@ function createSnapshotService({
     async getImageUrl(id) {
       const row = await repository.getSnapshot(id);
       if (!row) throw publicError("记录不存在", 404);
+      assertSnapshotAvailable(row);
       return {
         url: `/api/snapshots/${Number(row.id || id)}/image`,
       };

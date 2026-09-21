@@ -31,7 +31,7 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
         window.queue = queue; window.selected = selected;
         return <main className="mx-auto min-w-0 max-w-5xl space-y-4 p-4">
           <ScreenshotBackupLeaveGuard pending={queue.pending}/><Link id="leave" to="/other">离开模块</Link>
-          <AccountSheetTimeline businessDate={selected.businessDate} rows={[{accountKey:'a',accountName:'水泵',sheets:[selected,short]}]} selectedId={selected.id}/>
+          <AccountSheetTimeline businessDate={selected.businessDate} rows={[{accountKey:'a',accountName:'水泵',sheets:[selected,short]}]} selectedId={selected.id} backupSummaryFor={queue.summaryFor}/>
           <input id="text" aria-label="文字输入"/>
           {ocr ? <FallbackCorrectionPanel key={apiBase+'/'+selected.id} sheetId={selected.id} variant="source"
             ocrEntryRef={ocrEntryRef} fields={ocr.fields} onPrepareSavedOcr={ocr.onPrepareSaved} onSubmitOcr={ocr.onSubmit}/> : null}
@@ -102,6 +102,123 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
   const capture = async (page, name) => { if(process.env.BACKUP_VISUAL_DIR) {fs.mkdirSync(process.env.BACKUP_VISUAL_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.BACKUP_VISUAL_DIR,`${name}.png`),fullPage:true})} };
   const clickText = (page,text) => page.evaluate(text=>[...document.querySelectorAll('button')].find(x=>x.textContent===text)?.click(),text);
   try {
+    for (const domain of ['live','qianchuan']) await t.test(`${domain}: lost upload and deletion receipts never re-upload the original request`,async()=>{
+      let key,deleted=false,retired=false;
+      const {page,requests,errors}=await fixture({reply:row=>{
+        if(row.method==='POST'){key=row.requestId;return {status:503,body:{error:'upload receipt lost'}}}
+        if(row.method==='DELETE'){deleted=true;return {status:503,body:{error:'delete receipt lost'}}}
+        if(row.query.has('requestId'))return retired
+          ? {status:409,body:{error:'该截图已删除或正在删除，旧上传请求已停用',code:'BACKUP_REQUEST_RETIRED'}}
+          : {status:200,body:{data:{snapshot:null}}};
+        return {status:200,body:{data:{snapshots:deleted?[]:[{id:31,requestId:key,status:'stored',originalFilename:'unknown.png'}],nextBeforeId:null}}};
+      }});
+      try {
+        await page.setViewport({width:domain==='live'?1440:390,height:900});
+        await page.evaluate(domain=>mount({apiBase:'/api/'+domain+'-data-sheets'}),domain);
+        await page.evaluate(()=>enqueue());await settled(page);
+        await clickText(page,'查看历史截图');await page.waitForSelector('[data-delete-backup="31"]');
+        page.on('dialog',dialog=>dialog.accept());await page.click('[data-delete-backup="31"]');
+        await page.waitForFunction(()=>document.querySelector('[data-backup-history]')?.textContent.includes('本单尚无历史截图'));
+        await page.evaluate(()=>queue.retry(queue.items[0].requestId));await settled(page);
+        assert.equal(requests.filter(row=>row.method==='POST').length,1,'an absent receipt after unknown DELETE is not permission to upload');
+        assert.match(await page.evaluate(()=>queue.items[0].error),/删除/);
+        retired=true;
+        await page.evaluate(()=>queue.retry(queue.items[0].requestId));await settled(page);
+        assert.equal(requests.filter(row=>row.method==='POST').length,1);
+        assert.equal(await page.evaluate(()=>queue.items[0].file),null,'retired request releases local image');
+        assert.match(await page.evaluate(()=>queue.items[0].error),/停用/);
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await capture(page,`delete-replay-${domain}`);
+        assert.deepEqual(errors,[]);
+      } finally {await page.close()}
+    });
+    await t.test('deleting an uploading job ignores its late receipt and starts the next queued job',async()=>{
+      let key,release;const gate=new Promise(resolve=>{release=resolve});
+      const {page,requests,errors}=await fixture({before:async row=>{
+        if(row.method==='POST'&&!key){key=row.requestId;await gate}
+      },reply:row=>{
+        if(row.method==='DELETE')return {status:200,body:{data:{deleted:true,snapshotId:31}}};
+        if(row.method==='GET'&&!row.query.has('requestId'))return {status:200,body:{data:{snapshots:[{id:31,requestId:key,status:'stored'}],nextBeforeId:null}}};
+      }});
+      try {
+        await page.evaluate(()=>enqueue(2));
+        for(let i=0;!key&&i<100;i++)await new Promise(resolve=>setTimeout(resolve,20));
+        assert.ok(key);
+        await clickText(page,'查看历史截图');await page.waitForSelector('[data-delete-backup="31"]');
+        page.on('dialog',dialog=>dialog.accept());await page.click('[data-delete-backup="31"]');
+        await page.waitForFunction(()=>queue.items.length===1);
+        release();await settled(page);
+        assert.equal(requests.filter(row=>row.method==='POST').length,2,'only the two original uploads run');
+        assert.equal(await page.evaluate(()=>queue.items[0].state),'saved');
+        assert.notEqual(await page.evaluate(()=>queue.items[0].requestId),key);
+        assert.deepEqual(errors,[]);
+      }finally{release();await page.close()}
+    });
+    for (const domain of ['live','qianchuan']) await t.test(`${domain}: permanent delete confirms, rejects used evidence and refreshes the last backup`, async () => {
+      let outcome = 'referenced', deleted = false;
+      const {page,requests,errors} = await fixture({ reply: row => {
+        if (row.method === 'DELETE') {
+          if (outcome === 'referenced') return {status:409,body:{error:'截图已被 OCR 预览引用，不能删除',code:'BACKUP_REFERENCED'}};
+          if (outcome === 'pending') return {status:503,body:{error:'删除尚未确认完成，请重试删除',code:'BACKUP_DELETE_INCOMPLETE'}};
+          deleted = true;
+          return {status:200,body:{data:{deleted:true,snapshotId:31}}};
+        }
+        if (row.path.endsWith('/screenshot-backups')) return {status:200,body:{data:{snapshots:deleted?[]:[{id:31,originalFilename:'传错的历史截图.png',status:'stored',deletionPending:outcome==='pending'}],nextBeforeId:null}}};
+      }});
+      try {
+        await page.setViewport({width:domain==='live'?1440:390,height:900});
+        await page.evaluate(domain=>{
+          sheet.screenshotBackup={state:'known',count:1};
+          window.refreshHook=async()=>{sheet.screenshotBackup={state:'known',count:0};return {ok:true}};
+          mount({apiBase:'/api/'+domain+'-data-sheets'});
+        },domain);
+        await clickText(page,'查看历史截图'); await page.waitForSelector('[data-delete-backup="31"]');
+        await capture(page,`delete-${domain}-before`);
+        const dialogs=[]; let approve=false;
+        page.on('dialog',async dialog=>{dialogs.push(dialog.message());if(approve)await dialog.accept();else await dialog.dismiss()});
+        await page.click('[data-delete-backup="31"]');
+        assert.equal(requests.filter(r=>r.method==='DELETE').length,0);
+        assert.match(dialogs[0],/无法恢复/);
+        approve=true;
+        await page.click('[data-delete-backup="31"]');
+        await page.waitForFunction(()=>document.querySelector('[data-backup-history] [role="alert"]')?.textContent.includes('不能删除'));
+        assert.ok(await page.$('[data-delete-backup="31"]'));
+        outcome='pending';
+        await page.click('[data-delete-backup="31"]');
+        await page.waitForFunction(()=>document.querySelector('[data-delete-backup="31"]')?.textContent==='重试删除');
+        assert.equal(await page.$$eval('[data-backup-history] button',buttons=>buttons.find(b=>b.textContent==='查看原图').disabled),true);
+        await capture(page,`delete-${domain}-pending`);
+        outcome='success';
+        await page.click('[data-delete-backup="31"]');
+        await page.waitForFunction(()=>document.querySelector('[data-backup-history]')?.textContent.includes('本单尚无历史截图'));
+        assert.equal(await page.$('[data-delete-backup="31"]'),null);
+        assert.match(await page.$eval('.screenshot-backup-status',el=>el.textContent),/未备份/);
+        assert.equal(await page.evaluate(()=>refreshCount),2,'unknown deletion also reconciles the backup summary');
+        assert.ok(requests.filter(r=>r.method==='DELETE').every(r=>r.path===`/api/${domain}-data-sheets/11/screenshot-backups/31`));
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+        await capture(page,`delete-${domain}`);
+        assert.deepEqual(errors,[]);
+      } finally {await page.close()}
+    });
+    await t.test('delete success with failed count refresh stays stale; refresh never deletes twice', async()=>{
+      let deleted=false;
+      const {page,requests}=await fixture({reply:row=>{
+        if(row.method==='DELETE'){deleted=true;return {status:200,body:{data:{deleted:true,snapshotId:31}}}}
+        return {status:200,body:{data:{snapshots:deleted?[]:[{id:31,status:'stored'}],nextBeforeId:null}}};
+      }});
+      try {
+        await page.evaluate(()=>{window.refreshHook=async()=>{throw new Error('refresh failed')}});
+        await clickText(page,'查看历史截图');await page.waitForSelector('[data-delete-backup]');
+        page.on('dialog',dialog=>dialog.accept());await page.click('[data-delete-backup]');
+        await page.waitForFunction(()=>document.querySelector('[data-backup-history] [role="alert"]')?.textContent.includes('数量刷新失败'));
+        assert.equal(await page.$eval('[data-backup-scope] .screenshot-backup-status',el=>el.textContent),'备份数量待刷新');
+        assert.equal(await page.$eval('.backup-timeline-segment .screenshot-backup-status',el=>el.getAttribute('aria-label')),'备份数量待刷新');
+        await page.evaluate(()=>{window.refreshHook=async()=>{sheet.screenshotBackup={state:'known',count:0};return {ok:true}}});
+        await clickText(page,'刷新备份数量');
+        await page.waitForFunction(()=>document.querySelector('[data-backup-scope] .screenshot-backup-status')?.textContent==='未备份');
+        assert.equal(requests.filter(row=>row.method==='DELETE').length,1);
+      } finally {await page.close()}
+    });
     for (const domain of ['live','qianchuan']) await t.test(`${domain}: collapse preserves OCR draft and history; paste reopens without duplicate uploads`, async()=>{
       const {page,requests,errors}=await fixture();
       try {

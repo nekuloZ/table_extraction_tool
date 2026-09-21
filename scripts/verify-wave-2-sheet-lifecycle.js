@@ -33,15 +33,12 @@ function gateConnectionString() {
 }
 
 async function migrateBeforeWave2b(pool) {
+  const lifecycleIndex = MIGRATION_GROUPS.findIndex((group) => group.name === "sheet_lifecycle");
+  assert.ok(lifecycleIndex > 0, "legacy fixture requires the sheet_lifecycle migration boundary");
+  // 构造真实的生命周期升级前状态，不把后续依赖迁移提前混入遗留库。
+  // 后续完整 migrate 仍运行所有组；新增组不必逐项维护排除名单。
   const migrations = MIGRATION_GROUPS
-    .filter(
-      (group) =>
-        group.name !== "sheet_lifecycle" &&
-        group.name !== "sheet_input_versioning" &&
-        // 该 gate 先构造 Wave 2.b 之前的遗留库；实际数据单基础迁移依赖
-        // 指标版本指针，必须在后续完整 migrate 阶段再执行。
-        group.name !== "actual_data_sheet_foundation"
-    )
+    .slice(0, lifecycleIndex)
     .flatMap((group) => group.migrations);
   const client = await pool.connect();
   try {
@@ -718,11 +715,33 @@ async function main() {
   try {
     await seedLegacyFixture(pool);
     await migrateBeforeWave2b(pool);
+    const beforeUpgrade = await pool.query(`SELECT
+      to_regclass('sheet_input_versions') AS input_versions,
+      to_regclass('snapshot_deletion_keys') AS deletion_keys,
+      to_regclass('plugin_capture_contexts') AS capture_contexts`);
+    assert.equal(beforeUpgrade.rows[0].input_versions, null);
+    assert.equal(beforeUpgrade.rows[0].deletion_keys, null);
+    assert.equal(beforeUpgrade.rows[0].capture_contexts, null);
     await seedWave2bFixture(pool);
     await assertPreflightRejectsWithoutPartialWrite(pool);
     await migrate(pool);
     await assertWave2bSchema(pool);
     await migrate(pool);
+    // 排除只影响遗留库夹具；完整迁移及重放必须真正安装删除保护。
+    const deletionSchema = await pool.query(`SELECT
+      to_regclass('snapshot_deletion_keys') IS NOT NULL AS has_ledger,
+      to_regclass('plugin_capture_contexts') IS NOT NULL AS has_capture_contexts,
+      EXISTS (SELECT 1 FROM pg_trigger
+        WHERE tgrelid = 'sheet_input_versions'::regclass
+          AND tgname = 'protect_snapshot_input_evidence'
+          AND tgenabled = 'O' AND NOT tgisinternal) AS has_evidence_guard,
+      EXISTS (SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'snapshot_deletion_keys'
+          AND column_name = 'backup_request_id') AS has_request_ledger`);
+    assert.deepEqual(deletionSchema.rows[0], {
+      has_ledger: true, has_capture_contexts: true,
+      has_evidence_guard: true, has_request_ledger: true,
+    });
     const replayed = await pool.query(
       "SELECT COUNT(*)::int AS count FROM sheet_metric_versions WHERE live_data_sheet_id = 1"
     );

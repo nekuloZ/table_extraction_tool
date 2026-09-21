@@ -203,6 +203,11 @@ function createR2Storage(config, dependencies = {}) {
       return objectKey;
     },
 
+    async deleteObject(objectKey) {
+      if (!objectKey || typeof objectKey !== 'string') throw new Error('Invalid R2 object key');
+      await withStorageRetry(() => client.removeObject(config.bucket, objectKey), { sleep });
+    },
+
     async downloadBuffer(objectKey) {
       return withStorageRetry(
         async () => {

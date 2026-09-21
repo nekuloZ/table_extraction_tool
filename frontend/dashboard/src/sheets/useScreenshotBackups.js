@@ -25,7 +25,7 @@ export function useScreenshotBackups({ apiBase, businessDate, refreshDay }) {
     };
   }, []);
 
-  const refresh = async () => {
+  const refresh = async (deletedScope = null) => {
     const visit = generation.current;
     const date = dateRef.current;
     const sequence = ++refreshSequence.current;
@@ -45,7 +45,7 @@ export function useScreenshotBackups({ apiBase, businessDate, refreshDay }) {
       throw error;
     }
     if (current()) {
-      setDirty(value => Object.fromEntries(Object.entries(value).filter(([, item]) => !saved.has(item.requestId))));
+      setDirty(value => Object.fromEntries(Object.entries(value).filter(([scope, item]) => scope !== deletedScope && !saved.has(item.requestId))));
       for (const item of jobs.current) if (saved.has(item.requestId)) item.refreshError = null;
       publish();
     }
@@ -56,7 +56,7 @@ export function useScreenshotBackups({ apiBase, businessDate, refreshDay }) {
     const item = jobs.current.find(job => job.state === 'queued');
     if (!item) return;
     const visit = generation.current;
-    const current = () => visit && generation.current === visit;
+    const current = () => visit && generation.current === visit && jobs.current.includes(item);
     running.current = true;
     item.state = 'uploading';
     item.controller = new AbortController();
@@ -69,11 +69,14 @@ export function useScreenshotBackups({ apiBase, businessDate, refreshDay }) {
         // A retry first resolves the original request. Never generate a new ID here.
         if (item.retry) snapshot = (await api.get(`${item.scope}/screenshot-backups?requestId=${item.requestId}`, options)).data?.snapshot;
         if (!snapshot) {
+          if (item.deletionUnconfirmed) throw Object.assign(new Error('删除结果待核对，请刷新历史截图；不会重新上传'), { status: 409 });
           const form = new FormData();
           form.append('requestId', item.requestId);
           form.append('image', item.file, item.file.name || 'clipboard.png');
           snapshot = (await api.post(`${item.scope}/screenshot-backups`, form, options)).data?.snapshot;
+          if (item.deletionUnconfirmed) throw Object.assign(new Error('删除结果待核对，请刷新历史截图；不会重新上传'), { status: 409 });
         }
+        if (snapshot?.deletionPending) throw Object.assign(new Error('该截图正在删除，请在历史截图中核对，不再重传'), { status: 409, code: 'BACKUP_REQUEST_RETIRED' });
         if (!snapshot?.id || snapshot.requestId !== item.requestId) throw new Error('保存回执未确认，请重试查询原请求');
         if (!current()) return;
         item.snapshot = snapshot;
@@ -86,6 +89,7 @@ export function useScreenshotBackups({ apiBase, businessDate, refreshDay }) {
         void refresh().catch(() => {});
       } catch (error) {
         if (current()) {
+          if (error.code === 'BACKUP_REQUEST_RETIRED') { item.deletionUnconfirmed = true; release(item); }
           item.state = error.status >= 400 && error.status < 500 ? 'failed' : 'unknown';
           item.error = error.name === 'AbortError' ? '请求超时，保存结果未知；重试将先查询原回执' : error.message || '保存结果未知，请重试';
         }
@@ -93,7 +97,7 @@ export function useScreenshotBackups({ apiBase, businessDate, refreshDay }) {
         clearTimeout(timer);
         item.controller = null;
         running.current = false;
-        if (current()) publish();
+        if (visit && generation.current === visit) publish();
       }
     })();
   }, [revision]);
@@ -109,7 +113,24 @@ export function useScreenshotBackups({ apiBase, businessDate, refreshDay }) {
 
   return {
     items: [...items], pending, refresh,
-    summaryFor(sheet) { return { ...sheet?.screenshotBackup, stale: Boolean(dirty[backupScopeKey(apiBase, sheet?.id)]) }; },
+    afterDeletion(scope, snapshot, confirmed = true) {
+      for (const item of jobs.current) {
+        if (item.scope === scope && (Number(item.snapshot?.id) === Number(snapshot.id) || item.requestId === snapshot.requestId)) item.deletionUnconfirmed = true;
+      }
+      if (confirmed) {
+        for (const item of jobs.current) {
+          if (item.scope === scope && (Number(item.snapshot?.id) === Number(snapshot.id) || item.requestId === snapshot.requestId)) release(item);
+        }
+        jobs.current = jobs.current.filter(item => item.scope !== scope || (Number(item.snapshot?.id) !== Number(snapshot.id) && item.requestId !== snapshot.requestId));
+      }
+      setDirty(value => ({ ...value, [scope]: { requestId: `deleted:${snapshot.id}`, businessDate: dateRef.current, deletion: true } }));
+      publish();
+      return refresh(scope);
+    },
+    summaryFor(sheet) {
+      const pending = dirty[backupScopeKey(apiBase, sheet?.id)];
+      return { ...sheet?.screenshotBackup, stale: Boolean(pending), deletionStale: Boolean(pending?.deletion) };
+    },
     enqueue(files, sheet) {
       const errors = [];
       if (!sheet?.id) return ['请先选择数据单'];

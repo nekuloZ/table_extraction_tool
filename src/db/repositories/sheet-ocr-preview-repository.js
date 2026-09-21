@@ -72,7 +72,14 @@ function createSheetOcrPreviewRepository(pool) {
           json(sourceMetadata),
           capturedAt || null,
         ]
-      );
+      ).catch(error => {
+        if (['SNAPSHOT_DELETE_PENDING', 'SNAPSHOT_EVIDENCE_UNAVAILABLE'].includes(error.message)) {
+          throw Object.assign(new Error('原截图正在删除或已删除，请重新选择截图'), {
+            status: 409, code: 'BACKUP_DELETE_INCOMPLETE', expose: true,
+          });
+        }
+        throw error;
+      });
       return normalize(result.rows[0]);
     },
 

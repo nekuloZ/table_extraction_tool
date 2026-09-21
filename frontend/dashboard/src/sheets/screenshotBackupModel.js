@@ -5,7 +5,7 @@ export function backupPresentation(summary) {
   const known = summary?.state === 'known' && Number.isSafeInteger(summary.count) && summary.count >= 0;
   const count = known ? summary.count : null;
   const label = summary?.stale
-    ? (count > 0 ? `已备份 · ${count} 张 · 数量待刷新` : '已保存新图 · 数量待刷新')
+    ? (summary.deletionStale ? '备份数量待刷新' : count > 0 ? `已备份 · ${count} 张 · 数量待刷新` : '已保存新图 · 数量待刷新')
     : !known ? '备份未知' : count === 0 ? '未备份' : `已备份 · ${count} 张`;
   return { label, compact: summary?.stale ? '↻' : count === null ? '?' : count > 99 ? '99+' : String(count),
     tone: summary?.stale || count === 0 ? 'warning' : known ? 'success' : 'muted' };

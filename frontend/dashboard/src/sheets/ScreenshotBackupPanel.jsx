@@ -8,11 +8,41 @@ import { ScreenshotBackupStatus } from './ScreenshotBackupStatus';
 const buttonClass = 'inline-flex items-center justify-center gap-1.5 rounded-md border border-ed-border bg-ed-surface px-3 text-sm font-medium text-ed-ink hover:bg-ed-surface-soft disabled:opacity-50';
 const labels = { queued: '等待上传', uploading: '正在保存…', saved: '已备份', failed: '保存失败', unknown: '保存结果未知' };
 
-function BackupHistory({ scope, savedRevision, ocr }) {
+function BackupHistory({ scope, savedRevision, ocr, disabled, onDeleted }) {
   const [state, setState] = useState({ rows: [], loaded: false, loading: true, error: null, cursor: null });
   const [imageId, setImageId] = useState(null);
   const sequence = useRef(0);
   const controller = useRef(null);
+  const [deletion, setDeletion] = useState({ id: null, error: null, message: null });
+  const deleting = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const remove = async row => {
+    if (deleting.current || (disabled && !row.deletionPending)) return;
+    if (!window.confirm(`永久删除“${row.originalFilename || '截图'}” (#${row.id})？原图无法恢复。已被 OCR 或数据版本引用的截图不能删除。`)) return;
+    deleting.current = true;
+    setDeletion({ id: row.id, error: null, message: null });
+    try {
+      const result = await api.delete(`${scope}/screenshot-backups/${row.id}`);
+      if (result.data?.deleted !== true || Number(result.data?.snapshotId) !== Number(row.id)) throw new Error('删除回执未确认，请刷新历史核对');
+      if (mounted.current) {
+        setImageId(value => value === row.id ? null : value);
+        setState(value => ({ ...value, rows: value.rows.filter(item => item.id !== row.id) }));
+        setDeletion({ id: null, error: null, message: '截图已永久删除，无法恢复。' });
+      }
+      try { await onDeleted(row); }
+      catch { if (mounted.current) setDeletion({ id: null, error: '截图已删除，备份数量刷新失败，请刷新备份数量。', message: null }); }
+      if (mounted.current) void read();
+    } catch (error) {
+      if (mounted.current) {
+        setDeletion({ id: null, error: error.message || '删除结果未知，请刷新历史核对', message: null });
+        void read();
+      }
+      if (!error.status || error.status >= 500 || error.status === 404) {
+        try { await onDeleted(row, false); } catch { /* queue keeps count stale and offers refresh */ }
+      }
+    } finally { deleting.current = false; }
+  };
   const read = async (cursor = null) => {
     const token = ++sequence.current;
     controller.current?.abort(); controller.current = new AbortController();
@@ -34,14 +64,18 @@ function BackupHistory({ scope, savedRevision, ocr }) {
       <button type="button" className={buttonClass} disabled={state.loading} onClick={() => void read()}><RefreshCw size={14} />刷新历史</button>
     </div>
     {state.error ? <p role="alert" className="my-2 text-sm text-ed-danger">历史截图读取失败，已显示的记录保留。{state.error}</p> : null}
+    {deletion.error ? <p role="alert" className="my-2 text-sm text-ed-danger">{deletion.error}</p> : null}
+    {deletion.message ? <p role="status" className="my-2 text-sm text-ed-success">{deletion.message}</p> : null}
     {state.loading ? <p role="status" className="my-2 text-sm text-ed-muted">正在读取历史截图…</p> : null}
     {!state.loading && !state.error && state.loaded && !state.rows.length ? <p className="py-3 text-sm text-ed-muted">本单尚无历史截图</p> : null}
     <ul className="divide-y divide-ed-border">
       {state.rows.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
         <div className="min-w-0 flex-1 text-sm text-ed-ink"><span className="break-all">{row.originalFilename || `截图 #${row.id}`}</span>
           <p className="text-xs text-ed-muted">{row.uploadedAt ? new Date(row.uploadedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false }) : '保存时间未知'} · {row.status === 'stored' ? '未识别' : row.status === 'failed' ? '原图已保存 · OCR 曾失败' : '历史原图'}</p></div>
-        <button type="button" className={buttonClass} onClick={() => setImageId(row.id)}>查看原图</button>
-        {ocr ? <button type="button" className={buttonClass} disabled={ocr.disabled} onClick={() => ocr.onSelect?.(row)}>OCR 补数据</button> : null}
+        {row.deletionPending ? <p className="text-xs text-ed-warning">删除未完成，请重试；原图可能已删除</p> : null}
+        <button type="button" className={buttonClass} disabled={row.deletionPending || deletion.id === row.id} onClick={() => setImageId(row.id)}>查看原图</button>
+        {ocr ? <button type="button" className={buttonClass} disabled={ocr.disabled || row.deletionPending || deletion.id === row.id} onClick={() => ocr.onSelect?.(row)}>OCR 补数据</button> : null}
+        <button type="button" data-delete-backup={row.id} className={`${buttonClass} text-ed-danger`} disabled={deletion.id !== null || (disabled && !row.deletionPending)} onClick={() => void remove(row)}>{deletion.id === row.id ? '正在删除…' : row.deletionPending ? '重试删除' : '删除'}</button>
       </li>)}
     </ul>
     {state.cursor ? <button type="button" className={`${buttonClass} mt-2`} disabled={state.loading} onClick={() => void read(state.cursor)}>加载更早截图</button> : null}
@@ -114,7 +148,7 @@ export function ScreenshotBackupPanel({ apiBase, sheet, queue, disabled = false,
     </ul>
     {queue.summaryFor(sheet).stale ? <button type="button" className={`${buttonClass} mt-2`} onClick={() => void queue.refresh().catch(error => setMessage(error.message))}>刷新备份数量</button> : null}
     <button type="button" className={`${buttonClass} mt-2`} aria-expanded={historyOpen} onClick={() => setHistoryOpen(value => !value)}>{historyOpen ? '收起历史截图' : '查看历史截图'}</button>
-    {historyOpen ? <BackupHistory key={scope} scope={scope} savedRevision={savedRevision} ocr={ocr} /> : null}
+    {historyOpen ? <BackupHistory key={scope} scope={scope} savedRevision={savedRevision} ocr={ocr} disabled={disabled} onDeleted={(row, confirmed) => queue.afterDeletion(scope, row, confirmed)} /> : null}
     </div>
   </section>;
 }
