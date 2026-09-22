@@ -91,7 +91,11 @@ export function ScreenshotBackupPanel({ apiBase, sheet, queue, disabled = false,
   const [expanded, setExpanded] = useState(true);
   const bodyId = useId();
   const scope = backupScopeKey(apiBase, sheet.id);
-  const savedRevision = queue.items.filter(item => item.scope === scope && item.state === 'saved').map(item => item.requestId).join(',');
+  // Remote uploads/deletions change the server summary, not this tab's queue.
+  const savedRevision = JSON.stringify([
+    sheet.screenshotBackup,
+    queue.items.filter(item => item.scope === scope && item.state === 'saved').map(item => item.requestId),
+  ]);
   const queueFeedback = ['uploading', 'queued', 'failed', 'unknown'].map(state => {
     const count = queue.items.filter(item => item.state === state).length;
     return count ? `${labels[state]} ${count} 张` : null;

@@ -88,6 +88,7 @@ export function useSheets(selectedDate) {
         loadedDateRef.current = selectedDate;
         setLoadedDate(selectedDate);
         setLastSuccessfulAt(new Date());
+        setError(null);
         return { ok: true };
       } catch (err) {
         if (
@@ -151,14 +152,21 @@ export function useSheets(selectedDate) {
 
 
   const refreshFromRealtime = useCallback(async () => {
-    await Promise.all([
+    const [result] = await Promise.all([
       loadDay({ preserveSelection: true, silent: true }),
       loadDictionaries(),
     ]);
+    return result.ok;
   }, [loadDay, loadDictionaries]);
   const realtime = useRealtimeRefresh({
     topics: ["live-data", "schedule", "streamers"],
     refresh: refreshFromRealtime,
+    recoverOnReconnect: true,
+    // A form can still own an unsaved draft after its input loses focus.
+    // Keep the existing pending-update action instead of resetting that draft.
+    isRefreshBlocked: () => Boolean(document.querySelector(
+      '[data-ocr-supplement], [data-manual-calculation], [aria-label="数据来源与版本"] textarea, [role="dialog"] input:not([type="file"]), [role="dialog"] textarea, [role="dialog"] select'
+    )),
   });
 
   const deleteActualSegment = useCallback(

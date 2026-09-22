@@ -47,7 +47,9 @@ export function ManualCalculationFlow({
     () => (fields || []).filter((field) => field.acceptsInput),
     [fields]
   );
-  const initialKeySignature = (initialFieldKeys || []).join("|");
+  // Parents may rebuild field arrays on unrelated realtime/pending renders.
+  // Reset only when the requested initial selection actually changes.
+  const initialKeySignature = JSON.stringify(selectedKeysFor(inputFields, initialFieldKeys));
   const selectedFields = useMemo(
     () => inputFields.filter((field) => selectedKeys.includes(field.key)),
     [inputFields, selectedKeys]
@@ -55,11 +57,11 @@ export function ManualCalculationFlow({
 
   useEffect(() => {
     if (!open) return;
-    setSelectedKeys(selectedKeysFor(inputFields, initialFieldKeys));
+    setSelectedKeys(JSON.parse(initialKeySignature));
     setPatch({});
     setReason("");
     setError(null);
-  }, [initialKeySignature, inputFields, open]);
+  }, [initialKeySignature, open]);
 
   const close = () => {
     setOpen(false);
@@ -108,7 +110,7 @@ export function ManualCalculationFlow({
   }
 
   return (
-    <div className="rounded-lg border border-ed-warning/35 bg-ed-warning-soft p-3">
+    <div data-manual-calculation className="rounded-lg border border-ed-warning/35 bg-ed-warning-soft p-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <p className="text-sm font-semibold text-ed-ink">{title}</p>

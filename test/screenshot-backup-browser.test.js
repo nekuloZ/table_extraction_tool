@@ -102,6 +102,27 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
   const capture = async (page, name) => { if(process.env.BACKUP_VISUAL_DIR) {fs.mkdirSync(process.env.BACKUP_VISUAL_DIR,{recursive:true});await page.screenshot({path:path.join(process.env.BACKUP_VISUAL_DIR,`${name}.png`),fullPage:true})} };
   const clickText = (page,text) => page.evaluate(text=>[...document.querySelectorAll('button')].find(x=>x.textContent===text)?.click(),text);
   try {
+    await t.test('remote uploads refresh expanded history without resetting the local draft', async () => {
+      let remoteUploaded = false;
+      const {page, requests, errors} = await fixture({reply: row => {
+        if (row.method === 'GET' && !row.query.has('requestId')) return {status:200, body:{data:{
+          snapshots: remoteUploaded
+            ? [{id:32, originalFilename:'remote-new.png', status:'stored'}, {id:31, originalFilename:'existing.png', status:'stored'}]
+            : [{id:31, originalFilename:'existing.png', status:'stored'}], nextBeforeId:null,
+        }}};
+      }});
+      await clickText(page, '查看历史截图');
+      await page.waitForSelector('[data-delete-backup="31"]');
+      await page.type('#text', 'keep this unsaved draft');
+      remoteUploaded = true;
+      await page.evaluate(() => mount({apiBase:'/api/live-data-sheets', selected:{...sheet,
+        screenshotBackup:{state:'known', count:3, latestSnapshotId:32}}}));
+      await page.waitForSelector('[data-delete-backup="32"]', {timeout:1500});
+      assert.equal(await page.$eval('#text', element => element.value), 'keep this unsaved draft');
+      assert.equal(requests.filter(row => row.method === 'POST').length, 0);
+      assert.deepEqual(errors, []);
+      await page.close();
+    });
     for (const domain of ['live','qianchuan']) await t.test(`${domain}: lost upload and deletion receipts never re-upload the original request`,async()=>{
       let key,deleted=false,retired=false;
       const {page,requests,errors}=await fixture({reply:row=>{

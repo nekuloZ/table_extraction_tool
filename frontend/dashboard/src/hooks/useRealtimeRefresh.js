@@ -10,8 +10,10 @@ function isEditingDocument() {
   );
 }
 
-export function useRealtimeRefresh({ topics, refresh, recoverOnReconnect = false, refreshWhileEditing = false }) {
+export function useRealtimeRefresh({ topics, refresh, recoverOnReconnect = false, refreshWhileEditing = false, isRefreshBlocked }) {
   const refreshRef = useRef(refresh);
+  const blockedRef = useRef(isRefreshBlocked);
+  blockedRef.current = isRefreshBlocked;
   const topicsRef = useRef(new Set(topics));
   const timerRef = useRef(null);
   const revisionRef = useRef(0);
@@ -26,11 +28,19 @@ export function useRealtimeRefresh({ topics, refresh, recoverOnReconnect = false
     topicsRef.current = new Set(topics);
   }, [topics]);
 
-  const runRefresh = useCallback(() => {
+  const runRefresh = useCallback((manual = false) => {
     if (timerRef.current) return;
     timerRef.current = window.setTimeout(async () => {
       timerRef.current = null;
       const revision = ++revisionRef.current;
+      // Focus can change during the debounce; reconnect/focus must use the same
+      // draft protection as changed events. Explicit refresh remains available.
+      if (!manual && (document.hidden || blockedRef.current?.() ||
+          (!refreshWhileEditing && isEditingDocument()))) {
+        remotePendingRef.current = true;
+        setRemotePending(true);
+        return;
+      }
       try {
         const result = await refreshRef.current();
         if (recoverOnReconnect && result === false) throw new Error("Refresh incomplete");
@@ -43,7 +53,7 @@ export function useRealtimeRefresh({ topics, refresh, recoverOnReconnect = false
         setRemotePending(true);
       }
     }, 250);
-  }, [recoverOnReconnect]);
+  }, [recoverOnReconnect, refreshWhileEditing]);
 
   // applyPending also works without SSE (Demo/unsupported browser); cancel its timer on unmount.
   useEffect(() => () => {
@@ -53,7 +63,7 @@ export function useRealtimeRefresh({ topics, refresh, recoverOnReconnect = false
   }, []);
 
   const applyPending = useCallback(() => {
-    runRefresh();
+    runRefresh(true);
   }, [runRefresh]);
 
   useEffect(() => {
@@ -81,6 +91,9 @@ export function useRealtimeRefresh({ topics, refresh, recoverOnReconnect = false
     const onVisibilityChange = () => {
       if (!document.hidden && (recoverOnReconnect || remotePendingRef.current)) runRefresh();
     };
+    const onFocusOut = () => {
+      if (recoverOnReconnect && remotePendingRef.current) runRefresh();
+    };
     const onReady = () => {
       if (!recoverOnReconnect) return;
       revisionRef.current += 1;
@@ -98,11 +111,13 @@ export function useRealtimeRefresh({ topics, refresh, recoverOnReconnect = false
       ready: onReady, error: onDisconnected, changed: onChanged,
     });
     document.addEventListener("visibilitychange", onVisibilityChange);
+    if (recoverOnReconnect) document.addEventListener("focusout", onFocusOut);
     if (recoverOnReconnect) window.addEventListener("focus", onVisibilityChange);
     return () => {
       revisionRef.current += 1;
       unsubscribe();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      document.removeEventListener("focusout", onFocusOut);
       window.removeEventListener("focus", onVisibilityChange);
       if (timerRef.current) window.clearTimeout(timerRef.current);
       timerRef.current = null;

@@ -64,3 +64,36 @@ test("visibility recovery works even without received event and cleanup cancels 
   h.document.hidden=false;h.listeners.visibilitychange();await h.flush();assert.equal(reads,1);
   h.changed();h.cleanup();await h.flush();assert.equal(reads,1);assert.equal(h.stream.closed,true);
 });
+
+test("automatic refresh rechecks editing after debounce and on focus recovery", async () => {
+  let reads = 0;
+  const h = harness({ recoverOnReconnect: true, refresh: () => { reads++; return true; } });
+  h.changed();
+  h.document.activeElement = { matches: () => true };
+  await h.flush();
+  assert.equal(reads, 0, "editing begun after the event must still defer refresh");
+  assert.equal(h.pending.at(-1), true);
+  h.listeners.focus(); await h.flush();
+  assert.equal(reads, 0, "window focus must not bypass editing protection");
+  h.document.activeElement = null;
+  h.listeners.focusout(); await h.flush();
+  assert.equal(reads, 1, "finish editing drains the pending read");
+  assert.equal(h.pending.at(-1), false);
+  h.cleanup();
+});
+
+test("unfocused domain drafts block recovery until closed; manual refresh remains explicit", async () => {
+  let blocked = true, reads = 0;
+  const h = harness({ recoverOnReconnect: true, isRefreshBlocked: () => blocked,
+    refresh: () => { reads++; return true; } });
+  h.stream.handlers.ready(); await h.flush();
+  assert.equal(reads, 0);
+  h.listeners.focus(); await h.flush();
+  assert.equal(reads, 0);
+  h.hook.applyPending(); await h.flush();
+  assert.equal(reads, 1);
+  h.changed(); await h.flush();
+  blocked = false; h.listeners.focusout(); await h.flush();
+  assert.equal(reads, 2);
+  h.cleanup();
+});
