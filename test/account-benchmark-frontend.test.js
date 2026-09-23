@@ -125,7 +125,7 @@ test("real browser: compiled page, scoped requests, pinned sorting, drawer, resp
   app.use(createApp());
   const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s));});
   t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
-  const browser=await puppeteer.launch({executablePath,headless:true,args:["--disable-background-networking"]});
+  const browser=await puppeteer.launch({executablePath,headless:true,args:["--no-sandbox","--disable-background-networking"]});
   t.after(()=>browser.close());
   const page=await browser.newPage(),errors=[];
   page.on("pageerror",error=>errors.push(error.message));
