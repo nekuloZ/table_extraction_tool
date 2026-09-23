@@ -8,7 +8,7 @@ const opaque = value => typeof value === 'string' && value.length > 0 && value.l
 const unavailable = () => new AuthError('EMPLOYEE_PROVIDER_UNAVAILABLE', 503);
 
 function createFeishuAuthClient({ appId, appSecret, tenantKey, publicBaseUrl, allowHttp = false,
-  fetchImpl = globalThis.fetch, now = Date.now, timeoutMs = 10000 } = {}) {
+  fetchImpl = globalThis.fetch, now = Date.now, timeoutMs = 10000, logAuthEvent = () => {} } = {}) {
   let base;
   try { base = new URL(publicBaseUrl); } catch { /* invalid configuration below */ }
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(appId || '') || !/^[A-Za-z0-9_-]{1,128}$/.test(tenantKey || '') ||
@@ -19,6 +19,9 @@ function createFeishuAuthClient({ appId, appSecret, tenantKey, publicBaseUrl, al
     throw new AuthError('EMPLOYEE_AUTH_NOT_CONFIGURED', 503);
   }
   const callback = base.origin + '/api/auth/feishu/callback';
+  const audit = event => {
+    try { logAuthEvent(event); } catch { /* Observability must never affect login. */ }
+  };
   let tenantToken = null;
   let tenantPending = null;
 
@@ -45,11 +48,12 @@ function createFeishuAuthClient({ appId, appSecret, tenantKey, publicBaseUrl, al
       if (controller.signal.aborted || !data || typeof data !== 'object' || Array.isArray(data)) throw unavailable();
       // Codes are endpoint-specific; unknown failures must not revoke an employee.
       if (kind === 'exchange' && ([20003, 20004, 20024, 20049, 20065].includes(data.code) || data.error === 'invalid_grant')) {
+        audit({ stage: 'authorization_exchange_provider_rejected', providerCode: Number.isSafeInteger(data.code) ? data.code : null });
         throw new AuthError('EMPLOYEE_AUTHORIZATION_REJECTED', 401);
       }
       if (kind === 'identity' && [20008, 20021, 20022, 20023].includes(data.code)) throw new AuthError('EMPLOYEE_INACTIVE', 403);
       if (kind === 'member' && data.code === 41050) throw new AuthError('EMPLOYEE_DIRECTORY_UNAVAILABLE', 503);
-      if (!response.ok || data.code !== 0) throw unavailable();
+      if (!response.ok || (kind === 'exchange' ? (data.code !== undefined && data.code !== 0) : data.code !== 0)) throw unavailable();
       return data;
     } catch (error) {
       if (error instanceof AuthError) throw error;
@@ -100,8 +104,8 @@ function createFeishuAuthClient({ appId, appSecret, tenantKey, publicBaseUrl, al
     async authenticate({ code, verifier } = {}) {
       if (!opaque(code) || typeof verifier !== 'string' || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) throw new AuthError('EMPLOYEE_AUTHORIZATION_REJECTED', 401);
       const token = await request(TOKEN, {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ grant_type: 'authorization_code', client_id: appId, client_secret: appSecret, code, redirect_uri: callback, code_verifier: verifier }).toString(),
+        method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({ grant_type: 'authorization_code', client_id: appId, client_secret: appSecret, code, redirect_uri: callback, code_verifier: verifier }),
       }, 'exchange');
       if (!opaque(token.access_token) || token.token_type !== 'Bearer' || !Number.isSafeInteger(token.expires_in) || token.expires_in <= 0) throw unavailable();
       const info = await request(API + 'authen/v1/user_info', { method: 'GET', headers: { Authorization: `Bearer ${token.access_token}` } }, 'identity');

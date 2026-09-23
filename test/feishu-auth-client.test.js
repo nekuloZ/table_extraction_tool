@@ -6,7 +6,7 @@ const healthy = { is_activated: true, is_frozen: false, is_resigned: false, is_e
 const config = { appId: 'cli_test', appSecret: 'fixture-secret', tenantKey: 'company', publicBaseUrl: 'http://127.0.0.1:27890', allowHttp: true };
 const identity = { code: 0, data: { open_id: 'ou_1', tenant_key: 'company', name: '员工', email: 'not-retained' } };
 const member = { code: 0, data: { user: { open_id: 'ou_1', status: healthy, mobile: 'not-retained' } } };
-const token = () => ({ code: 0, access_token: 'user-token', expires_in: 3600, token_type: 'Bearer', refresh_token: 'discard-me' });
+const token = () => ({ access_token: 'user-token', expires_in: 3600, token_type: 'Bearer', refresh_token: 'discard-me' });
 const appToken = () => ({ code: 0, tenant_access_token: 'app-token', expire: 7200 });
 const exchange = () => ({ code: 'one-use-code', verifier: createAuthorizationProof().verifier });
 const errorCode = (code, status) => e => e instanceof AuthError && e.code === code && (!status || e.status === status);
@@ -39,11 +39,12 @@ test('actual client/domain chain returns verified identity but no tokens', async
   const args = exchange();
   assert.deepEqual(await client.authenticate(args), { identity: { appId: 'cli_test', tenantKey: 'company', openId: 'ou_1', name: '员工' }, verifiedAt: 1000000 });
   assert.equal(requests[0].url, 'https://accounts.feishu.cn/oauth/v3/token');
-  const form = new URLSearchParams(requests[0].body);
-  assert.equal(form.get('code_verifier'), args.verifier);
-  assert.equal(form.get('grant_type'), 'authorization_code');
-  assert.equal(form.get('redirect_uri'), config.publicBaseUrl + '/api/auth/feishu/callback');
-  assert.equal(form.get('client_secret'), config.appSecret);
+  assert.equal(requests[0].headers['Content-Type'], 'application/json; charset=utf-8');
+  const body = JSON.parse(requests[0].body);
+  assert.equal(body.code_verifier, args.verifier);
+  assert.equal(body.grant_type, 'authorization_code');
+  assert.equal(body.redirect_uri, config.publicBaseUrl + '/api/auth/feishu/callback');
+  assert.equal(body.client_secret, config.appSecret);
   assert.equal(requests[1].headers.Authorization, 'Bearer user-token');
   assert.equal(requests[3].headers.Authorization, 'Bearer app-token');
   assert.equal(requests[3].url, 'https://open.feishu.cn/open-apis/contact/v3/users/ou_1?user_id_type=open_id');
@@ -87,11 +88,17 @@ test('app token single-flight, actual TTL expiry and failed fetch is not cached'
   await broken.client.verifyMember('ou_1');
 });
 test('bad codes are not retried; user-info inactive error is distinct', async () => {
+  const events = [];
   for (const response of [{ code: 20049 }, { error: 'invalid_grant', error_description: 'private' }]) {
-    const { client, requests } = fixture([response]);
+    const { client, requests } = fixture([response], { logAuthEvent: event => events.push(event) });
     await assert.rejects(client.authenticate(exchange()), errorCode('EMPLOYEE_AUTHORIZATION_REJECTED', 401));
     assert.equal(requests.length, 1);
   }
+  assert.deepEqual(events, [
+    { stage: 'authorization_exchange_provider_rejected', providerCode: 20049 },
+    { stage: 'authorization_exchange_provider_rejected', providerCode: null },
+  ]);
+  assert.ok(!JSON.stringify(events).includes('private'));
   const { client } = fixture([token(), { code: 20021 }]);
   await assert.rejects(client.authenticate(exchange()), errorCode('EMPLOYEE_INACTIVE', 403));
 });

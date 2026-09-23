@@ -18,7 +18,7 @@ function createEmployeeAuthRuntime({ config, pool, fetchImpl = globalThis.fetch,
     throw new AuthError('EMPLOYEE_AUTH_NOT_CONFIGURED', 503);
   }
   const { appId, appSecret, tenantKey, publicBaseUrl, allowHttp } = config;
-  const client = createFeishuAuthClient({ appId, appSecret, tenantKey, publicBaseUrl, allowHttp, fetchImpl, now });
+  const client = createFeishuAuthClient({ appId, appSecret, tenantKey, publicBaseUrl, allowHttp, fetchImpl, now, logAuthEvent });
   const repository = createEmployeeAuthRepository(pool);
   const service = createEmployeeAuthService({ repository, client, appId, tenantKey, now, logAuthEvent });
   return {
