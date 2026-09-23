@@ -11,21 +11,26 @@ const {
 
 test("归档预览按上海计划开始时刻筛选未开始场次", async () => {
   let futureEntriesQuery = null;
-  const repository = createScheduleStreamerRepository({
+  const client = {
+    release(){},
     async query(statement, params = []) {
       if (statement.includes("FROM schedule_streamers streamer")) {
-        return { rows: [{ id: 7, name: "Alicia", room_ids: [1] }] };
+        return { rows: [{ id: 7, name: "Alicia", room_ids: [1],is_active:true,cooperation_status:"part_time",revision:2 }] };
       }
       if (statement.includes("FROM schedule_entries")) {
         futureEntriesQuery = { statement, params };
         return { rows: [] };
       }
+      if(statement.includes('FROM schedule_streamer_cooperation_periods'))return {rows:[{id:10,streamerId:7,state:'open',legacyUnverified:false,startDate:'2026-08-01',endDate:null}]};
+      if(statement.includes('FROM schedule_streamer_stage_periods'))return {rows:[{id:20,streamerId:7,cooperationId:10,stage:'part_time',state:'open',legacyUnverified:false,startDate:'2026-08-01',endDate:null}]};
+      if(statement.includes('FROM live_data_sheets') || ['BEGIN','COMMIT','ROLLBACK','SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'].includes(statement))return {rows:[]};
       throw new Error(`unexpected SQL: ${statement}`);
     },
-  });
+  };
+  const repository=createScheduleStreamerRepository({async connect(){return client;}});
   const futureFrom = new Date("2026-08-20T01:00:00.000Z");
 
-  await repository.previewArchiveStreamer(7, { futureFrom });
+  await repository.previewArchiveStreamer(7, {cooperationId:10,endDate:'2026-08-20'}, { futureFrom });
 
   assert.match(
     futureEntriesQuery.statement,

@@ -1,4 +1,6 @@
 const { withTransaction } = require("./transaction");
+const { createStreamerWorkloadRepository } = require("./streamer-workload-repository");
+const { withScheduleEligibility, assertNoNewProductConflicts, assertProductIdsExist } = require("./schedule-eligibility-repository");
 const {
   createScheduleMutationRepository,
 } = require("./schedule-mutation-repository");
@@ -12,46 +14,41 @@ const {
   createScheduleConfigurationRepository,
 } = require("./schedule-configuration-repository");
 
-async function replaceScheduleGroup(client, group) {
-  await client.query(
-    `
-      DELETE FROM schedule_entries
-      WHERE schedule_date = $1 AND room_id = $2 AND cancelled_at IS NULL
-    `,
-    [group.scheduleDate, group.roomId]
-  );
-  const rows = [];
-  for (const entry of group.entries) {
-    const result = await client.query(
-      `
-        INSERT INTO schedule_entries (
-          schedule_date, room_id, room_name, room_name_snapshot,
-          start_minute, end_minute,
-          host_names, account_name, operator_name,
-          operator_handoff_minute, handoff_operator_name,
-          notes, source
-        )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'import')
-        RETURNING *
-      `,
-      [
-        group.scheduleDate,
-        entry.roomId,
-        null,
-        entry.roomNameSnapshot || entry.roomName,
-        entry.startMinute,
-        entry.endMinute,
-        JSON.stringify(entry.hostNames || []),
-        entry.accountName || null,
-        entry.operatorName || null,
-        entry.operatorHandoffMinute ?? null,
-        entry.handoffOperatorName || null,
-        entry.notes || null,
-      ]
-    );
-    rows.push(result.rows[0]);
+function importGroup(group) {
+  return {...group, entries: group.entries.map(entry => ({
+    ...entry, scheduleDate: group.scheduleDate, roomId: group.roomId,
+    roomNameSnapshot: entry.roomNameSnapshot || entry.roomName || group.roomName,
+    source: "import",
+  }))};
+}
+
+function groupScopes(groups) {
+  return groups.flatMap(group => [
+    ...group.entries,
+    {roomId: group.roomId, scheduleDate: group.scheduleDate, startMinute: 0, endMinute: 2880},
+  ]);
+}
+
+function dateRange(start, count) {
+  const date = new Date(`${start}T12:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== start) {
+    throw Object.assign(new Error("排班日期无效"), {status: 400, expose: true});
   }
-  return rows;
+  return Array.from({length: count}, (_, offset) =>
+    new Date(date.getTime() + offset * 86400000).toISOString().slice(0, 10));
+}
+
+// Only translate a persisted row; never recover a missing stable identity by name.
+function copyRow(row, scheduleDate) {
+  return {
+    scheduleDate, roomId: row.room_id, roomNameSnapshot: row.room_name_snapshot || row.room_name,
+    streamerId: row.streamer_id, hostNameSnapshot: row.host_name_snapshot,
+    startMinute: row.start_minute, endMinute: row.end_minute,
+    hostNames: row.host_names, accountName: row.account_name, accountId: row.account_id,
+    operatorName: row.operator_name, operatorHandoffMinute: row.operator_handoff_minute,
+    handoffOperatorName: row.handoff_operator_name, notes: row.notes, source: "manual",
+  };
 }
 
 
@@ -154,10 +151,27 @@ function accountInUseError(entries) {
 }
 
 function createScheduleRepository(pool) {
+  const mutation = createScheduleMutationRepository(pool);
+  async function copyDates(sourceDates, targetDates) {
+    return mutation.executeScheduleMutation({scheduleDates: [...sourceDates, ...targetDates]}, async commands => {
+      const copied = [];
+      // Read all source rows before replacing any target (also safe for overlapping ranges).
+      for (let offset = 0; offset < sourceDates.length; offset += 1) {
+        const rows = await commands.listEntries(sourceDates[offset]);
+        copied.push(...rows.map(row => copyRow(row, targetDates[offset])));
+      }
+      if (!copied.length) return [];
+      for (const date of targetDates) await commands.deleteEntriesForDate(date);
+      const created = [];
+      for (const entry of copied) created.push(await commands.createEntry(entry));
+      return created;
+    });
+  }
   return {
-    ...createScheduleMutationRepository(pool),
+    ...mutation,
     ...createScheduleProjectionTaskRepository(pool),
     ...createScheduleStreamerRepository(pool),
+    ...createStreamerWorkloadRepository(pool),
     ...createScheduleConfigurationRepository(pool),
     async listRooms() {
       const result = await pool.query(
@@ -169,6 +183,9 @@ function createScheduleRepository(pool) {
             lark_chat_id,
             account_names,
             product_name,
+            product_id,
+            (SELECT product.name FROM operating_products product
+              WHERE product.id = schedule_rooms.product_id) AS product_label,
             revision,
             COALESCE((
               SELECT jsonb_agg(
@@ -201,6 +218,9 @@ function createScheduleRepository(pool) {
             lark_chat_id,
             account_names,
             product_name,
+            product_id,
+            (SELECT product.name FROM operating_products product
+              WHERE product.id = schedule_rooms.product_id) AS product_label,
             revision,
             COALESCE((
               SELECT jsonb_agg(
@@ -226,10 +246,10 @@ function createScheduleRepository(pool) {
     },
 
     async updateRoom(slotIndex, patch = {}, { futureFrom } = {}) {
-      return withTransaction(pool, async (client) => {
+      return withScheduleEligibility(pool, "exclusive", async (client) => {
         const current = await client.query(
           `
-            SELECT slot_index, display_order, name, lark_chat_id, account_names, product_name, revision
+            SELECT slot_index, display_order, name, lark_chat_id, account_names, product_name, product_id, revision
             FROM schedule_rooms
             WHERE slot_index = $1
             FOR UPDATE
@@ -239,6 +259,17 @@ function createScheduleRepository(pool) {
         const currentRoom = current.rows[0];
         if (!currentRoom) {
           return null;
+        }
+        if (patch.productId !== undefined) {
+          if (!Number.isSafeInteger(patch.expectedRevision) || patch.expectedRevision < 1) {
+            throw Object.assign(new Error("修改品需要当前版本，请刷新后重试"), {status:400, expose:true, code:"STREAMER_INPUT_INVALID"});
+          }
+          if (Number(currentRoom.revision) !== patch.expectedRevision) throw staleScheduleError();
+          await assertProductIdsExist(client, patch.productId === null ? [] : [patch.productId], {allowEmpty:true});
+          await assertNoNewProductConflicts(client, {roomId:slotIndex, productId:patch.productId, futureFrom});
+        }
+        if (patch.productName !== undefined && currentRoom.product_id !== null && currentRoom.product_id !== undefined) {
+          throw Object.assign(new Error("请按品 ID 选择，不再单独修改品名称"), {status:400, expose:true, code:"STREAMER_INPUT_INVALID"});
         }
         const nextName =
           patch.name === undefined ? currentRoom.name : patch.name;
@@ -335,11 +366,15 @@ function createScheduleRepository(pool) {
             SET
               name = $1,
               product_name = $2,
+              product_id = $4,
               updated_at = NOW(), revision = revision + 1
             WHERE slot_index = $3
-            RETURNING slot_index, display_order, name, lark_chat_id, account_names, product_name, revision
+            RETURNING slot_index, display_order, name, lark_chat_id, account_names, product_name, revision,
+              product_id, (SELECT product.name FROM operating_products product
+                WHERE product.id = schedule_rooms.product_id) AS product_label
           `,
-          [nextName, nextProductName, slotIndex]
+          [nextName, nextProductName, slotIndex,
+            patch.productId === undefined ? currentRoom.product_id ?? null : patch.productId]
         );
         if (patch.name !== undefined && currentRoom.name !== nextName) {
           await synchronizeRoomDisplayName(client, {
@@ -489,6 +524,9 @@ function createScheduleRepository(pool) {
             lark_chat_id,
             account_names,
             product_name,
+            product_id,
+            (SELECT product.name FROM operating_products product
+              WHERE product.id = schedule_rooms.product_id) AS product_label,
             revision,
             COALESCE((
               SELECT jsonb_agg(
@@ -626,393 +664,87 @@ function createScheduleRepository(pool) {
     },
 
     async createEntry(entry) {
-      const result = await pool.query(
-        `
-          INSERT INTO schedule_entries (
-            schedule_date, room_id, room_name, room_name_snapshot,
-            start_minute, end_minute,
-            host_names, account_name, operator_name,
-            operator_handoff_minute, handoff_operator_name,
-            notes, source
-          )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-          RETURNING *
-        `,
-        [
-          entry.scheduleDate,
-          entry.roomId,
-          null,
-          entry.roomNameSnapshot || entry.roomName,
-          entry.startMinute,
-          entry.endMinute,
-          JSON.stringify(entry.hostNames || []),
-          entry.accountName || null,
-          entry.operatorName || null,
-          entry.operatorHandoffMinute ?? null,
-          entry.handoffOperatorName || null,
-          entry.notes || null,
-          entry.source || "manual",
-        ]
-      );
-      return result.rows[0];
+      return mutation.executeScheduleMutation({entries: [entry]},
+        commands => commands.createEntry(entry));
     },
 
-    async updateEntry(id, entry) {
-      const result = await pool.query(
-        `
-          UPDATE schedule_entries
-          SET
-            schedule_date = $1,
-            room_id = $2,
-            room_name = $3,
-            room_name_snapshot = $4,
-            start_minute = $5,
-            end_minute = $6,
-            host_names = $7,
-            account_name = $8,
-            operator_name = $9,
-            operator_handoff_minute = $10,
-            handoff_operator_name = $11,
-            notes = $12,
-            updated_at = NOW(), revision = revision + 1
-          WHERE id = $13 AND cancelled_at IS NULL
-          RETURNING *
-        `,
-        [
-          entry.scheduleDate,
-          entry.roomId,
-          null,
-          entry.roomNameSnapshot || entry.roomName,
-          entry.startMinute,
-          entry.endMinute,
-          JSON.stringify(entry.hostNames || []),
-          entry.accountName || null,
-          entry.operatorName || null,
-          entry.operatorHandoffMinute ?? null,
-          entry.handoffOperatorName || null,
-          entry.notes || null,
-          id,
-        ]
-      );
-      return result.rows[0] || null;
+    async updateEntry(id, entry, expectedRevision = entry.revision) {
+      return mutation.executeScheduleMutation({entries: [entry], entryIds: [id]}, async commands => {
+        const current = await commands.getEntry(id);
+        if (!current || current.cancelled_at) return null;
+        return commands.updateEntry(id, {...entry, source: current.source},
+          expectedRevision ?? Number(current.revision));
+      });
     },
 
-    async correctEntry(id, { entry, revision, reason, snapshot }) {
-      return withTransaction(pool, async (client) => {
-        const currentResult = await client.query(
-          "SELECT * FROM schedule_entries WHERE id = $1 AND cancelled_at IS NULL FOR UPDATE",
-          [id]
-        );
-        const current = currentResult.rows[0];
-        if (!current) return null;
-        if (Number(current.revision ?? 1) !== Number(revision)) {
-          throw staleScheduleError();
-        }
-
-        if (snapshot) {
-          await client.query(
-            `
-              INSERT INTO control_shift_snapshots (
-                schedule_date, start_minute, end_minute, handoff_minute,
-                early_operator, late_operator
-              )
-              VALUES ($1, $2, $3, $4, $5, $6)
-              ON CONFLICT (schedule_date) DO NOTHING
-            `,
-            [
-              snapshot.date,
-              snapshot.startMinute,
-              snapshot.endMinute,
-              snapshot.handoffMinute,
-              snapshot.earlyOperator,
-              snapshot.lateOperator,
-            ]
-          );
-        }
-
-        const updatedResult = await client.query(
-          `
-          UPDATE schedule_entries
-          SET
-            schedule_date = $1,
-            room_id = $2,
-            room_name = $3,
-            room_name_snapshot = $4,
-            start_minute = $5,
-            end_minute = $6,
-            host_names = $7,
-            account_name = $8,
-            notes = $9,
-            locked_at = COALESCE(locked_at, NOW()),
-            correction_count = correction_count + 1,
-            updated_at = NOW(),
-            revision = revision + 1
-          WHERE id = $10 AND revision = $11 AND cancelled_at IS NULL
-            RETURNING *
-          `,
-          [
-          entry.scheduleDate,
-          entry.roomId,
-          null,
-          entry.roomNameSnapshot || entry.roomName,
-            entry.startMinute,
-            entry.endMinute,
-            JSON.stringify(entry.hostNames || []),
-            entry.accountName || null,
-            entry.notes || null,
-            id,
-            revision,
-          ]
-        );
-        const updated = updatedResult.rows[0];
-        if (!updated) throw staleScheduleError();
-
-        const correctionResult = await client.query(
-          `
-            INSERT INTO schedule_entry_corrections (
-              schedule_entry_id, base_revision, correction_revision,
-              reason, before_snapshot, after_snapshot
-            )
-            VALUES ($1, $2, $3, $4, $5, $6)
-            RETURNING *
-          `,
-          [
-            id,
-            Number(current.revision ?? 1),
-            Number(updated.revision),
-            reason,
-            JSON.stringify(current),
-            JSON.stringify(updated),
-          ]
-        );
-        return { entry: updated, correction: correctionResult.rows[0] };
+    async correctEntry(id, input) {
+      return mutation.executeScheduleMutation({entries: [input.entry], entryIds: [id]}, async commands => {
+        const current = await commands.getEntry(id);
+        if (!current || current.cancelled_at) return null;
+        if (Number(current.revision) !== Number(input.revision)) throw staleScheduleError();
+        const result = await commands.correctEntry(id, input);
+        if (!result) throw staleScheduleError();
+        return result;
       });
     },
 
     async deleteEntry(id) {
-      const result = await pool.query(
-        "DELETE FROM schedule_entries WHERE id = $1 AND cancelled_at IS NULL RETURNING id",
-        [id]
-      );
-      return result.rows[0] || null;
+      return mutation.executeScheduleMutation({entryIds: [id]}, async commands => {
+        const current = await commands.getEntry(id);
+        if (!current || current.cancelled_at) return null;
+        // Compatibility deletion never expands into deletion of actual data sheets.
+        const removed = await commands.deleteEntry(id, Number(current.revision), {deleteAssociatedSheets: false});
+        return removed ? {id: removed.id} : null;
+      });
     },
 
-    async applyOperations({ updates = [], creates = [], deletes = [] } = {}) {
-      return withTransaction(pool, async (client) => {
-        const updated = [];
-        const created = [];
-        const deleted = [];
-
+    async applyOperations({updates = [], creates = [], deletes = []} = {}) {
+      return mutation.executeScheduleMutation({
+        entries: [...updates, ...creates],
+        entryIds: [...updates, ...deletes].map(entry => entry.id),
+      }, async commands => {
+        const updated = [], created = [], deleted = [];
         for (const entry of updates) {
-          const result = await client.query(
-            `
-              UPDATE schedule_entries
-              SET
-                schedule_date = $1,
-                room_id = $2,
-                room_name = $3,
-                room_name_snapshot = $4,
-                start_minute = $5,
-                end_minute = $6,
-                host_names = $7,
-                account_name = $8,
-                operator_name = $9,
-                operator_handoff_minute = $10,
-                handoff_operator_name = $11,
-                notes = $12,
-                updated_at = NOW(),
-                revision = revision + 1
-              WHERE id = $13 AND revision = $14 AND cancelled_at IS NULL
-              RETURNING *
-            `,
-            [
-              entry.scheduleDate,
-              entry.roomId,
-              null,
-              entry.roomNameSnapshot || entry.roomName,
-              entry.startMinute,
-              entry.endMinute,
-              JSON.stringify(entry.hostNames || []),
-              entry.accountName || null,
-              entry.operatorName || null,
-              entry.operatorHandoffMinute ?? null,
-              entry.handoffOperatorName || null,
-              entry.notes || null,
-              entry.id,
-              entry.revision,
-            ]
-          );
-          if (!result.rows[0]) throw staleScheduleError();
-          updated.push(result.rows[0]);
+          const current = await commands.getEntry(entry.id);
+          const row = current && !current.cancelled_at && await commands.updateEntry(entry.id,
+            {...entry, source: current.source}, entry.revision);
+          if (!row) throw staleScheduleError();
+          updated.push(row);
         }
-
         for (const entry of deletes) {
-          const result = await client.query(
-            `
-              DELETE FROM schedule_entries
-              WHERE id = $1 AND revision = $2 AND cancelled_at IS NULL
-              RETURNING *
-            `,
-            [entry.id, entry.revision]
-          );
-          if (!result.rows[0]) throw staleScheduleError();
-          deleted.push(result.rows[0]);
+          const row = await commands.deleteEntry(entry.id, entry.revision, {deleteAssociatedSheets: false});
+          if (!row) throw staleScheduleError();
+          deleted.push(row);
         }
-
-        for (const entry of creates) {
-          const result = await client.query(
-            `
-              INSERT INTO schedule_entries (
-                schedule_date, room_id, room_name, room_name_snapshot,
-                start_minute, end_minute,
-                host_names, account_name, operator_name,
-                operator_handoff_minute, handoff_operator_name,
-                notes, source
-              )
-              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-              RETURNING *
-            `,
-            [
-              entry.scheduleDate,
-              entry.roomId,
-              null,
-              entry.roomNameSnapshot || entry.roomName,
-              entry.startMinute,
-              entry.endMinute,
-              JSON.stringify(entry.hostNames || []),
-              entry.accountName || null,
-              entry.operatorName || null,
-              entry.operatorHandoffMinute ?? null,
-              entry.handoffOperatorName || null,
-              entry.notes || null,
-              entry.source || "manual",
-            ]
-          );
-          created.push(result.rows[0]);
-        }
-
-        return { updated, created, deleted };
+        for (const entry of creates) created.push(await commands.createEntry(entry));
+        return {updated, created, deleted};
       });
     },
+
     async replaceGroup(group) {
-      return withTransaction(pool, async (client) => {
-        return replaceScheduleGroup(client, group);
-      });
+      const normalized = importGroup(group);
+      return mutation.executeScheduleMutation({entries: groupScopes([normalized])},
+        async commands => (await commands.replaceGroup(normalized)).rows);
     },
 
     async replaceGroups(groups) {
-      return withTransaction(pool, async (client) => {
+      const normalized = groups.map(importGroup);
+      return mutation.executeScheduleMutation({entries: groupScopes(normalized)}, async commands => {
         const replaced = [];
-        for (const group of groups) {
-          const rows = await replaceScheduleGroup(client, group);
-          replaced.push({
-            scheduleDate: group.scheduleDate,
-            roomName: group.roomName,
-            rows,
-          });
+        for (const group of normalized) {
+          const {rows} = await commands.replaceGroup(group);
+          replaced.push({scheduleDate: group.scheduleDate, roomName: group.roomName, rows});
         }
         return replaced;
       });
     },
 
     async copyDay(sourceDate, targetDate) {
-      return withTransaction(pool, async (client) => {
-        const source = await client.query(
-          `
-            SELECT *
-            FROM schedule_entries
-            WHERE schedule_date = $1 AND cancelled_at IS NULL
-            ORDER BY room_id, start_minute, end_minute, id
-          `,
-          [sourceDate]
-        );
-        if (!source.rows.length) {
-          return [];
-        }
-        await client.query(
-          "DELETE FROM schedule_entries WHERE schedule_date = $1 AND cancelled_at IS NULL",
-          [targetDate]
-        );
-        const copied = await client.query(
-          `
-            INSERT INTO schedule_entries (
-              schedule_date, room_id, room_name, room_name_snapshot,
-              start_minute, end_minute,
-              host_names, account_name, operator_name,
-              operator_handoff_minute, handoff_operator_name,
-              notes, source
-            )
-            SELECT
-              $2, room_id, NULL, room_name_snapshot,
-              start_minute, end_minute,
-              host_names, account_name, operator_name,
-              operator_handoff_minute, handoff_operator_name,
-              notes, 'manual'
-            FROM schedule_entries
-            WHERE schedule_date = $1 AND cancelled_at IS NULL
-            ORDER BY room_id, start_minute, end_minute, id
-            RETURNING *
-          `,
-          [sourceDate, targetDate]
-        );
-        return copied.rows;
-      });
+      return copyDates(dateRange(sourceDate, 1), dateRange(targetDate, 1));
     },
 
     async copyWeek(sourceStart, targetStart) {
-      return withTransaction(pool, async (client) => {
-        const sourceEnd = await client.query(
-          "SELECT ($1::date + INTERVAL '7 days')::date AS value",
-          [sourceStart]
-        );
-        const targetEnd = await client.query(
-          "SELECT ($1::date + INTERVAL '7 days')::date AS value",
-          [targetStart]
-        );
-        const source = await client.query(
-          `
-            SELECT 1
-            FROM schedule_entries
-            WHERE schedule_date >= $1 AND schedule_date < $2 AND cancelled_at IS NULL
-            LIMIT 1
-          `,
-          [sourceStart, sourceEnd.rows[0].value]
-        );
-        if (!source.rows.length) {
-          return [];
-        }
-        await client.query(
-          `
-            DELETE FROM schedule_entries
-            WHERE schedule_date >= $1 AND schedule_date < $2 AND cancelled_at IS NULL
-          `,
-          [targetStart, targetEnd.rows[0].value]
-        );
-        const copied = await client.query(
-          `
-            INSERT INTO schedule_entries (
-              schedule_date, room_id, room_name, room_name_snapshot,
-              start_minute, end_minute,
-              host_names, account_name, operator_name,
-              operator_handoff_minute, handoff_operator_name,
-              notes, source
-            )
-            SELECT
-              schedule_date + ($2::date - $1::date),
-              room_id, NULL, room_name_snapshot,
-              start_minute, end_minute,
-              host_names, account_name, operator_name,
-              operator_handoff_minute, handoff_operator_name,
-              notes, 'manual'
-            FROM schedule_entries
-            WHERE schedule_date >= $1 AND schedule_date < $3 AND cancelled_at IS NULL
-            ORDER BY schedule_date, room_id, start_minute, id
-            RETURNING *
-          `,
-          [sourceStart, targetStart, sourceEnd.rows[0].value]
-        );
-        return copied.rows;
-      });
+      return copyDates(dateRange(sourceStart, 7), dateRange(targetStart, 7));
     },
   };
 }

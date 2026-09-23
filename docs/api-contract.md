@@ -1,5 +1,19 @@
 # API 契约
 
+## 2026-09-24：主播全生命周期本地集成（未部署）
+
+本节为当前契约入口；后文旧主播表格不能替代本节。生产切换及正式品映射尚未执行。
+
+- 原 `/api/schedules/streamers` 前缀不变。创建显式提交 `name,stage,startDate,productIds,notes,requestId`；基本资料只更新姓名、备注和品，携带 `expectedRevision`。
+- 主播返回统一品字典的 `productIds/products`；房间使用 `productId` 和版本检查。新排班候选、保存及 readiness 使用同一资格，历史实际记录不按当前资格过滤。
+- `GET /api/schedules/streamers/:id` 返回档案、合作段、阶段段和历史问题。稳定 ID 定位；旧档案只生成待核实摘要，未知日期不推算。
+- `POST /api/schedules/streamers/:id/lifecycle` 处理 `change_stage/end_cooperation/resume_cooperation/correct_history/undo_archive`，原子保存期间、投影与留痕；旧归档/恢复不能旁路命令校验。
+- 员工认证与 CSRF 保持；操作者取现有中间件。同请求编号与内容重放原回执，不覆盖后来资料；前端另读当前状态，未知结果不能换号自动重试。
+- `GET /api/schedules/streamers/:id/workload` 接收 `startDate,endDate,page,pageSize,pendingOnly,resultToken`。完整汇总先于分页；来源变化返回 `409 STREAMER_WORKLOAD_CHANGED`，重新读取首页，不混用旧页。
+- 工作量返回 `summary/items/undatedSources`；原单链接使用 `businessDate`，相交证据含 `conflictSources`。时长来自实际数据单，不从排班或审核状态推算，不计算工资。
+
+精确字段及迁移约束见[实施契约](designs/streamer-lifecycle-implementation-contract.md)，验证与发布边界见[交付核对](implementation-history/2026-09-24-streamer-delivery-audit.md)。
+
 更新日期：2026-08-11
 
 本文档汇总当前后端 API。新增或修改接口时，必须同步更新本文件和对应模块文档。

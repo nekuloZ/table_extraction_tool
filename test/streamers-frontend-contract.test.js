@@ -137,17 +137,17 @@ test("主播管理是独立子路由并复用直播模块侧栏", () => {
   assert.match(streamerUi, /新增主播/);
   assert.match(streamerUi, /主播花名册/);
   assert.match(streamerUi, /所属直播间/);
-  assert.match(streamerUi, /可排班直播间/);
+  assert.match(rosterList, /归属品/);
   assert.match(streamerUi, /合作阶段/);
   assert.match(streamerUi, /人员备注/);
   assert.match(view, /管理视角/);
   assert.match(view, /合作阶段/);
   assert.match(view, /直播间/);
-  assert.match(view, /\/api\/schedules\/rooms/);
+  assert.doesNotMatch(view, /\/api\/schedules\/rooms/);
   assert.match(view, /\/api\/schedules\/streamers/);
-  assert.match(view, /roomIds/);
-  assert.match(editDrawer, /cooperationStatus/);
-  assert.match(view, /setRoomFilter/);
+  assert.match(view, /products/);
+  assert.match(editDrawer, /subject=\{subject\}/);
+  assert.match(view, /setProductFilter/);
   assert.match(view, /setRosterFilter/);
   assert.match(view, /setStageFilter/);
   assert.match(view, /handleCreate/);
@@ -159,14 +159,14 @@ test("主播管理是独立子路由并复用直播模块侧栏", () => {
   assert.match(view, /@\/streamers\/components\/StreamerEditDrawer/);
   assert.match(rosterLib, /buildStreamerRosterStats/);
   assert.match(rosterLib, /filterAndSortStreamers/);
-  assert.match(rosterLib, /normalizeRoomSelection/);
+  assert.match(rosterLib, /streamerProductIds/);
   assert.match(controls, /SummaryTile/);
   assert.match(createForm, /StreamerCreateForm/);
   assert.match(rosterList, /StreamerRosterCard/);
   assert.match(editDrawer, /StreamerEditDrawer/);
   assert.match(statusBadges, /CooperationStatusSelect/);
   assert.match(draftHook, /useStreamerDraft/);
-  assert.match(draftHook, /expectedRevision:\s*streamer\.revision/);
+  assert.match(draftHook, /expectedRevision:\s*current\.current\.base\.revision/);
   assert.match(view, /expectedRevision:\s*streamer\.revision/);
   assert.match(statusLib, /trialing/);
   assert.match(statusLib, /full_time/);
@@ -192,11 +192,11 @@ test("主播管理列表以摘要展示，并以统一配置抽屉新增或编�
   assert.match(view, /onCreate=\{handleCreate\}/);
   assert.match(rosterList, /onEdit/);
   assert.match(streamerUi, /aria-pressed/);
-  assert.match(rosterList, /roomSummary/);
+  assert.match(rosterList, /productSummary/);
   assert.match(streamerUi, /AttentionBadges/);
   assert.match(rosterList, /编辑档案/);
   assert.match(editDrawer, /主播档案/);
-  assert.match(editDrawer, /至少选择一个直播间/);
+  assert.match(editDrawer, /至少选择一个归属品/);
   assert.doesNotMatch(streamerUi, /handleQuickUpdate/);
   assert.doesNotMatch(streamerUi, /CompactRoomSelect|QuickRoomButtons|更多字段/);
   assert.doesNotMatch(view, /function attentionReasons|function roomSummary|function streamerSearchText/);
@@ -245,7 +245,7 @@ test("宽屏嵌入档案面板与三栏工作台共用可用视口高度", () =>
   assert.match(controls, /xl:flex-col xl:items-start/);
   assert.match(view, /<FilterGroup label="管理视角" verticalAtWide>/);
   assert.match(rosterList, /主播<\/span>/);
-  assert.match(rosterList, /可排班直播间<\/span>/);
+  assert.match(rosterList, /归属品<\/span>/);
   assert.match(rosterList, /xl:grid-cols-\[minmax\(9rem,1fr\)_5rem_minmax\(9rem,1fr\)_7rem_0\.75rem\]/);
   assert.match(editDrawer, /embedded\s*\?\s*"h-full min-h-0 border-0 shadow-none"/);
   assert.match(editDrawer, /"flex min-h-full flex-col"/);
@@ -308,14 +308,16 @@ test("主播切换人员或范围前保护未保存草稿", () => {
   assert.match(editDrawer, /discardRequest/);
 });
 
-test("新建主播复用配置抽屉，一次填写姓名、阶段、直播间和备注", () => {
+test("新建主播复用配置抽屉，一次填写姓名、阶段、开始日期、品和备注", () => {
   assert.match(editDrawer, /isNew = false/);
   assert.match(editDrawer, /NEW_STREAMER/);
   assert.match(editDrawer, /onCreate/);
   assert.match(editDrawer, /新增主播/);
   assert.match(editDrawer, /人员备注/);
   assert.match(editDrawer, /合作阶段/);
-  assert.match(editDrawer, /可排班直播间/);
+  assert.match(editDrawer, /归属品/);
+  assert.match(editDrawer, /合作开始日期/);
+  assert.match(editDrawer, /请选择阶段/);
 });
 
 test("主播并发冲突刷新后逐字段核对再保存", () => {
@@ -359,7 +361,9 @@ test("主播读取快照过期时暂停写入但保留刷新入口", () => {
 
 test("归档前核对受影响未来排班，归档后交由准备度问题跟进", () => {
   assert.match(view, /handleArchivePreview/);
-  assert.match(view, /archive-preview/);
+  const lifecycleClient = fs.readFileSync(path.join(__dirname, "../frontend/dashboard/src/streamers/lib/lifecycle-client.js"), "utf8");
+  assert.match(lifecycleClient, /archive-preview/);
+  assert.match(view, /previewLifecycleEnd/);
   assert.match(editDrawer, /onArchivePreview/);
   assert.match(editDrawer, /正在核对未来排班/);
   assert.match(editDrawer, /受影响日期/);
@@ -370,8 +374,8 @@ test("归档前核对受影响未来排班，归档后交由准备度问题跟�
   assert.match(editDrawer, /重新核对/);
 });
 
-test("移除主播直播间归属时展示受影响日期并回流排班", () => {
-  assert.match(editDrawer, /STREAMER_ROOM_IN_USE/);
+test("修改主播品归属冲突时展示受影响日期并回流排班", () => {
+  assert.match(editDrawer, /SCHEDULE_PRODUCT_CONFLICT/);
   assert.match(editDrawer, /受影响条目/);
   assert.match(editDrawer, /受影响日期/);
   assert.match(editDrawer, /去处理关联排班/);
@@ -397,4 +401,13 @@ test("主播改名冲突显示当前档案或历史别名的具体占用方", ()
   assert.match(recovery, /STREAMER_NAME_CONFLICT/);
   assert.match(recovery, /details\.ownerName/);
   assert.match(recovery, /历史别名占用/);
+});
+
+test("当前主播管理按品，不以旧房间绑定或姓名构造新入口", () => {
+  assert.doesNotMatch(rosterList, /可排班直播间|全部直播间|roomSummary|streamerRoomNames/);
+  assert.doesNotMatch(rosterLib, /isStreamerInRoom|默认全直播间/);
+  assert.doesNotMatch(view, /setRoomFilter|encodeURIComponent\(streamer\.name\)/);
+  assert.match(view, /context\.set\("productId", productFilter\)/);
+  assert.match(view, /范围已保留/);
+  assert.match(view, /请按经营品重新选择/);
 });

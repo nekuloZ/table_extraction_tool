@@ -4,6 +4,9 @@ import { Archive, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { apiErrorCode } from "@/lib/api-recovery";
 import { attentionReasons } from "@/streamers/lib/roster";
 import { useStreamerDraft } from "@/streamers/hooks/useStreamerDraft";
+import { lifecyclePayload, stageChangeContext, stageChangeError } from "@/streamers/lib/lifecycle-client";
+import { buildHistoryCorrectionCommand, createHistoryCorrectionBase, historyCorrectionChanges, prepareHistoryCorrectionReview, resolveHistoryCorrectionReview } from "@/streamers/lib/history-correction";
+import { StreamerHistoryCorrection } from "@/streamers/components/StreamerHistoryCorrection";
 import {
   AttentionBadges,
   CooperationStatusSelect,
@@ -14,8 +17,9 @@ import {
 const NEW_STREAMER = {
   id: null,
   name: "",
-  roomIds: [],
-  cooperationStatus: "trialing",
+  productIds: [],
+  stage: "",
+  startDate: "",
   notes: "",
   isActive: true,
   revision: null,
@@ -23,15 +27,21 @@ const NEW_STREAMER = {
 
 export function StreamerEditDrawer({
   streamer,
-  rooms,
+  products = [],
+  createPending = null,
+  createBlocked = false,
+  onRetryCreation,
+  creationError = "",
   onClose,
   isNew = false,
   onCreate,
   onUpdate,
   onDelete,
-  onArchive,
+  onLifecycle,
+  onLifecycleDetail,
   onArchivePreview,
-  onRestore,
+  lifecycle,
+  onLifecycleEditingChange,
   onResolveRoomInUse,
   onRefresh,
   fallbackFocusRef,
@@ -43,14 +53,34 @@ export function StreamerEditDrawer({
   detailHref = "",
   writesBlocked = false,
 }) {
+  const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
   const [lifecycleConfirm, setLifecycleConfirm] = useState(false);
   const [archivePreview, setArchivePreview] = useState(null);
+  const [lifecycleDraft, setLifecycleDraft] = useState(null);
+  const [lifecycleError, setLifecycleError] = useState("");
+  const [currentStage, setCurrentStage] = useState(null);
+  const [history, setHistory] = useState(null);
+  const lifecycleReadRef = useRef(0);
   const [leavePromptOpen, setLeavePromptOpen] = useState(false);
   const [conflictReview, setConflictReview] = useState(null);
   const [roomInUseEntries, setRoomInUseEntries] = useState([]);
-  const subject = streamer || NEW_STREAMER;
-  const draft = useStreamerDraft(subject, rooms);
+  const subject = isNew ? { ...NEW_STREAMER, ...createPending?.body } : streamer || NEW_STREAMER;
+  const subjectRef = useRef(subject);
+  subjectRef.current = subject;
+  const draft = useStreamerDraft(subject);
+  const pendingLifecycle = Number(lifecycle?.pending?.body.streamerId) === Number(subject.id) ? lifecycle.pending : null;
+  const stageError = lifecycleDraft?.action === "change_stage" && !pendingLifecycle
+    ? stageChangeError(lifecycleDraft, currentStage) : "";
+  let historyCommand = null, historyError = "";
+  if (lifecycleDraft?.action === "correct_history" && !pendingLifecycle) {
+    try {
+      if (!history?.base) throw new Error("请先选择要更正的合作段。");
+      historyCommand = buildHistoryCorrectionCommand(history.base, history.edited, lifecycleDraft.reason);
+    } catch (error) { historyError = error.message; }
+  }
+  const historyBlocked = lifecycleDraft?.action === "correct_history" && !pendingLifecycle &&
+    (!historyCommand || !history?.acknowledged || history?.loading || Boolean(history?.review));
   const drawerRef = useRef(null);
   const initialFocusRef = useRef(null);
   const mutationRef = useRef(false);
@@ -59,18 +89,51 @@ export function StreamerEditDrawer({
 
   const draftStreamer = {
     ...subject,
-    roomIds: draft.roomIds,
-    cooperationStatus: draft.cooperationStatus,
+    productIds: draft.productIds,
   };
-  const reasons = isNew ? [] : attentionReasons(draftStreamer);
+  const reasons = isNew ? [] : attentionReasons(draftStreamer, products);
+  const recoveringCreation = isNew && Boolean(createPending);
+  // Reconcile an immutable original request even if its product is no longer in the catalog.
+  // New writes are still validated by the server; a confirmed receipt only reads the current row.
+  const productsValid = recoveringCreation || (draft.productIds.length > 0 &&
+    draft.productIds.every(id => products.some(product => Number(product.id) === id)));
+  const creationValid = !isNew || (["trialing", "part_time", "full_time"].includes(draft.stage) && Boolean(draft.startDate));
   const conflictFields = conflictReview?.status === "review"
-    ? streamerConflictFields(draft, subject)
+    ? streamerConflictFields(draft, subject, products)
     : [];
   const unresolvedConflictCount = conflictFields.filter(
-    (field) => !conflictReview?.resolved?.[field.key]
+    (field) => conflictReview?.resolved?.[field.key]?.signature !== JSON.stringify([field.localLabel, field.latestLabel])
   ).length;
+  const reviewBlocked = conflictReview?.status === "needs_refresh" || unresolvedConflictCount > 0 ||
+    (draft.hasNewerVersion && (conflictReview?.status !== "review" ||
+      String(conflictReview.revision) !== String(subject.revision)));
+
+  useEffect(() => { setConflictReview(null); }, [subject.id]);
+  useEffect(() => {
+    lifecycleReadRef.current++;
+    setHistory(null);
+    setLifecycleConfirm(false); setLifecycleDraft(null); setArchivePreview(null); setLifecycleError(""); setCurrentStage(null);
+    return () => { lifecycleReadRef.current++; };
+  }, [subject.id]);
+  useEffect(() => {
+    if (pendingLifecycle) {
+      setLifecycleConfirm(true); setLifecycleDraft(pendingLifecycle.body);
+    }
+  }, [pendingLifecycle?.requestId]);
+  useEffect(() => {
+    onLifecycleEditingChange?.(lifecycleConfirm || Boolean(pendingLifecycle));
+    return () => onLifecycleEditingChange?.(false);
+  }, [lifecycleConfirm, Boolean(pendingLifecycle), onLifecycleEditingChange]);
+  useEffect(() => {
+    if (draft.hasNewerVersion && draft.isDirty) {
+      setConflictReview(review => review?.status === "review" && review.revision === subject.revision
+        ? review : { status: "review", revision: subject.revision, resolved: {} });
+    } else if (!draft.hasNewerVersion && !draft.isDirty) {
+      setConflictReview((review) => review?.status === "review" ? null : review);
+    }
+  }, [subject.id, subject.revision, draft.hasNewerVersion, draft.isDirty]);
   const requestClose = () => {
-    if (saving) return;
+    if (saving || createPending || lifecycleConfirm || pendingLifecycle) return;
     if (draft.isDirty) {
       setLeavePromptOpen(true);
       return;
@@ -80,7 +143,7 @@ export function StreamerEditDrawer({
 
   useEffect(() => {
     requestCloseRef.current = requestClose;
-  }, [draft.isDirty, onClose, saving]);
+  }, [draft.isDirty, onClose, saving, createPending, lifecycleConfirm, pendingLifecycle]);
 
   useEffect(() => {
     onDirtyChange?.(draft.isDirty);
@@ -92,11 +155,11 @@ export function StreamerEditDrawer({
       !saveRequest ||
       saveRequest === handledSaveRequestRef.current ||
       saving ||
-      !draft.roomIds.length
+      !productsValid || !creationValid
     ) return;
     handledSaveRequestRef.current = saveRequest;
     drawerRef.current?.querySelector("form")?.requestSubmit();
-  }, [draft.roomIds.length, saveRequest, saving]);
+  }, [productsValid, creationValid, saveRequest, saving]);
 
   useEffect(() => {
     if (!discardRequest) return;
@@ -106,12 +169,17 @@ export function StreamerEditDrawer({
 
   useEffect(() => {
     setRoomInUseEntries([]);
-  }, [draft.roomIds.join(",")]);
+  }, [draft.productIds.join(",")]);
 
   useEffect(() => {
     const previousActiveElement = document.activeElement;
     const focusFrame = window.requestAnimationFrame(() => {
-      initialFocusRef.current?.focus();
+      const target = initialFocusRef.current;
+      const activeElement = document.activeElement;
+      // A delayed initial focus must not interrupt a field the user already chose.
+      if (!target?.getClientRects().length || target.disabled) return;
+      if (activeElement !== previousActiveElement && activeElement !== document.body) return;
+      target.focus();
     });
 
     if (embedded) {
@@ -180,30 +248,39 @@ export function StreamerEditDrawer({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!draft.roomIds.length || mutationRef.current || writesBlocked) return;
+    if (isNew && createBlocked) return;
+    if (!productsValid || !creationValid || mutationRef.current || writesBlocked || reviewBlocked || lifecycleConfirm || pendingLifecycle) return;
+    const submitted = draft.hasNewerVersion
+      ? draft.rebaseReviewedVersion(conflictReview?.revision) : draft.payload();
+    if (!submitted) return;
     mutationRef.current = true;
     setSaving(true);
+    setSaveError("");
     setRoomInUseEntries([]);
     try {
       if (isNew) {
-        await onCreate?.(draft.payload());
+        const saved = await onCreate?.(submitted);
+        if (!saved?.id) throw new Error("未收到当前主播档案，不能确认新增成功。");
       } else {
-        await onUpdate(subject.id, draft.payload());
-        draft.markSaved();
+        const saved = await onUpdate(subject.id, submitted);
+        if (subjectRef.current.id !== subject.id) return;
+        if (!draft.markSaved(saved, submitted)) return;
+        setConflictReview(null);
       }
       const continuedNavigation = onSaveComplete?.();
       if (!embedded && !continuedNavigation) onClose();
     } catch (error) {
+      if (subjectRef.current.id !== subject.id) return;
       if (!isNew && apiErrorCode(error) === "REVISION_CONFLICT") {
         setConflictReview({ status: "needs_refresh", resolved: {} });
         return;
       }
-      if (!isNew && apiErrorCode(error) === "STREAMER_ROOM_IN_USE") {
+      if (!isNew && ["STREAMER_ROOM_IN_USE", "SCHEDULE_PRODUCT_CONFLICT"].includes(apiErrorCode(error))) {
         const entries = error?.details?.entries || error?.data?.details?.entries;
         setRoomInUseEntries(Array.isArray(entries) ? entries : []);
         return;
       }
-      throw error;
+      setSaveError(error?.message || "保存失败，草稿已保留。");
     } finally {
       mutationRef.current = false;
       setSaving(false);
@@ -212,6 +289,7 @@ export function StreamerEditDrawer({
 
   const handleDelete = async () => {
     if (mutationRef.current || writesBlocked) return;
+    if (lifecycleConfirm || pendingLifecycle) return;
     let archiveSuggested = false;
     mutationRef.current = true;
     setSaving(true);
@@ -226,67 +304,147 @@ export function StreamerEditDrawer({
     if (archiveSuggested) void requestArchiveConfirmation();
   };
 
-  const requestArchiveConfirmation = async () => {
-    if (mutationRef.current || writesBlocked) return;
-    setLifecycleConfirm(true);
-    setArchivePreview({ loading: true, error: "", affectedEntries: [] });
-    try {
-      const preview = await onArchivePreview?.(streamer);
-      if (!preview) throw new Error("未能取得归档影响预览");
-      setArchivePreview({
-        loading: false,
-        error: "",
-        affectedEntries: Array.isArray(preview.affectedEntries)
-          ? preview.affectedEntries
-          : [],
-      });
-    } catch (error) {
-      setArchivePreview({
-        loading: false,
-        error: String(error?.message || "无法核对未来排班，请重试。"),
-        affectedEntries: [],
-      });
-    }
+  const cancelLifecycle = () => {
+    if (saving || pendingLifecycle) return;
+    lifecycleReadRef.current++;
+    setHistory(null);
+    setLifecycleConfirm(false); setLifecycleDraft(null); setArchivePreview(null); setLifecycleError(""); setCurrentStage(null);
   };
-
-  const handleArchive = async () => {
-    if (mutationRef.current || writesBlocked) return;
-    mutationRef.current = true;
-    setSaving(true);
+  const requestLifecycle = async action => {
+    if (mutationRef.current || writesBlocked || pendingLifecycle || !lifecycle?.ready) return;
+    if (draft.isDirty) { setSaveError("请先保存或放弃基本资料修改，再进行生命周期操作。"); return; }
+    const target = subject.id, sequence = ++lifecycleReadRef.current;
+    setHistory(null);
+    setLifecycleConfirm(true); setLifecycleDraft(null); setArchivePreview(null); setLifecycleError(""); setCurrentStage(null);
     try {
-      const archived = await onArchive(streamer);
-      if (archived) {
-        setLifecycleConfirm(false);
-        setArchivePreview(null);
+      const detail = await onLifecycleDetail(subject);
+      if (sequence !== lifecycleReadRef.current || subjectRef.current.id !== target) return;
+      const current = detail.streamer;
+      if (action !== "correct_history" && ["end_cooperation", "change_stage"].includes(action) !== current.isActive) throw new Error("档案状态已变化，请取消并刷新列表。");
+      const command = { streamerId: Number(target), action, expectedRevision: current.revision, reason: "" };
+      if (action === "correct_history") {
+        setHistory({ detail, base: null, edited: null, review: null, choices: {}, acknowledged: false, loading: false });
+      } else if (action === "end_cooperation") {
+        const period = detail.cooperationPeriods.find(row => row.id === detail.currentCooperationId && row.state === "open");
+        if (!period) throw new Error("缺少明确的当前合作段，请先核对合作历程；不能猜测日期。");
+        Object.assign(command, { cooperationId: period.id, endDate: "", endType: "cooperation_ended" });
+      } else if (action === "change_stage") {
+        const context = stageChangeContext(detail);
+        setCurrentStage(context);
+        Object.assign(command, { cooperationId: context.cooperationId, stage: "", effectiveDate: "" });
+      } else if (action === "resume_cooperation") {
+        Object.assign(command, { startDate: "", stage: "", productIds: [...(current.productIds || [])] });
+      } else {
+        const latest = detail.lifecycleOperations[0];
+        if (latest?.action !== "end_cooperation") throw new Error("最近操作不是结束合作，不能快捷撤销；请核对合作历程。");
+        command.targetOperationId = latest.operationId;
       }
-    } finally {
-      mutationRef.current = false;
-      setSaving(false);
+      setLifecycleDraft(command);
+    } catch (error) {
+      if (sequence === lifecycleReadRef.current) setLifecycleError(error.message || "合作历程读取失败，请取消后重试。");
     }
   };
-
-  const handleRestore = async () => {
-    if (mutationRef.current || writesBlocked) return;
-    mutationRef.current = true;
-    setSaving(true);
+  const requestArchiveConfirmation = () => requestLifecycle("end_cooperation");
+  const changeLifecycleField = (key, value) => {
+    if (pendingLifecycle || saving) return;
+    lifecycleReadRef.current++;
+    setLifecycleDraft(previous => ({ ...previous, [key]: value }));
+    setHistory(previous => previous ? { ...previous, acknowledged: false } : previous);
+    setArchivePreview(null); setLifecycleError("");
+  };
+  const selectHistory = cooperationId => {
+    if (pendingLifecycle || saving || history?.loading || history?.review) return;
+    if (historyCorrectionChanges(history?.base, history?.edited).length &&
+        !window.confirm("切换合作段将放弃当前尚未提交的历史修改，是否继续？")) return;
+    lifecycleReadRef.current++;
+    setLifecycleError("");
     try {
-      await onRestore(streamer);
-    } finally {
-      mutationRef.current = false;
-      setSaving(false);
+      const base = createHistoryCorrectionBase(history.detail, cooperationId);
+      setHistory(previous => ({ ...previous, base, edited: structuredClone(base), review: null, choices: {}, acknowledged: false }));
+    } catch (error) { setLifecycleError(error.message); }
+  };
+  const changeHistory = (stagePeriodId, key, value) => {
+    if (pendingLifecycle || saving || history?.loading || history?.review) return;
+    lifecycleReadRef.current++;
+    setHistory(previous => {
+      const edited = structuredClone(previous.edited);
+      const row = stagePeriodId ? edited.stages.find(item => item.stagePeriodId === stagePeriodId) : edited.cooperation;
+      row[key] = value;
+      return { ...previous, edited, acknowledged: false };
+    });
+    setLifecycleError("");
+  };
+  const reloadHistory = async () => {
+    if (pendingLifecycle || saving || !history?.base || history.loading) return;
+    const target = subject.id, sequence = ++lifecycleReadRef.current;
+    setHistory(previous => ({ ...previous, loading: true, acknowledged: false }));
+    setLifecycleError("");
+    try {
+      const detail = await onLifecycleDetail(subject);
+      if (sequence !== lifecycleReadRef.current || subjectRef.current.id !== target) return;
+      const review = prepareHistoryCorrectionReview(history.base, history.edited, detail);
+      setHistory(previous => ({ ...previous, detail, review, choices: {}, loading: false }));
+    } catch (error) {
+      if (sequence !== lifecycleReadRef.current) return;
+      setHistory(previous => ({ ...previous, loading: false }));
+      setLifecycleError(error.message || "最新历程读取失败，原草稿保留。");
     }
+  };
+  const applyHistoryReview = () => {
+    if (pendingLifecycle || saving || !history?.review) return;
+    try {
+      const edited = resolveHistoryCorrectionReview(history.review, history.choices);
+      setHistory(previous => ({ ...previous, base: previous.review.base, edited, review: null, choices: {}, acknowledged: false }));
+      setLifecycleDraft(previous => ({ ...previous, expectedRevision: history.review.base.expectedRevision }));
+      setLifecycleError("");
+    } catch (error) { setLifecycleError(error.message); }
+  };
+  const checkArchivePreview = async () => {
+    if (!lifecycleDraft || pendingLifecycle || saving) return;
+    const sequence = ++lifecycleReadRef.current;
+    setArchivePreview({ loading: true }); setLifecycleError("");
+    try {
+      const command = lifecyclePayload(lifecycleDraft);
+      const preview = await onArchivePreview(command);
+      if (sequence === lifecycleReadRef.current) setArchivePreview({ ...preview, loading: false });
+    } catch (error) {
+      if (sequence === lifecycleReadRef.current) setArchivePreview({ loading: false, error: error.message || "预览失败，请重新核对。" });
+    }
+  };
+  const handleLifecycleSubmit = async () => {
+    if (mutationRef.current || writesBlocked || !lifecycle?.ready || stageError || historyBlocked) return;
+    if (!pendingLifecycle && lifecycleDraft?.action === "end_cooperation" &&
+        (!archivePreview || archivePreview.loading || archivePreview.error || archivePreview.conflicts?.length)) return;
+    mutationRef.current = true; setSaving(true); setLifecycleError("");
+    try {
+      const saved = await onLifecycle(pendingLifecycle?.body || historyCommand || lifecyclePayload(lifecycleDraft));
+      if (!saved?.id) throw new Error("未读回当前档案，不能确认操作成功。");
+      setLifecycleConfirm(false); setLifecycleDraft(null); setArchivePreview(null);
+      setHistory(null);
+    } catch (error) {
+      setLifecycleError(error.message || "保存失败，请保留原请求核对。");
+      if (apiErrorCode(error) === "STREAMER_END_DATE_CONFLICT") {
+        const evidence = error.details || error.data?.details;
+        setArchivePreview({ ...archivePreview, conflicts: evidence?.conflicts || [], error: "实际直播记录已变化，请重新核对结束日期。" });
+      }
+    } finally { mutationRef.current = false; setSaving(false); }
   };
 
   const refreshConflictReview = async () => {
     const refreshed = await onRefresh?.();
-    if (refreshed) setConflictReview({ status: "review", resolved: {} });
+    if (refreshed && subjectRef.current.id === subject.id) {
+      setConflictReview({ status: "review", revision: subjectRef.current.revision, resolved: {} });
+    }
   };
 
   const resolveConflict = (field, choice) => {
     if (choice === "latest") field.applyLatest();
     setConflictReview((current) => ({
       ...current,
-      resolved: { ...current?.resolved, [field.key]: choice },
+      revision: subject.revision,
+      resolved: { ...(current?.revision === subject.revision ? current.resolved : {}), [field.key]: {
+        choice, signature: JSON.stringify([field.localLabel, field.latestLabel]),
+      } },
     }));
   };
 
@@ -375,68 +533,84 @@ export function StreamerEditDrawer({
           ) : null}
         </header>
         {!isNew ? (
-          <section className="border-b border-ed-border bg-ed-surface-soft px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-medium text-ed-ink">人员生命周期</p>
-              <p className="mt-1 text-xs text-ed-muted">
-                {isArchived
-                  ? "已归档，不会进入新的排班候选；恢复不会修改已有历史引用。"
-                  : "归档会移出新的排班候选；已有历史和未来引用会保留可追溯记录。"}
-              </p>
-            </div>
-            {isArchived ? (
-              <button
-                type="button"
-                onClick={handleRestore}
-                disabled={saving || writesBlocked}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-ed-primary/35 bg-ed-surface px-3 text-sm font-medium text-ed-primary hover:bg-ed-primary/10 disabled:opacity-50"
-              >
-                <RotateCcw className="h-4 w-4" />
-                恢复录用
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void requestArchiveConfirmation()}
-                disabled={saving || writesBlocked}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-ed-warning/45 bg-ed-surface px-3 text-sm font-medium text-ed-warning hover:bg-ed-warning-soft disabled:opacity-50"
-              >
-                <Archive className="h-4 w-4" />
-                归档主播
-              </button>
-            )}
+          <section className="max-h-[65dvh] shrink-0 overflow-y-auto border-b border-ed-border bg-ed-surface-soft px-4 py-3">
+          <div className="space-y-2">
+            <p className="text-sm font-medium text-ed-ink">人员生命周期</p>
+            <p className="text-xs text-ed-muted">结束合作会立即归档；历史与未来排班保留，等待恢复或重新排班。再次合作会新建合作段，撤销归档恢复原段。</p>
+            {!lifecycleConfirm ? <div className="flex flex-wrap gap-2">
+              {isArchived ? <>
+                <button type="button" disabled={saving || writesBlocked || draft.isDirty || !lifecycle?.ready} onClick={() => requestLifecycle("resume_cooperation")} className="min-h-11 rounded-md border border-ed-border px-3 text-sm disabled:opacity-50"><RotateCcw className="mr-1 inline h-4 w-4" />再次合作</button>
+                <button type="button" disabled={saving || writesBlocked || draft.isDirty || !lifecycle?.ready} onClick={() => requestLifecycle("undo_archive")} className="min-h-11 rounded-md border border-ed-border px-3 text-sm disabled:opacity-50">撤销最近归档</button>
+              </> : <>
+                <button type="button" disabled={saving || writesBlocked || draft.isDirty || !lifecycle?.ready} onClick={() => requestLifecycle("change_stage")} className="min-h-11 rounded-md border border-ed-border px-3 text-sm disabled:opacity-50">变更合作阶段</button>
+                <button type="button" disabled={saving || writesBlocked || draft.isDirty || !lifecycle?.ready} onClick={requestArchiveConfirmation} className="min-h-11 rounded-md border border-ed-warning/45 px-3 text-sm text-ed-warning disabled:opacity-50"><Archive className="mr-1 inline h-4 w-4" />归档主播</button>
+              </>}
+              <button type="button" disabled={saving || writesBlocked || draft.isDirty || !lifecycle?.ready} onClick={() => requestLifecycle("correct_history")} className="min-h-11 rounded-md border border-ed-border px-3 text-sm disabled:opacity-50">更正合作历史</button>
+            </div> : null}
+            {draft.isDirty ? <p className="text-xs text-ed-warning">请先保存或放弃基本资料修改，再操作生命周期。</p> : null}
+            {lifecycle && !lifecycle.ready ? <div role="status" className="text-xs text-ed-warning">
+              <p>{lifecycle.error || "正在核对生命周期请求所属员工…"}</p>
+              {lifecycle.error ? <button type="button" className="min-h-11 underline" onClick={lifecycle.refresh}>重试核对生命周期请求</button> : null}
+            </div> : null}
           </div>
-          {lifecycleConfirm && !isArchived && (
-            <div className="mt-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft p-3 text-sm text-ed-warning">
-              {archivePreview?.loading ? (
-                <p role="status">正在核对未来排班，请稍候…</p>
-              ) : archivePreview?.error ? (
-                <div>
-                  <p role="alert">{archivePreview.error}</p>
-                  <button type="button" onClick={() => void requestArchiveConfirmation()} disabled={saving || writesBlocked} className="mt-2 rounded-md border border-current/35 bg-ed-surface px-3 py-2 text-sm text-ed-ink-soft hover:bg-ed-surface-soft">重新核对</button>
-                </div>
-              ) : (
-                <div>
-                  <p>
-                    确认归档后，主播将立即移出新排班候选；未来已关联的班次不会被删除，
-                    {archiveAffectedEntries.length
-                      ? `共 ${archiveAffectedEntries.length} 条会标记为“主播已归档”，等待恢复或重新排班。`
-                      : "当前没有未来已关联班次。"}
-                  </p>
-                  {archiveAffectedDates.length > 0 ? (
-                    <p className="mt-2 text-xs text-ed-ink-soft">
-                      受影响日期：{archiveAffectedDates.join("、")}
-                    </p>
-                  ) : null}
-                </div>
-              )}
-              <div className="mt-3 flex justify-end gap-2">
-                <button type="button" onClick={() => setLifecycleConfirm(false)} disabled={saving || writesBlocked} className="rounded-md border border-current/35 bg-ed-surface px-3 py-2 text-sm text-ed-ink-soft hover:bg-ed-surface-soft">取消</button>
-                <button type="button" onClick={handleArchive} disabled={saving || writesBlocked || archivePreview?.loading || archivePreview?.error} className="rounded-md bg-ed-warning px-3 py-2 text-sm font-medium text-ed-surface disabled:opacity-50">{saving ? "归档中…" : "归档并标记待处理"}</button>
-              </div>
-            </div>
-          )}
+          {lifecycleConfirm ? <div data-lifecycle-editor className="mt-3 space-y-3 border-t border-ed-border pt-3 text-sm">
+            {!lifecycleDraft && !lifecycleError ? <p role="status">正在读取合作历程…</p> : null}
+            {lifecycleDraft ? <>
+              <p className="font-medium">{({ correct_history: "更正合作历史", change_stage: "变更合作阶段", end_cooperation: "结束合作并归档", resume_cooperation: "登记再次合作", undo_archive: "撤销最近一次归档" })[lifecycleDraft.action]}</p>
+              <fieldset disabled={saving || Boolean(pendingLifecycle) || history?.loading} className="space-y-3 disabled:opacity-70">
+                {lifecycleDraft.action === "correct_history" ? <StreamerHistoryCorrection {...history} pending={pendingLifecycle?.body}
+                  onSelect={selectHistory} onChange={changeHistory} onReload={reloadHistory} onApplyReview={applyHistoryReview}
+                  onChoice={(key, choice) => setHistory(previous => ({ ...previous, choices: { ...previous.choices, [key]: choice } }))}
+                  disabled={saving || Boolean(pendingLifecycle) || history?.loading} error={historyError}
+                  acknowledged={Boolean(history?.acknowledged)} onAcknowledge={acknowledged => setHistory(previous => ({ ...previous, acknowledged }))} /> : null}
+                {lifecycleDraft.action === "end_cooperation" ? <>
+                  <p className="text-xs text-ed-muted">合作段 #{lifecycleDraft.cooperationId} · 基准版本 {lifecycleDraft.expectedRevision}</p>
+                  <label className="block">最后合作日<input aria-label="最后合作日" type="date" value={lifecycleDraft.endDate} onChange={event => changeLifecycleField("endDate", event.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-md border border-ed-border bg-ed-surface px-2" /></label>
+                  <label className="block">结束类型<select aria-label="结束类型" value={lifecycleDraft.endType} onChange={event => changeLifecycleField("endType", event.target.value)} className="mt-1 min-h-11 w-full rounded-md border border-ed-border bg-ed-surface px-2"><option value="cooperation_ended">结束合作</option><option value="trial_abandoned">试播不录用</option></select></label>
+                </> : null}
+                {lifecycleDraft.action === "change_stage" ? <>
+                  <p className="text-xs text-ed-muted">合作段 #{lifecycleDraft.cooperationId} · 基准版本 {lifecycleDraft.expectedRevision}</p>
+                  {currentStage && !pendingLifecycle ? <p className="text-xs text-ed-muted">当前阶段：{({ trialing: "试播", part_time: "兼职", full_time: "全职" })[currentStage.stage]} · 开始日 {currentStage.startDate}</p> : null}
+                  <label className="block">新合作阶段<select aria-label="新合作阶段" value={lifecycleDraft.stage} onChange={event => changeLifecycleField("stage", event.target.value)} className="mt-1 min-h-11 w-full rounded-md border border-ed-border bg-ed-surface px-2"><option value="">请选择新阶段</option><option value="trialing">试播</option><option value="part_time">兼职</option><option value="full_time">全职</option></select></label>
+                  <label className="block">阶段生效日期<input aria-label="阶段生效日期" type="date" value={lifecycleDraft.effectiveDate} onChange={event => changeLifecycleField("effectiveDate", event.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-md border border-ed-border bg-ed-surface px-2" /></label>
+                  <p className="text-xs text-ed-muted">新阶段从生效当天开始，上一阶段截至前一天；不改已有直播数据单。</p>
+                  {stageError ? <p role="status" className="text-xs text-ed-warning">{stageError}</p> : null}
+                </> : null}
+                {lifecycleDraft.action === "resume_cooperation" ? <>
+                  <label className="block">再次合作开始日<input aria-label="再次合作开始日" type="date" value={lifecycleDraft.startDate} onChange={event => changeLifecycleField("startDate", event.target.value)} className="mt-1 min-h-11 w-full min-w-0 rounded-md border border-ed-border bg-ed-surface px-2" /></label>
+                  <label className="block">再次合作阶段<select aria-label="再次合作阶段" value={lifecycleDraft.stage} onChange={event => changeLifecycleField("stage", event.target.value)} className="mt-1 min-h-11 w-full rounded-md border border-ed-border bg-ed-surface px-2"><option value="">请选择阶段</option><option value="trialing">试播</option><option value="part_time">兼职</option><option value="full_time">全职</option></select></label>
+                  <fieldset><legend>本次归属品（可多选）</legend><div className="mt-1 flex flex-wrap gap-2">{products.map(product => <button key={product.id} type="button" aria-pressed={lifecycleDraft.productIds.includes(Number(product.id))} onClick={() => changeLifecycleField("productIds", lifecycleDraft.productIds.includes(Number(product.id)) ? lifecycleDraft.productIds.filter(id => id !== Number(product.id)) : [...lifecycleDraft.productIds, Number(product.id)])} className="min-h-11 rounded-md border border-ed-border px-3 aria-pressed:bg-ed-primary aria-pressed:text-ed-surface">{product.name}</button>)}</div></fieldset>
+                  {lifecycleDraft.productIds.some(id => !products.some(product => Number(product.id) === id)) ? <p className="text-xs text-ed-warning">原归属品不在当前字典中；请取消并核对品配置，不会自动移除。</p> : null}
+                </> : null}
+                {lifecycleDraft.action === "undo_archive" ? <p className="text-xs text-ed-warning">仅撤销最近归档，恢复同一合作段；不改回后来更新的姓名、备注或归属品。</p> : null}
+                <label className="block">操作原因<textarea aria-label="生命周期操作原因" value={lifecycleDraft.reason} onChange={event => changeLifecycleField("reason", event.target.value)} rows={2} className="mt-1 w-full rounded-md border border-ed-border bg-ed-surface p-2" /></label>
+              </fieldset>
+              {pendingLifecycle ? <div role="status" className="break-all text-xs text-ed-warning">
+                <p>{pendingLifecycle.confirmed ? "已收到生命周期回执，重试只读取当前档案。" : "生命周期结果待核对；重试沿用原请求，不能换内容或取消。"}</p>
+                <p>{pendingLifecycle.persistent ? "原请求保留在本标签页，请勿关闭标签页或清理浏览器数据。" : "原请求尚未持久保存，请勿刷新或离开。"}</p>
+                <p>请求编号：{pendingLifecycle.requestId}</p>
+              </div> : null}
+              {lifecycleDraft.action === "end_cooperation" && !pendingLifecycle ? <div className="space-y-2">
+                <button type="button" onClick={checkArchivePreview} disabled={saving || archivePreview?.loading || writesBlocked} className="min-h-11 rounded-md border border-ed-border px-3">核对归档影响</button>
+                {archivePreview?.loading ? <p role="status">正在核对未来排班和实际直播日期…</p> : null}
+                {archivePreview?.error ? <p role="alert" className="text-ed-danger">{archivePreview.error} 请重新核对。</p> : null}
+                {archivePreview && !archivePreview.loading && !archivePreview.error ? <>
+                  <p className="text-xs text-ed-muted">未来排班保留：{archiveAffectedEntries.length} 条。{archiveAffectedDates.length ? "受影响日期：" + archiveAffectedDates.join("、") : ""}</p>
+                  {archivePreview.conflicts?.length ? <div role="alert" className="text-ed-danger"><p>存在晚于最后合作日的实际直播，请先核对：</p>{archivePreview.conflicts.map(row => <p key={row.liveSheetId}><Link className="underline" to={"/live-data?liveSheetId=" + row.liveSheetId}>数据单 #{row.liveSheetId}</Link> · {row.startDate}</p>)}</div> : <p className="text-xs text-ed-success">当前未发现结束日期冲突；提交时仍会再次核对。</p>}
+                  {archivePreview.historyIssues?.length ? <p className="text-xs text-ed-warning">另有 {archivePreview.historyIssues.length} 条历史信息待核对，不能视为历史完整。</p> : null}
+                </> : null}
+              </div> : null}
+              <button type="button" onClick={handleLifecycleSubmit} disabled={saving || writesBlocked || !lifecycle?.ready ||
+                (!pendingLifecycle && (!lifecycleDraft.reason.trim() || Boolean(stageError) || historyBlocked ||
+                 (lifecycleDraft.action === "end_cooperation" && (!archivePreview || archivePreview.loading || archivePreview.error || archivePreview.conflicts?.length)) ||
+                 (lifecycleDraft.action === "resume_cooperation" && (!lifecycleDraft.startDate || !lifecycleDraft.stage || !lifecycleDraft.productIds.length || lifecycleDraft.productIds.some(id => !products.some(product => Number(product.id) === id))))))}
+                className="min-h-11 w-full rounded-md bg-ed-primary px-3 font-medium text-ed-surface disabled:opacity-50">
+                {saving ? "正在核对…" : pendingLifecycle ? "核对原生命周期请求" : lifecycleDraft.action === "correct_history" ? "确认历史更正" : lifecycleDraft.action === "change_stage" ? "确认变更阶段" : lifecycleDraft.action === "end_cooperation" ? "归档并标记待处理" : lifecycleDraft.action === "resume_cooperation" ? "确认再次合作" : "确认撤销归档"}
+              </button>
+            </> : null}
+            {lifecycleError ? <p role="alert" className="break-words text-ed-danger">{lifecycleError}</p> : null}
+            <button type="button" onClick={cancelLifecycle} disabled={saving || Boolean(pendingLifecycle)} className="min-h-11 rounded-md border border-ed-border px-3 disabled:opacity-50">取消生命周期操作</button>
+          </div> : null}
           {onDelete ? (
             <details className="mt-3 border-t border-ed-border pt-3">
               <summary className="cursor-pointer text-xs font-medium text-ed-muted hover:text-ed-ink">
@@ -490,7 +664,7 @@ export function StreamerEditDrawer({
                         type="button"
                         onClick={() => resolveConflict(field, "local")}
                         className={`h-8 rounded-md border px-2.5 text-xs font-medium ${
-                          conflictReview.resolved?.[field.key] === "local"
+                          conflictReview.resolved?.[field.key]?.choice === "local"
                             ? "border-ed-primary bg-ed-primary text-ed-surface"
                             : "border-ed-border bg-ed-surface text-ed-ink-soft hover:bg-ed-surface-soft"
                         }`}
@@ -501,7 +675,7 @@ export function StreamerEditDrawer({
                         type="button"
                         onClick={() => resolveConflict(field, "latest")}
                         className={`h-8 rounded-md border px-2.5 text-xs font-medium ${
-                          conflictReview.resolved?.[field.key] === "latest"
+                          conflictReview.resolved?.[field.key]?.choice === "latest"
                             ? "border-ed-primary bg-ed-primary text-ed-surface"
                             : "border-ed-border bg-ed-surface text-ed-ink-soft hover:bg-ed-surface-soft"
                         }`}
@@ -517,6 +691,21 @@ export function StreamerEditDrawer({
             )}
           </section>
         ) : null}
+        {saveError ? <p role="alert" className="px-4 py-3 text-sm text-ed-danger">{saveError}</p> : null}
+        {createPending ? (
+          <section role="status" className="break-all border-b border-ed-warning/35 bg-ed-warning-soft px-4 py-3 text-sm">
+            <p>{createPending.confirmed ? "已收到创建回执，待读取当前档案。再次保存只重试读取。" : "创建结果待核对；再次保存沿用原请求，不重复新增。"}</p>
+            <p className="mt-1 text-xs">{createPending.persistent ? "原请求已保留在本标签页；刷新或站内返回可恢复。请勿关闭标签页或清理浏览器数据。" : "原请求尚未保存到本标签页，请勿刷新或离开。"}</p>
+            <p className="mt-1 text-xs">请求编号：{createPending.requestId}</p>
+          </section>
+        ) : null}
+        {isNew && createBlocked ? <section role="status" className="px-4 py-3 text-sm text-ed-warning">
+          <p>{creationError || "正在核对原员工，暂不能发送创建请求。"}</p>
+          {creationError ? <div className="mt-2 flex flex-wrap gap-3">
+            <button type="button" onClick={onRetryCreation} className="min-h-11 rounded-md border border-ed-border px-3">重试核对创建请求</button>
+            <Link to="/login?returnPath=%2Fstreamers" className="inline-flex min-h-11 items-center underline">登录与退出</Link>
+          </div> : null}
+        </section> : null}
         {writesBlocked ? (
           <section className="border-b border-ed-warning/35 bg-ed-warning-soft px-4 py-3 text-sm text-ed-warning">
             刷新失败，当前列表可能不是最新状态。重新读取成功前，新增、保存和生命周期操作均已暂停。
@@ -524,7 +713,7 @@ export function StreamerEditDrawer({
         ) : null}
         {roomInUseEntries.length > 0 ? (
           <section className="border-b border-ed-warning/35 bg-ed-warning-soft px-4 py-3 text-sm text-ed-warning">
-            <p className="font-medium">暂不能移除该直播间归属</p>
+            <p className="font-medium">暂不能修改该归属品</p>
             <p className="mt-1 text-xs text-ed-ink-soft">
               受影响条目：{roomInUseEntries.length} 条未来排班。受影响日期：{roomInUseDates.join("、")}。
             </p>
@@ -540,15 +729,19 @@ export function StreamerEditDrawer({
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           <StreamerEditorForm
             draft={draft}
+            isNew={isNew}
+            subject={subject}
+            fieldsLocked={lifecycleConfirm || Boolean(pendingLifecycle) || (isNew && (saving || Boolean(createPending) || createBlocked))}
+            recoveringCreation={recoveringCreation}
+            blockedLabel={reviewBlocked ? "请先核对冲突" : "保存"}
             nameInputRef={initialFocusRef}
-            rooms={rooms}
+            products={products}
             saving={saving}
             onSubmit={handleSubmit}
             onCancel={requestClose}
             saveBlocked={
-              conflictReview?.status === "needs_refresh" ||
-              unresolvedConflictCount > 0 ||
-              writesBlocked
+              reviewBlocked || !productsValid || !creationValid || (isNew && createBlocked) ||
+              writesBlocked || lifecycleConfirm || Boolean(pendingLifecycle)
             }
             drawer
           />
@@ -586,7 +779,7 @@ export function StreamerEditDrawer({
                     setLeavePromptOpen(false);
                     drawerRef.current?.querySelector("form")?.requestSubmit();
                   }}
-                  disabled={!draft.roomIds.length || saving}
+                  disabled={!productsValid || !creationValid || saving}
                   className="h-10 rounded-lg bg-ed-primary px-3 text-sm font-semibold text-ed-surface hover:opacity-90 disabled:cursor-not-allowed disabled:bg-ed-muted"
                 >
                   {saving ? "保存中…" : "保存并关闭"}
@@ -600,52 +793,32 @@ export function StreamerEditDrawer({
   );
 }
 
-function streamerConflictFields(draft, latest) {
-  const normalizedLatestRoomIds = Array.isArray(latest.roomIds)
-    ? latest.roomIds.map(Number).filter(Number.isSafeInteger).sort((left, right) => left - right)
-    : [];
-  const normalizedDraftRoomIds = [...draft.roomIds].sort((left, right) => left - right);
-  const fields = [
-    {
-      key: "name",
-      label: "主播姓名",
-      localLabel: draft.name || "未填写",
-      latestLabel: latest.name || "未填写",
-      different: draft.name !== latest.name,
-      applyLatest: () => draft.setName(latest.name || ""),
-    },
-    {
-      key: "cooperationStatus",
-      label: "合作阶段",
-      localLabel: draft.cooperationStatus || "未填写",
-      latestLabel: latest.cooperationStatus || "未填写",
-      different: draft.cooperationStatus !== latest.cooperationStatus,
-      applyLatest: () => draft.setCooperationStatus(latest.cooperationStatus || "trialing"),
-    },
-    {
-      key: "roomIds",
-      label: "可排班直播间",
-      localLabel: normalizedDraftRoomIds.join("、") || "未选择",
-      latestLabel: normalizedLatestRoomIds.join("、") || "未选择",
-      different: normalizedDraftRoomIds.join(",") !== normalizedLatestRoomIds.join(","),
-      applyLatest: () => draft.setRoomIds(normalizedLatestRoomIds),
-    },
-    {
-      key: "notes",
-      label: "人员备注",
-      localLabel: draft.notes || "未填写",
-      latestLabel: latest.notes || "未填写",
-      different: draft.notes !== (latest.notes || ""),
-      applyLatest: () => draft.setNotes(latest.notes || ""),
-    },
-  ];
-  return fields.filter((field) => field.different);
+function streamerConflictFields(draft, latest, products) {
+  const label = ids => [...ids].sort((a, b) => a - b)
+    .map(id => products.find(product => Number(product.id) === Number(id))?.name || `品 #${id}`).join("、") || "未选择";
+  return [
+    { key: "name", label: "主播姓名", localLabel: draft.name || "未填写",
+      latestLabel: latest.name || "未填写", different: draft.name !== (latest.name || ""),
+      applyLatest: () => draft.setName(latest.name || "") },
+    { key: "productIds", label: "归属品", localLabel: label(draft.productIds),
+      latestLabel: label(latest.productIds || []),
+      different: [...draft.productIds].sort().join(",") !== [...(latest.productIds || [])].sort().join(","),
+      applyLatest: () => draft.setProductIds((latest.productIds || []).map(Number)) },
+    { key: "notes", label: "人员备注", localLabel: draft.notes || "未填写",
+      latestLabel: latest.notes || "未填写", different: draft.notes !== (latest.notes || ""),
+      applyLatest: () => draft.setNotes(latest.notes || "") },
+  ].filter(field => field.different);
 }
 
 function StreamerEditorForm({
   draft,
+  isNew,
+  subject,
+  fieldsLocked,
+  recoveringCreation = false,
+  blockedLabel,
   nameInputRef,
-  rooms,
+  products,
   saving,
   onSubmit,
   onCancel,
@@ -653,6 +826,7 @@ function StreamerEditorForm({
   dense = false,
   drawer = false,
 }) {
+  const missingProductIds = draft.productIds.filter(id => !products.some(product => Number(product.id) === id));
   return (
     <form
       onSubmit={onSubmit}
@@ -676,6 +850,7 @@ function StreamerEditorForm({
           <input
             ref={nameInputRef}
             type="text"
+            disabled={fieldsLocked}
             value={draft.name}
             onChange={(e) => draft.setName(e.target.value)}
             maxLength={40}
@@ -685,44 +860,65 @@ function StreamerEditorForm({
         </label>
 
         <div>
-          <span className="mb-1 block text-xs text-ed-muted">可排班直播间</span>
+          <span className="mb-1 block text-xs text-ed-muted">归属品（可多选）</span>
           <div className="flex flex-wrap gap-2">
-            {rooms.map((room) => {
-              const selected = draft.roomIds.includes(Number(room.slotIndex));
+            {products.map((product) => {
+              const selected = draft.productIds.includes(Number(product.id));
               return (
                 <button
-                  key={room.slotIndex}
+                  key={product.id}
                   type="button"
                   aria-pressed={selected}
-                  onClick={() => draft.toggleRoom(room.slotIndex)}
+                  disabled={fieldsLocked}
+                  onClick={() => draft.toggleProduct(product.id)}
                   className={`h-9 rounded-full border px-3 text-sm transition ${
                     selected
                       ? "border-ed-primary bg-ed-primary text-ed-surface"
                       : "border-ed-border bg-ed-surface text-ed-ink-soft hover:text-ed-ink"
                   }`}
                 >
-                  {room.name}
+                  {product.name}
                 </button>
               );
             })}
           </div>
-          {!draft.roomIds.length && (
-            <p className="mt-1 text-xs text-ed-danger">至少选择一个直播间。</p>
+          {!products.length ? <p className="text-xs text-ed-warning">暂无可用品，请先配置经营品或重新读取。</p> : null}
+          {missingProductIds.length > 0 ? (
+            <p role="alert" className="text-xs text-ed-warning">
+              原归属品已不在可用字典中（ID：{missingProductIds.join("、")}）。
+              {recoveringCreation
+                ? "原品和请求编号保持不变；再次保存只核对原请求，已收到回执时只读取档案。若服务端仍拒绝，请保留请求编号人工核查，勿另建请求。"
+                : "请刷新并核对后再保存。"}
+            </p>
+          ) : null}
+          {!draft.productIds.length && (
+            <p className="mt-1 text-xs text-ed-danger">至少选择一个归属品；未配置不代表全部品。</p>
           )}
         </div>
 
         <div className={drawer ? "grid gap-3" : "grid gap-2 sm:grid-cols-2"}>
           <div className={drawer ? "" : "sm:col-span-2"}>
-            <CooperationStatusSelect
-              value={draft.cooperationStatus}
-              onChange={draft.setCooperationStatus}
-              label="合作阶段"
-            />
+            {isNew ? <>
+              <CooperationStatusSelect value={draft.stage} onChange={draft.setStage}
+                label="初始合作阶段" emptyLabel="请选择阶段" disabled={fieldsLocked} />
+              <label className="mt-3 block text-sm">
+                <span className="mb-1 block text-xs text-ed-muted">合作开始日期</span>
+                <input type="date" required value={draft.startDate} disabled={fieldsLocked}
+                  onChange={event => draft.setStartDate(event.target.value)}
+                  className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface px-3 text-ed-ink" />
+              </label>
+              <p className="mt-1 text-xs text-ed-muted">按已核实的合作开始日填写，不自动推算试播日期。</p>
+            </> : <div>
+              <span className="mb-1 block text-xs text-ed-muted">当前合作阶段</span>
+              <StatusBadge streamer={subject} showRoster={false} />
+              <p className="mt-1 text-xs text-ed-muted">基本资料保存不更改合作阶段或历史日期。</p>
+            </div>}
           </div>
           <label className={`text-sm ${drawer ? "" : "sm:col-span-2"}`}>
             <span className="mb-1 block text-xs text-ed-muted">人员备注</span>
             <input
               type="text"
+              disabled={fieldsLocked}
               value={draft.notes}
               onChange={(e) => draft.setNotes(e.target.value)}
               maxLength={200}
@@ -750,11 +946,11 @@ function StreamerEditorForm({
           </button>
           <button
             type="submit"
-            disabled={!draft.roomIds.length || saving || saveBlocked}
+            disabled={!draft.productIds.length || saving || saveBlocked}
             className="inline-flex h-10 items-center gap-1 rounded-lg bg-ed-primary px-3 text-sm font-semibold text-ed-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:bg-ed-muted"
           >
             <Save className="h-4 w-4" />
-            {saving ? "保存中" : saveBlocked ? "请先核对冲突" : "保存"}
+            {saving ? "保存中" : blockedLabel || "保存"}
           </button>
         </div>
     </form>

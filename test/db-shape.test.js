@@ -192,6 +192,7 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
     "collaboration_employee_audit",
     "sheet_screenshot_backup",
     "sheet_screenshot_delete",
+    "streamer_lifecycle",
   ]);
   assert.equal(
     MIGRATIONS.length,

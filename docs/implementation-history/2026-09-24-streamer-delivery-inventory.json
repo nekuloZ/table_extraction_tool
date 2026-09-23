@@ -1,0 +1,695 @@
+{
+  "schemaVersion": 1,
+  "capturedOn": "2026-09-24",
+  "baseCommit": "131d1585da3e1971104e302efdd72f7a41bd4e8f",
+  "branch": "codex/streamer-lifecycle-20260922",
+  "status": "LOCAL_WIP_NOT_RELEASE_APPROVED",
+  "files": [
+    {
+      "path": "frontend/dashboard/src/auth/employeeFetch.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "1e4157e4e13616689866cdcea7af7e776696efae7b7a8c8ca978ea1b8f03a5e4"
+    },
+    {
+      "path": "frontend/dashboard/src/demo/fixtures/streamerWorkload.js",
+      "kind": "demo_fixture",
+      "tracked": false,
+      "sha256": "2d2aff55e792109e21958b29de55fd325a295f807c98f93e1e7d4e704db310fa"
+    },
+    {
+      "path": "frontend/dashboard/src/demo/handlers.js",
+      "kind": "demo_fixture",
+      "tracked": true,
+      "sha256": "4cc003c46060763af28c800964c5c2d23edcc40f9d5cf15f7758872a90be17b8"
+    },
+    {
+      "path": "frontend/dashboard/src/lib/api-recovery.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "b4314e7690a4ac5d8d865a7f9d0d45868e2f92bf891f1bde0e08a68be57a0917"
+    },
+    {
+      "path": "frontend/dashboard/src/schedule/components/ScheduleLarkSettingsDialog.jsx",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "581921a772b5c5ca3e404ab69734e5a347f5185975001c4e4e2b8776a4321326"
+    },
+    {
+      "path": "frontend/dashboard/src/schedule/components/ShiftEditor.jsx",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "a4fcd757ed951f0882750bbb9ac0a49700e184c5268d073141862a2a8b57460e"
+    },
+    {
+      "path": "frontend/dashboard/src/schedule/components/ShiftEditorSections.jsx",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "a66a7dcb9b19856b12cf60f350694354a1be1b5638ba4492daea5ac20068ec9a"
+    },
+    {
+      "path": "frontend/dashboard/src/schedule/hooks/useScheduleRoomSettings.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "acd718264a14e7e2e6b794053e1f4ec0d232f20100e28cc897ff834dc05fb91b"
+    },
+    {
+      "path": "frontend/dashboard/src/schedule/lib/roomSettings.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "c451975bf06bcde7dbb3894c5ea63486dd5622ff4319da682c319fde561fe552"
+    },
+    {
+      "path": "frontend/dashboard/src/schedule/productEligibility.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "8ee04b3051b38828bc83f836ecc77f00974d6955cc4ff93a3bfb270c188d4ab0"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/components/StreamerEditDrawer.jsx",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "7588c03de457f8e8671d77338c2e2f3fd34a87485a5af2c855f4c06a50fae407"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/components/StreamerHistoryCorrection.jsx",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "fb83d047ee2c7cb0050275e7028ab52248946255ec50329fc7aed792c90952f8"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/components/StreamerLifecyclePanel.jsx",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "bded0f671c4c40aa4a22ab14e7b9202cca7fe4110e787761c23ed11ca4d0b1c8"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/components/StreamerRosterList.jsx",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "716794eea56cf1f40b7146814291ad7d4198f5935863ef7c99f9c32967d62ce5"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/components/StreamerWorkloadPanel.jsx",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "d338217ceb76b129d8dd1856fc0e7c8e8a69f02bac0ee4bb75ebee947e132c08"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/hooks/useStreamerCreation.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "f7c176099eb9bf3b1d26899207ed1b73ad0d593f07cd2bf8aac9f607cc71132d"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/hooks/useStreamerDraft.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "fac7478736c0d87d8ef29aa83459b8207c1665e4b585e14de8ccd91ded6645bf"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/hooks/useStreamerWorkload.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "a9829a8fc59aa913ffa8272ef3234d53f0b3e790e10fe6e70bc8554f8b8dc8a7"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/lib/create-request-storage.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "72f266d0f7ac76a0bf68b90db8950e535c7b12459e95010b267e3fb01c39ad9d"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/lib/create-streamer.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "7c9b223da3e017ca5370911cfdfe1d31db71dde5f88c3b7d0b8091594f7cea40"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/lib/detail-link.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "52151142e64f68dad577ae4bae49dd471dd3a30467b0373d7fbeea48f1f60abc"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/lib/history-correction.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "77df1ac3a49ad0aeda8791d4908db4db11ba27632686e40139827bab58b9f92c"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/lib/lifecycle-client.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "180d9e408f22be21a51afb420e1f75e3e59bed4ad220b22967673abc324a32a9"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/lib/roster.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "412d8cad2f1c4a40eb7b061484931cfd257f256a71949509917726b1f345955b"
+    },
+    {
+      "path": "frontend/dashboard/src/streamers/lib/streamer-command-writer.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "7c5dd51b604cfc52ae971355a808946a728599180be9f4dbe590a76e2af544d6"
+    },
+    {
+      "path": "frontend/dashboard/src/views/ScheduleView.jsx",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "e6575323fc5d924b85838af4cf92d1eafad8859bde95bad0d896810ca676f3d0"
+    },
+    {
+      "path": "frontend/dashboard/src/views/StreamerDetailView.jsx",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "5067763a5b61d88bf35c39412c5ce4def406716314c4d453ca57b5c7365aaaa9"
+    },
+    {
+      "path": "frontend/dashboard/src/views/StreamersView.jsx",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "7b7fcf864e4f6f984237eab2d493933435b64fb780efa2b7f198e1b17d7929f9"
+    },
+    {
+      "path": "scripts/apply-streamer-product-mapping.js",
+      "kind": "manual_migration_tool",
+      "tracked": false,
+      "sha256": "45150d5b0215d215815f02c134468f7b124785383caea43f94aff331547c9af6"
+    },
+    {
+      "path": "scripts/preview-streamer-lifecycle.js",
+      "kind": "local_preview",
+      "tracked": false,
+      "sha256": "3652bb029d0a9dfd9ef49d78c0f11fc16e40dde747407832f95ca50f5c55e325"
+    },
+    {
+      "path": "scripts/verify-streamer-detail-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "7115b85d99432f387f1b043b15332b54db02622b623a5bf5ed2b768f142f5d51"
+    },
+    {
+      "path": "scripts/verify-streamer-eligibility-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "59cc355c8015267ef4cfc1cf525daae0fbd1be79944d1325b761f093ef8a7d07"
+    },
+    {
+      "path": "scripts/verify-streamer-end-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "b421f2c844e945d096b465c88024ded82be902ad56a945e6b8d69c6261c2ffb9"
+    },
+    {
+      "path": "scripts/verify-streamer-history-browser.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "be966507f3881aa078297bdadba88c5b92a2cc2b4929a4562b330f501271b316"
+    },
+    {
+      "path": "scripts/verify-streamer-history-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "a09734bc088457a05ddea72221069cd2efad0de90adcfd14ad0804fb8f3e200a"
+    },
+    {
+      "path": "scripts/verify-streamer-legacy-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "6f1ddb22db0fdfc65bd6c3234d474d2d5473da7191b583e02dfa5e972482fd00"
+    },
+    {
+      "path": "scripts/verify-streamer-lifecycle-api-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "bc6a138ddc525024441e6a88cc4115a31b9282073699eed0fe3540e781062b58"
+    },
+    {
+      "path": "scripts/verify-streamer-lifecycle-create-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "fcf08a10de327206d698b709ba08f789f4f13b78f232f4638672dec7ee5dadb3"
+    },
+    {
+      "path": "scripts/verify-streamer-lifecycle-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "ba519393deaacad54a3cdbc50b004b8ce82638d63dd941384ffd6900cbf2f650"
+    },
+    {
+      "path": "scripts/verify-streamer-periods-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "9d7f3f46c0fd3e5cab9f78a388cba12944ef90fb73d61a3cc14226edf14dd93f"
+    },
+    {
+      "path": "scripts/verify-streamer-transitions-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "df035ed39580bf36e6612df7399163121ecc5baedd4e8f45615574b82bccd0b0"
+    },
+    {
+      "path": "scripts/verify-streamer-undo-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "e3666b47e958733b450742f1680da2a23484a657e55c97c1c3843d5916fdcd53"
+    },
+    {
+      "path": "scripts/verify-streamer-workload-browser.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "ad92958592584175dcf3f0b82c70b9e4c5b29f42013658b30b351eb465246f4a"
+    },
+    {
+      "path": "scripts/verify-streamer-workload-postgres.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "642433d9641cb3dede70e2875400d74b12a4501d8d49bcb1f2d38513ffdcf6c3"
+    },
+    {
+      "path": "scripts/verify-wave-1-streamer-identity.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "79a4269aa9ad5975f03cb4612972adde41c4c6b8fee7dcc36a577edbffe5e0ca"
+    },
+    {
+      "path": "scripts/verify-wave-1.5-readiness-guards.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "2d10fcd3b0c685747fb9ee6ffe058f1fa83db7faf09ba008ea32cd150f069f1e"
+    },
+    {
+      "path": "src/db/migrations.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "d5307a42df072d6b8251905a6f8cd023d1405eb576d1e827ab06e81b9e5bd9f6"
+    },
+    {
+      "path": "src/db/repositories/schedule-eligibility-repository.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "9ec761ae7616d0b775177a482f5e36f64be0280a63fdaddf1e5480d6dba6f425"
+    },
+    {
+      "path": "src/db/repositories/schedule-mutation-repository.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "a1c4a36d1473a24b390de72d028d84d0c323d4b10b717b1adc3e5013fc983328"
+    },
+    {
+      "path": "src/db/repositories/schedule-readiness-repository.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "7a434afa48e5c7f6ec3c46f1d09d417e2c56401a38b50655ec8a5fc9a2073e51"
+    },
+    {
+      "path": "src/db/repositories/schedule-repository.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "e7ac180b90e5d09d395802c41958303f8559aacbc0dca33c02de9b6013b7a935"
+    },
+    {
+      "path": "src/db/repositories/schedule-streamer-repository.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "1a7e5e6b19a31d06b06a1fef6803432579114856913ab45b6c45f937622094fb"
+    },
+    {
+      "path": "src/db/repositories/streamer-product-mapping-repository.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "4d3d602a339ac55cabef9b6df4589f69a04ae960d83939975ccaba1d8927aa25"
+    },
+    {
+      "path": "src/db/repositories/streamer-workload-repository.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "835233e890132c0abb53d182d6d232ea83a0fa99603a862b209d3c9f7cdf15df"
+    },
+    {
+      "path": "src/db/streamer-lifecycle-migrations.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "f1a57bc66b7f4391a8d888036a89eb12979d6045e2575e42b2a65530379326e2"
+    },
+    {
+      "path": "src/domain/streamer-lifecycle.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "7dbf4e71b5f44dea35f35fe6199aaf25cce0cdcfaf14cdac996cd60c926bafbe"
+    },
+    {
+      "path": "src/domain/streamer-product-eligibility.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "7fbff4534ef1a223d491cacabf018c37eac88df672f4868862383431290077a9"
+    },
+    {
+      "path": "src/domain/streamer-product-mapping.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "a8e679824f4084c3264e983420165264f12ceaff3a62605bfabbaa7d0770e59f"
+    },
+    {
+      "path": "src/domain/streamer-workload.js",
+      "kind": "production_source",
+      "tracked": false,
+      "sha256": "edc940d34e96a095fff05bbf8336386bf406e0e009efb91193be38aced46f978"
+    },
+    {
+      "path": "src/routes/schedules.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "69ccf96072ca5cf597be32c719a6c6e6b1daed8cfdf7b78936057a0ad339d5f5"
+    },
+    {
+      "path": "src/services/schedule-readiness.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "c56ee3b320572a40e54886264546a035a7e00b782e87db3e566aac8c6643f971"
+    },
+    {
+      "path": "src/services/schedule-service.js",
+      "kind": "production_source",
+      "tracked": true,
+      "sha256": "cd9e749433962f77bdd524efdec5734cec0ce56d3e8ef853121e28b428f5938a"
+    },
+    {
+      "path": "test/collaboration-employee-audit.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "f24eb7ca85f3ba13251e252234ecffa2734839a56fff2142b42ad6f2dfca4b78"
+    },
+    {
+      "path": "test/db-shape.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "177493e5ad75bf41515b0b51ec9594fab11265bf27d3c73712a6a16ec4f7d680"
+    },
+    {
+      "path": "test/employee-fetch.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "57f4dd06f5c7c23ec1a1222e053c055dce1e1ebc635f5583e02f1c0fdfc98b8f"
+    },
+    {
+      "path": "test/fixtures/streamer-product-eligibility.json",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "4838dfea04ae58b9226eabee50beeb43dd674b06ef86b0d5fb97834c00ce7328"
+    },
+    {
+      "path": "test/live-data-realtime-browser.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "f007ce49489ef89cffb51a0e254b9bdfbbca2641e3efe3f7bb6129a94e2973a5"
+    },
+    {
+      "path": "test/migration-groups.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "9925da96cd89462aef79d138dbd8c0bb9f7b7742fd9920b6d2a6e7ad1e4e86af"
+    },
+    {
+      "path": "test/schedule-deletion-contract.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "0066c7ed7ca37a1bf7896b7952b7d6751bcc2d7b3be19811ae6551a67cf76611"
+    },
+    {
+      "path": "test/schedule-eligibility-repository.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "359eb6f5bbd84f76832570143de11046021316a27ebf28f2c0a4e20a00695cc5"
+    },
+    {
+      "path": "test/schedule-frontend-contract.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "b5139f6e97fde4cc0ea91f3f9f067cf479c312f5c117529ff26cffde44053a81"
+    },
+    {
+      "path": "test/schedule-mutation-repository.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "219681bf375088f1cf093a3770de065a4ca428482e1f7485007045d63b0fe8aa"
+    },
+    {
+      "path": "test/schedule-product-browser.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "61bcc3995f59d1fda7117102e4e28b6b47079c3b8ae1b59a352e5bf15e17a16f"
+    },
+    {
+      "path": "test/schedule-product-eligibility.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "810041c974754c0ac543a409389a6f6d30d645e8f3645c3ccfabacae23fea4e8"
+    },
+    {
+      "path": "test/schedule-readiness.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "337be50a1f22b058670dabb7273461684f60a639660e29936b5f1685cff25cd6"
+    },
+    {
+      "path": "test/schedule-repository.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "d1f5f0a4d99fff509e0aff615fe65d6bd809106493cacf92b48736851a3de76c"
+    },
+    {
+      "path": "test/schedule-room-settings-browser.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "1e638e2d93f558517b1633c1828996d78fd59cb57761a1732e61d6b2aa587e5a"
+    },
+    {
+      "path": "test/schedule-room-settings.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "dd91c5cdaf6b006f36324e0005b0c3e66483c2d6f3038bc3a72520963413fac7"
+    },
+    {
+      "path": "test/schedule-service.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "86e4b5b8cd853c1d796870963d1eecbc11ff1b21f3d81b01cbe59dbffa0bd51c"
+    },
+    {
+      "path": "test/schedule-share-readiness-guard.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "ae5747543bd3bfb27c7e694cb7504b525e72fec2e4ccfd8896fab79e231db97f"
+    },
+    {
+      "path": "test/schedule-streamer-identity.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "3e6794f7b78638718b2ebcf407022475add7ae75774c01bc9e8ce09c970d1648"
+    },
+    {
+      "path": "test/schedules-route.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "d741e8bb7cbf218598113bf4cbfc7fa5062cfa158ce9052fcf733537d885ea71"
+    },
+    {
+      "path": "test/streamer-basic-update.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "23da8223fa900aa73fa3c175e70244d036905d73af808f6d54b0566d1dfb0e44"
+    },
+    {
+      "path": "test/streamer-command-client.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "4214ed55aa29c3026cd36c8c2553d9931cbe833553310952a2beab9990e34407"
+    },
+    {
+      "path": "test/streamer-create-client.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "4aca746543af2d6f3a0067407236a3452f968a224fec8335a71df4dd893e6bcd"
+    },
+    {
+      "path": "test/streamer-create-recovery-browser.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "5a0671ce1fccc352f6ffbe9012ef041a748bd157edb4d0c3440f69856513ed70"
+    },
+    {
+      "path": "test/streamer-create-storage.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "1dbf8a3033af529165b4cd1f1d4d67527d9805c2c70eb5e47244cb79ffb00c7a"
+    },
+    {
+      "path": "test/streamer-detail-link.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "b0e4b80ffdc4b6e2cde1f7588d071c92366891b449e0f71f07d731cad07d075e"
+    },
+    {
+      "path": "test/streamer-draft-browser.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "b4a90a5fd6561e88796ca01311deb915630c3fb25aa28eb1b242d1febb70817b"
+    },
+    {
+      "path": "test/streamer-history-browser.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "e290c4c87f7834cc095a76d43e90a6e15edbabd6a188d3e3431682a07d72c537"
+    },
+    {
+      "path": "test/streamer-history-client.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "32920ca783d853c94adbd1fb3ee31b1161c80416f11497372d56b7fe989dbc39"
+    },
+    {
+      "path": "test/streamer-legacy-migration.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "c9f293cf83c1d2cbd9ee41fa47a6a8656bf1e3d464e5161367502be66d10d08d"
+    },
+    {
+      "path": "test/streamer-lifecycle-api.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "d77056746588f9c5833de92fc13740960fa18e9cf6e553ab2324bdcaf161f9bd"
+    },
+    {
+      "path": "test/streamer-lifecycle-browser.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "564f22d08de7b3e5d8cc34f779ae2402e6108ad275ba082bdfb605df29992da5"
+    },
+    {
+      "path": "test/streamer-lifecycle-client.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "538f6fa321656bb6208a92b2748bc4ef543053fb7fa33cebbd54d4e13f374def"
+    },
+    {
+      "path": "test/streamer-lifecycle-create.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "73f8543bb332c5a4ca4fdaa9ce87d3f9fa7988581b97bce12c304e610f8451c4"
+    },
+    {
+      "path": "test/streamer-lifecycle-detail.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "9350b968f20e2146ce37d3a422697a3ec29dda09c7abd8bb6f4d427382d27157"
+    },
+    {
+      "path": "test/streamer-lifecycle-domain.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "156aaa7462eb2d362822b2ab55daf7c4628af86e0826d6ab00fef58ff2c819f9"
+    },
+    {
+      "path": "test/streamer-lifecycle-end.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "de362c10e4fe149884fc14b8a0aa77cace26a0dbb5ece93ad3bfe6039a99b04c"
+    },
+    {
+      "path": "test/streamer-lifecycle-history.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "58978e26f82254da22ae626a62282c68a2b233d654d517efd6aa9ebaaf9cac57"
+    },
+    {
+      "path": "test/streamer-lifecycle-transition.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "fb4ee71dc18fd118a578f24239a257d613e054c9eccb97f93ccd4476cd16c3b2"
+    },
+    {
+      "path": "test/streamer-product-eligibility.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "01170a8d36fbe3c5636309a934eb4b20f0a933e01caf1627bd099c890c84d565"
+    },
+    {
+      "path": "test/streamer-product-form-browser.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "9273c40306fa404e1981af5c85f4e949d796cee63be7266b4737b950c1b55080"
+    },
+    {
+      "path": "test/streamer-product-mapping.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "b5cb3c91e500e3265e9d2e0a80875ac9df22f74721492de5a97321ecd69bbf81"
+    },
+    {
+      "path": "test/streamer-product-roster-browser.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "28c0cfd1bfb575a92ee6fb7cfeb334c8d85728aa013bbcda2edc025a676d7368"
+    },
+    {
+      "path": "test/streamer-roster.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "30ca8e431d3bce886313ca024e522dc73ae48b2bda92edbe5eb6c3ff80c21e07"
+    },
+    {
+      "path": "test/streamer-workload-browser.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "5dbb1afbacdc0fcb385e23e8c03e7daed49ffbe8aa2dbeef74f5b7dd0f5700db"
+    },
+    {
+      "path": "test/streamer-workload.test.js",
+      "kind": "verification",
+      "tracked": false,
+      "sha256": "08b0c0a2ff234f2cb47201922e034bd46e83cb9c8fd09e50751ec945e2623388"
+    },
+    {
+      "path": "test/streamers-frontend-contract.test.js",
+      "kind": "verification",
+      "tracked": true,
+      "sha256": "243e0606b3a9d15669679680b35e41058a99d9575955a2d9fb0285c21efccef6"
+    }
+  ],
+  "excludedArtifacts": {
+    "pathPrefix": "output/",
+    "count": 368,
+    "action": "preserve_on_disk_do_not_include_in_source_archive"
+  },
+  "verification": {
+    "checkedOn": "2026-09-24",
+    "sourceFileCount": 109,
+    "postRunSourceHashMismatches": 0,
+    "build": {
+      "sha256": "f033d737233fbf13ea4651cc71077f6195b009c22977bba05b547d565f198dd3",
+      "log": ".runtime/delivery-freeze-build.log",
+      "exitCode": 0
+    },
+    "fullTest": {
+      "skipped": 2,
+      "exitCode": 0,
+      "failed": 0,
+      "sha256": "f1aed409825ac8fc8bec468a9948f138fd54a083cf5b524bcfd557fcde2c0006",
+      "log": ".runtime/delivery-freeze-full-fixed.log",
+      "passed": 2822,
+      "tests": 2824
+    },
+    "initialFailureLog": ".runtime/delivery-freeze-full.log",
+    "note": "Only the realtime browser test changed after build; production source hashes remained unchanged. PG and visual gates refer to prior recorded runs."
+  },
+  "notes": [
+    "This is a working-file inventory, not a signed or approved release artifact.",
+    "SHA256 is of current on-disk bytes; line-ending conversion must be rechecked against the final archive.",
+    "Authoritative root docs are separate and must be included explicitly in release preparation.",
+    "Prior test logs are evidence but are not cryptographically bound to this new inventory."
+  ]
+}

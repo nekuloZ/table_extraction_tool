@@ -285,8 +285,10 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
 
   router.post("/streamers", async (req, res, next) => {
     try {
-      const data = await service.createStreamer(req.body);
-      await notify(req, data, "schedule_streamer", "create", ["streamer"]);
+      const data = await service.createStreamer(req.body, {employee:req.employee});
+      if (!data.operation.replayed) {
+        await notify(req, data, "schedule_streamer", "create", ["streamer", "periods"], data.streamer.id);
+      }
       res.status(201).json({ data });
     } catch (error) {
       next(error);
@@ -426,9 +428,38 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
     }
   });
 
+  router.get("/streamers/:id", async (req, res, next) => {
+    try {
+      res.json({data:await service.getStreamerLifecycleDetail(req.params.id)});
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/streamers/:id/archive-preview", async (req, res, next) => {
     try {
-      res.json({ data: await service.previewArchiveStreamer(req.params.id) });
+      res.json({ data: await service.previewArchiveStreamer(req.params.id, req.query) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post("/streamers/:id/lifecycle", async (req, res, next) => {
+    try {
+      const data = await service.transitionStreamerLifecycle(req.params.id, req.body, {employee:req.employee});
+      // A replay is a receipt, not a fresh mutation of the current profile.
+      if (!data.operation.replayed) {
+        await notify(req, data, "schedule_streamer", "lifecycle", ["streamer", "periods"], req.params.id);
+      }
+      res.json({ data });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/streamers/:id/workload", async (req, res, next) => {
+    try {
+      res.json({ data: await service.getStreamerWorkload(req.params.id, req.query) });
     } catch (error) {
       next(error);
     }
@@ -436,8 +467,10 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
 
   router.post("/streamers/:id/archive", async (req, res, next) => {
     try {
-      const data = await service.archiveStreamer(req.params.id, req.body);
-      await notify(req, data, "schedule_streamer", "archive", ["isActive"], req.params.id);
+      const data = await service.archiveStreamer(req.params.id, req.body, {employee:req.employee});
+      if (!data.operation.replayed) {
+        await notify(req, data, "schedule_streamer", "archive", ["streamer", "periods"], req.params.id);
+      }
       res.json({ data });
     } catch (error) {
       next(error);
@@ -446,8 +479,10 @@ function createSchedulesRouter({ service, controlShiftService = null, collaborat
 
   router.post("/streamers/:id/restore", async (req, res, next) => {
     try {
-      const data = await service.restoreStreamer(req.params.id, req.body);
-      await notify(req, data, "schedule_streamer", "restore", ["isActive"], req.params.id);
+      const data = await service.restoreStreamer(req.params.id, req.body, {employee:req.employee});
+      if (!data.operation.replayed) {
+        await notify(req, data, "schedule_streamer", "restore", ["streamer", "periods"], req.params.id);
+      }
       res.json({ data });
     } catch (error) {
       next(error);

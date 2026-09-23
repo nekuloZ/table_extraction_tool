@@ -15,6 +15,12 @@ export function scheduleRecovery(error) {
   const details = apiErrorDetails(error);
 
   switch (code) {
+    case "SCHEDULE_PRODUCT_CONFLICT":
+      return {code, details, mode: "warning", action: "refresh",
+        message: "主播归属品或录用状态已变化。草稿已保留，请刷新并核对主播与直播间的品。"};
+    case "SCHEDULE_ELIGIBILITY_BUSY":
+      return {code, details, mode: "warning", action: "manual_retry",
+        message: "排班配置正在更新。草稿已保留，请稍后手动重试。"};
     case "REVISION_CONFLICT":
       return {
         code,

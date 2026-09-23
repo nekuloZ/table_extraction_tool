@@ -356,8 +356,12 @@ export function ScheduleView() {
     saving: savingRoomSettings,
     roomNameDraft,
     setRoomNameDraft,
-    productNameDraft,
-    setProductNameDraft,
+    productIdDraft,
+    setProductIdDraft,
+    products: roomProducts,
+    productsLoading: roomProductsLoading,
+    productsError: roomProductsError,
+    reloadProducts: reloadRoomProducts,
     accountIdsDraft,
     error: roomSettingsError,
     feedback: roomSettingsFeedback,
@@ -394,6 +398,10 @@ export function ScheduleView() {
   );
   const archivedStreamerIssues = workspaceIssues.filter(
     (issue) => issue.ruleCode === "STREAMER_ARCHIVED"
+  );
+  const productEligibilityIssues = workspaceIssues.filter(
+    (issue) => ["ROOM_PRODUCT_MISSING", "STREAMER_NOT_FOUND", "STREAMER_STATE_UNKNOWN",
+      "STREAMER_PRODUCT_MISSING", "STREAMER_PRODUCT_INVALID", "STREAMER_PRODUCT_MISMATCH"].includes(issue.ruleCode)
   );
   const staleShareIssues = workspaceIssues.filter(
     (issue) => issue.ruleCode === "SHARE_VERSION_STALE"
@@ -528,6 +536,16 @@ export function ScheduleView() {
           mode: "warning",
           actionLabel: "定位第一条",
           onAction: () => focusReadinessEntry(archivedStreamerIssues[0]),
+        }
+      : null,
+    productEligibilityIssues.length
+      ? {
+          id: "schedule-product-qualification",
+          title: "排班品资格待核对",
+          message: `当前范围有 ${productEligibilityIssues.length} 条未来排班需核对品或主播身份：${productEligibilityIssues[0].message}。`,
+          mode: "warning",
+          actionLabel: "定位第一条",
+          onAction: () => focusReadinessEntry(productEligibilityIssues[0]),
         }
       : null,
     staleShareIssues.length
@@ -896,7 +914,9 @@ export function ScheduleView() {
         selectedDate={selectedDate}
         onSaved={refresh}
         onDeleted={refresh}
-        onRefresh={refresh}
+        onRefresh={async (options) => {
+          await Promise.all([refresh(options), refreshDictionaries()]);
+        }}
         entries={entries}
         onConflictEntryIdsChange={setConflictEntryIds}
       />
@@ -961,8 +981,12 @@ export function ScheduleView() {
         isOpen={roomSettingsOpen}
         roomNameDraft={roomNameDraft}
         onRoomNameDraftChange={setRoomNameDraft}
-        productNameDraft={productNameDraft}
-        onProductNameDraftChange={setProductNameDraft}
+        productIdDraft={productIdDraft}
+        onProductIdDraftChange={setProductIdDraft}
+        products={roomProducts}
+        productsLoading={roomProductsLoading}
+        productsError={roomProductsError}
+        onRetryProducts={reloadRoomProducts}
         accountIds={accountIdsDraft}
         accounts={liveAccounts}
         onToggleAccount={toggleAccount}

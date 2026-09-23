@@ -26,7 +26,7 @@ test("share create 在同一事务重算 readiness，阻断时不写 record", as
       if (sql.includes("INSERT INTO schedule_scope_revisions")) return { rows: [] };
       if (sql.includes("FROM schedule_rooms")) {
         return {
-          rows: [{ slot_index: 1, name: "直播间 1", lark_chat_id: "oc_room", revision: 3 }],
+          rows: [{ slot_index: 1, name: "直播间 1", lark_chat_id: "oc_room", revision: 3, product_id: 2 }],
         };
       }
       if (sql.includes("FROM schedule_entries")) {
@@ -42,6 +42,7 @@ test("share create 在同一事务重算 readiness，阻断时不写 record", as
             streamer_id: 5,
             streamer_id_resolved: 5,
             streamer_is_active: true,
+            streamer_product_ids: [2],
             streamer_room_ids: [1],
           }],
         };

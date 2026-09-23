@@ -63,9 +63,17 @@ async function assertReadinessAndGuards(pool) {
   const readinessRepository = createScheduleReadinessRepository(pool);
   const shareRepository = createScheduleShareRepository(pool);
 
+  // The current room contract stores stable account IDs, not accountNames patches.
+  const knownAccounts = await scheduleRepository.listLiveAccounts();
+  const accountIds = [];
+  for (const displayName of ["大号", "小号"]) {
+    const account = knownAccounts.find(row => row.display_name === displayName && !row.merged_into_account_id)
+      || await scheduleRepository.createLiveAccount({ displayName, normalizedName: displayName });
+    accountIds.push(Number(account.id));
+  }
   const configuredRoom = await scheduleRepository.updateRoom(1, {
     larkChatId: "oc_readiness_gate",
-    accountNames: ["大号", "小号"],
+    accountIds,
   });
   const missingAccountEntryId = await insertFutureEntry(pool, {
     date: "2099-06-10",
@@ -151,11 +159,20 @@ async function assertReadinessAndGuards(pool) {
   const shareCount = await pool.query("SELECT COUNT(*)::integer AS count FROM schedule_share_records");
   assert.equal(shareCount.rows[0].count, 0);
 
+  const roomBeforeRejectedAccountRemoval = await scheduleRepository.findRoomById(1);
+  assert.deepEqual(roomBeforeRejectedAccountRemoval.live_accounts.map(account => Number(account.id)), accountIds);
+  assert.deepEqual(roomBeforeRejectedAccountRemoval.live_accounts.map(account => account.displayName), ["大号", "小号"]);
+  const roomAccountLinks = async () => (await pool.query(
+    "SELECT * FROM schedule_room_accounts WHERE room_id = 1 ORDER BY sort_order, account_id"
+  )).rows;
+  const linksBeforeRejectedAccountRemoval = await roomAccountLinks();
+  assert.deepEqual(linksBeforeRejectedAccountRemoval.map(link => Number(link.account_id)), accountIds);
+  const entriesBeforeRejectedAccountRemoval = (await pool.query("SELECT * FROM schedule_entries ORDER BY id")).rows;
   await assert.rejects(
     () => scheduleRepository.updateRoom(
       1,
-      { accountNames: ["小号"] },
-      { futureFromDate: "2000-01-01" }
+      { accountIds: [accountIds[1]] },
+      { futureFrom: new Date("2000-01-01T00:00:00Z") }
     ),
     (error) =>
       error.status === 409 &&
@@ -163,36 +180,57 @@ async function assertReadinessAndGuards(pool) {
       error.details.entries.some((entry) => entry.id === accountInUseEntryId)
   );
   const roomAfterRejectedAccountRemoval = await scheduleRepository.findRoomById(1);
-  assert.deepEqual(roomAfterRejectedAccountRemoval.account_names, ["大号", "小号"]);
+  // account_names is a legacy snapshot, not the current room-account association.
+  // A rejected edit must preserve both the current association and all old facts.
+  assert.deepEqual(roomAfterRejectedAccountRemoval, roomBeforeRejectedAccountRemoval);
+  assert.deepEqual(await roomAccountLinks(), linksBeforeRejectedAccountRemoval);
+  assert.deepEqual((await pool.query("SELECT * FROM schedule_entries ORDER BY id")).rows, entriesBeforeRejectedAccountRemoval);
 
   const streamer = await scheduleRepository.getStreamer(1);
-  await assert.rejects(
-    () => scheduleRepository.updateStreamer(
+  await scheduleRepository.updateStreamer(
       1,
       streamerPatch(streamer, [1]),
       Number(streamer.revision),
-      { futureFromDate: "2000-01-01" }
-    ),
-    (error) =>
-      error.status === 409 &&
-      error.code === "STREAMER_ROOM_IN_USE" &&
-      error.details.entries.some((entry) => entry.id === roomTwoFutureEntryId)
+      { futureFrom: new Date("2000-01-01T00:00:00Z") }
   );
+  // Legacy room input is display compatibility only; no room removal is persisted.
   const streamerAfterRejectedRoomRemoval = await scheduleRepository.getStreamer(1);
   assert.deepEqual(streamerAfterRejectedRoomRemoval.room_ids, [1, 2]);
 
-  const archived = await scheduleRepository.archiveStreamer(
-    1,
-    Number(streamerAfterRejectedRoomRemoval.revision),
-    { futureFromDate: "2000-01-01" }
-  );
-  assert.equal(archived.streamer.is_active, false);
-  assert.ok(archived.affectedEntries.some((entry) => Number(entry.id) === roomTwoFutureEntryId));
-  const restored = await scheduleRepository.restoreStreamer(
-    1,
-    Number(archived.streamer.revision)
-  );
-  assert.equal(restored.is_active, true);
+  // Unknown legacy history is never inferred from room bindings or future schedules.
+  const legacyBefore = await scheduleRepository.getStreamer(1);
+  await assert.rejects(scheduleRepository.archiveStreamer(1, Number(legacyBefore.revision)),
+    {code:"STREAMER_LIFECYCLE_ACTION_REQUIRED"});
+  await assert.rejects(scheduleRepository.restoreStreamer(1, Number(legacyBefore.revision)),
+    {code:"STREAMER_LIFECYCLE_ACTION_REQUIRED"});
+  const requestId = () => require("node:crypto").randomUUID();
+  const endInput = (revision, cooperationId) => ({expectedRevision:Number(revision),requestId:requestId(),
+    reason:"Gate明确结束",cooperationId,endDate:"2026-09-23",endType:"cooperation_ended"});
+  await assert.rejects(scheduleRepository.archiveStreamer(1,endInput(legacyBefore.revision,99999999)),
+    {code:"STREAMER_HISTORY_INCOMPLETE"});
+  assert.deepEqual(await scheduleRepository.getStreamer(1),legacyBefore);
+  assert.equal((await pool.query("SELECT 1 FROM schedule_streamer_cooperation_periods WHERE streamer_id=1")).rowCount,0);
+
+  // Explicit synthetic lifecycle, unrelated to migration of the legacy profile above.
+  const product=(await pool.query("INSERT INTO operating_products(name) VALUES ('Gate就绪测试品') RETURNING id")).rows[0];
+  const target=await scheduleRepository.createStreamer({name:"Gate已知合作日期",stage:"part_time",
+    startDate:"2026-09-01",productIds:[Number(product.id)],requestId:requestId()});
+  const targetId=target.streamer.id;
+  const retainedId=await insertFutureEntry(pool,{date:"2099-06-15",roomId:2,startMinute:600,endMinute:720,
+    accountName:"大号",streamerId:targetId});
+  const entriesBeforeArchive=(await pool.query("SELECT * FROM schedule_entries ORDER BY id")).rows;
+  const archived=await scheduleRepository.archiveStreamer(targetId,
+    endInput(target.streamer.revision,target.cooperationPeriods[0].id),
+    {futureFrom:new Date("2000-01-01T00:00:00Z")});
+  assert.equal(archived.streamer.is_active,false);
+  assert.ok(archived.affectedEntries.some(entry=>Number(entry.id)===retainedId));
+  assert.deepEqual((await pool.query("SELECT * FROM schedule_entries ORDER BY id")).rows,entriesBeforeArchive);
+  const restored=await scheduleRepository.restoreStreamer(targetId,{action:"undo_archive",
+    expectedRevision:Number(archived.streamer.revision),requestId:requestId(),reason:"Gate撤销测试归档",
+    targetOperationId:archived.operation.operationId});
+  assert.equal(restored.streamer.is_active,true);
+  assert.equal(restored.cooperationPeriods.length,1);
+  assert.deepEqual((await pool.query("SELECT * FROM schedule_entries ORDER BY id")).rows,entriesBeforeArchive);
 
   const constraints = await pool.query(
     `SELECT conname

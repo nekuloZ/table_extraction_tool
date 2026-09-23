@@ -9,7 +9,10 @@ const { createFakePool } = require("../test-support/fake-pool.cjs");
 
 test("schedule mutation 在同一事务按 entry 和范围排序领取锁并写入投影任务", async () => {
   const fake = createFakePool((statement, params) => {
-    if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (["BEGIN", "COMMIT", "ROLLBACK", "SET LOCAL lock_timeout = '3s'"].includes(statement)) return { rows: [] };
+    if (statement.startsWith("SELECT room.slot_index, room.product_id")) {
+      return {rows:[{slot_index:1,product_id:2,streamer_id:7,is_active:true,cooperation_status:"part_time",product_ids:[2]}]};
+    }
     if (statement.startsWith("SELECT entries.* FROM schedule_entries entries")) {
       return {
         rows: [
@@ -54,6 +57,7 @@ test("schedule mutation 在同一事务按 entry 和范围排序领取锁并写�
     },
     async (commands) => {
       const created = await commands.createEntry({
+        streamerId: 7,
         roomId: 1,
         roomName: "直播间 1",
         scheduleDate: "2026-08-12",
@@ -86,11 +90,13 @@ test("schedule mutation 在同一事务按 entry 和范围排序领取锁并写�
     call.statement.startsWith("SELECT pg_advisory_xact_lock")
   );
   assert.deepEqual(locks.map((call) => call.params), [
+    ["schedule-streamer-product-eligibility"],
     [-8],
     [1, dayLockKey("2026-08-12")],
     [1, dayLockKey("2026-08-13")],
     [2, dayLockKey("2026-08-12")],
   ]);
   assert.ok(fake.calls.some((call) => call.statement === "COMMIT"));
+  assert.equal(fake.calls[2].statement, "SELECT pg_advisory_xact_lock_shared(hashtext($1), 0)");
   assert.ok(fake.released);
 });

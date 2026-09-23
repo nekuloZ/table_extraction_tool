@@ -1,3 +1,4 @@
+import {streamerDetailDemo,streamerWorkloadDemo} from "./fixtures/streamerWorkload";
 import {
   ROOMS,
   STREAMERS,
@@ -420,6 +421,12 @@ function handleSchedule(method, pathname, searchParams, body) {
   }
   if (method === "GET" && pathname === "/api/schedules/streamers") {
     return ok(STREAMERS);
+  }
+  const streamerDetailMatch=pathname.match(/^\/api\/schedules\/streamers\/(\d+)(\/workload)?$/);
+  if(method==="GET"&&streamerDetailMatch) {
+    const streamer=STREAMERS.find(item=>Number(item.id)===Number(streamerDetailMatch[1]));
+    if(!streamer) return notFound("主播不存在");
+    return ok(streamerDetailMatch[2]?streamerWorkloadDemo(streamer.id,searchParams):streamerDetailDemo(streamer,getToday()));
   }
   if (method === "GET" && pathname === "/api/schedules/streamers/identity-issues") {
     return ok([

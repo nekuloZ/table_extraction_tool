@@ -11,7 +11,7 @@ const {
 test("readiness 以稳定 key 和顺序派生账号、主播、目标与外发版本问题", () => {
   const context = {
     now: new Date("2026-08-18T01:00:00.000Z"),
-    room: { slot_index: 2, lark_chat_id: "" },
+    room: { product_id: 1, slot_index: 2, lark_chat_id: "" },
     roomId: 2,
     from: "2026-08-20",
     to: "2026-08-22",
@@ -47,7 +47,6 @@ test("readiness 以稳定 key 和顺序派生账号、主播、目标与外发�
     [
       "ACCOUNT_MISSING:19",
       "STREAMER_ARCHIVED:19",
-      "STREAMER_ROOM_MISMATCH:19",
       "LARK_TARGET_MISSING:2:2026-08-20",
       "SHARE_VERSION_STALE:2:2026-08-20",
     ]
@@ -63,7 +62,7 @@ test("readiness service 仅加载显式 room/date 范围并拒绝超出月概览
       async loadContext(input) {
         calls.push(input);
         return {
-          room: { slot_index: input.roomId, revision: 8, lark_chat_id: "oc_room" },
+          room: { product_id: 1, slot_index: input.roomId, revision: 8, lark_chat_id: "oc_room" },
           entries: [],
           scopeGenerations: [{ schedule_date: input.from, generation: 5 }],
           latestShares: [],
@@ -87,12 +86,15 @@ test("readiness service 仅加载显式 room/date 范围并拒绝超出月概览
 test("readiness 按上海业务日读取 PostgreSQL DATE 解析出的 Date", () => {
   const result = evaluateScheduleReadiness({
     now: new Date("2026-08-20T01:00:00.000Z"),
-    room: { slot_index: 1, lark_chat_id: "oc_room" },
+    room: { product_id: 1, slot_index: 1, lark_chat_id: "oc_room" },
     from: "2026-08-21",
     to: "2026-08-22",
     entries: [
       {
         id: 9,
+        streamer_id: 7,
+        streamer_is_active: true,
+        streamer_product_ids: [1],
         schedule_date: new Date("2026-08-20T16:00:00.000Z"),
         start_minute: 600,
         account_name: "",
@@ -122,7 +124,7 @@ test("readiness 按上海业务日读取 PostgreSQL DATE 解析出的 Date", () 
 test("readiness 忽略历史和已开始的排班，只提示尚未开始的未来场次", () => {
   const result = evaluateScheduleReadiness({
     now: new Date("2026-08-20T01:00:00.000Z"),
-    room: { slot_index: 1, lark_chat_id: "oc_room" },
+    room: { product_id: 1, slot_index: 1, lark_chat_id: "oc_room" },
     from: "2026-08-19",
     to: "2026-08-21",
     entries: [
@@ -164,7 +166,29 @@ test("readiness 忽略历史和已开始的排班，只提示尚未开始的未�
     [
       "ACCOUNT_MISSING:3",
       "STREAMER_ARCHIVED:3",
-      "STREAMER_ROOM_MISMATCH:3",
     ]
   );
+});
+
+
+test("readiness uses product identity; missing, mismatch and cancelled states are explicit", () => {
+  const base={now:new Date("2026-09-23T00:00:00Z"),from:"2099-09-23",to:"2099-09-24",
+    room:{slot_index:1,product_id:2,lark_chat_id:"oc_room"}};
+  const entry={id:1,schedule_date:"2099-09-23",start_minute:600,account_name:"账号",
+    streamer_id:7,streamer_id_resolved:7,streamer_is_active:true,streamer_product_ids:[2],streamer_room_ids:[5]};
+  assert.equal(evaluateScheduleReadiness({...base,entries:[entry]}).isReady,true);
+  for(const [patch,expected] of [
+    [{streamer_product_ids:[1]},"STREAMER_PRODUCT_MISMATCH"],
+    [{streamer_product_ids:[]},"STREAMER_PRODUCT_MISSING"],
+    [{streamer_id_resolved:null},"STREAMER_NOT_FOUND"],
+    [{streamer_is_active:undefined},"STREAMER_STATE_UNKNOWN"],
+  ]) {
+    const result=evaluateScheduleReadiness({...base,entries:[{...entry,...patch}]});
+    assert.deepEqual(result.issues.map(issue=>issue.ruleCode),[expected]);
+    assert.equal(result.issues[0].action.type,"edit_schedule_entry");
+  }
+  assert.deepEqual(evaluateScheduleReadiness({...base,room:{...base.room,product_id:null},entries:[entry]})
+    .issues.map(issue=>issue.ruleCode),["ROOM_PRODUCT_MISSING"]);
+  assert.equal(evaluateScheduleReadiness({...base,entries:[{...entry,streamer_is_active:false,
+    account_name:"",cancelled_at:"2026-09-23T00:00:00Z"}]}).isReady,true);
 });

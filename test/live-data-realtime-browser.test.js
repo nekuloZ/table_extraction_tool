@@ -92,7 +92,10 @@ test('live data realtime: two viewers, reconnect, failed reads and draft protect
       page.waitForFunction=(fn,options={},...args)=>waitForFunction(fn,{polling:50,...options},...args);
       page.on('pageerror',error=>errors.push(error.message));
       await page.setViewport({width,height:900});
-      await page.evaluateOnNewDocument(()=>Object.defineProperty(document,'hidden',{get:()=>false,configurable:true}));
+      // Keep both simulated viewers visible except when explicitly exercising page suspension.
+      await page.evaluateOnNewDocument(()=>Object.defineProperty(document,'hidden',{
+        get:()=>window.__realtimeTestHidden===true,configurable:true,
+      }));
       await page.goto(`http://127.0.0.1:${server.address().port}/`);
       const assets=path.join(frontend,'dist/assets');
       for(const file of fs.readdirSync(assets).filter(name=>name.endsWith('.css')))
@@ -111,11 +114,19 @@ test('live data realtime: two viewers, reconnect, failed reads and draft protect
     console.log('realtime: remote upload delivered');
 
     // Leave/re-enter the document: changes during the closed transport are not replayed.
-    await pages[0].evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+    await pages[0].evaluate(()=>{
+      // Include a pending debounce: closing SSE alone does not cancel a queued read.
+      window.dispatchEvent(new Event('focus'));
+      window.__realtimeTestHidden=true;
+      window.dispatchEvent(new Event('pagehide'));
+    });
     revenue=250;revision++;publish();
     await waitValue(pages[1],250);
     assert.equal(await value(pages[0]),'200');
-    await pages[0].evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+    await pages[0].evaluate(()=>{
+      window.__realtimeTestHidden=false;
+      window.dispatchEvent(new Event('pageshow'));
+    });
     await waitValue(pages[0],250);
     console.log('realtime: reconnect recovered');
 

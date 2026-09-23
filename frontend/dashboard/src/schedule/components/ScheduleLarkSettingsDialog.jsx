@@ -4,8 +4,12 @@ export function ScheduleLarkSettingsDialog({
   isOpen,
   roomNameDraft,
   onRoomNameDraftChange,
-  productNameDraft,
-  onProductNameDraftChange,
+  productIdDraft,
+  onProductIdDraftChange,
+  products = [],
+  productsLoading = false,
+  productsError = "",
+  onRetryProducts,
   accountIds,
   accounts = [],
   onToggleAccount,
@@ -17,16 +21,21 @@ export function ScheduleLarkSettingsDialog({
 }) {
   if (!isOpen) return null;
   const selectedCount = accountIds.length;
+  const unknownProduct = productIdDraft !== "" &&
+    !products.some(product => String(product.id) === String(productIdDraft));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 px-4">
       <form
         onSubmit={onSubmit}
-        className="w-full max-w-xl rounded-lg border border-ed-border bg-ed-surface p-5 shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="room-settings-title"
+        className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-lg border border-ed-border bg-ed-surface p-5 shadow-xl"
       >
         <div className="flex items-start justify-between gap-4 border-b border-ed-border pb-4">
           <div>
-            <h2 className="text-base font-semibold text-ed-ink">直播间设置</h2>
+            <h2 id="room-settings-title" className="text-base font-semibold text-ed-ink">直播间设置</h2>
             <p className="mt-1 text-sm text-ed-muted">
               房间属性和可用账号；发送群请在“发送配置”维护。
             </p>
@@ -41,6 +50,7 @@ export function ScheduleLarkSettingsDialog({
           </button>
         </div>
 
+        <fieldset disabled={saving}>
         <section className="grid gap-4 py-4 sm:grid-cols-2">
           <label className="block text-sm font-medium text-ed-ink">
             直播间名称
@@ -53,15 +63,28 @@ export function ScheduleLarkSettingsDialog({
           </label>
           <label className="block text-sm font-medium text-ed-ink">
             直播间的品
-            <input
-              type="text"
-              value={productNameDraft}
-              onChange={(event) => onProductNameDraftChange(event.target.value)}
-              placeholder="例如：吹风机"
-              className="mt-2 w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
-            />
+            <select
+              value={productIdDraft}
+              onChange={(event) => onProductIdDraftChange(event.target.value)}
+              disabled={productsLoading || Boolean(productsError)}
+              className="mt-2 min-h-11 w-full rounded-md border border-ed-border bg-ed-surface px-3 py-2 text-sm text-ed-ink outline-none focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
+            >
+              <option value="">未配置品（暂不可新排班）</option>
+              {unknownProduct ? <option value={productIdDraft} disabled>原品 #{productIdDraft}（待核对）</option> : null}
+              {products.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
+            </select>
           </label>
         </section>
+        <div className="pb-4 text-xs text-ed-muted">
+          <p>与主播共用同一品字典；改品需核对未来排班，不改历史直播数据。</p>
+          {productsLoading ? <p role="status">正在读取品字典…</p> : null}
+          {productsError ? <div role="alert" className="mt-2 text-ed-danger">
+            <p>品字典读取失败：{productsError}</p>
+            <button type="button" onClick={onRetryProducts} className="mt-2 min-h-11 rounded-md border border-ed-border px-3">重试品字典</button>
+          </div> : null}
+          {!productsLoading && !productsError && !products.length ? <p>暂无可用品，不能按名称临时创建。</p> : null}
+          {!productsLoading && !productsError && unknownProduct ? <p className="text-ed-warning">原品不在可用字典中，请核对后重新选择；不会自动清空。</p> : null}
+        </div>
 
         <section className="border-t border-ed-border pt-4">
           <div className="flex items-center justify-between gap-3">
@@ -110,6 +133,7 @@ export function ScheduleLarkSettingsDialog({
             )}
           </div>
         </section>
+        </fieldset>
 
         {error && (
           <div
@@ -130,7 +154,7 @@ export function ScheduleLarkSettingsDialog({
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || productsLoading || Boolean(productsError) || unknownProduct}
             className="rounded-md bg-ed-primary px-4 py-2 text-sm font-medium text-ed-surface hover:opacity-90 disabled:opacity-50"
           >
             {saving ? "保存中…" : "保存设置"}

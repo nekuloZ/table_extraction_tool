@@ -116,12 +116,10 @@ async function assertRenameAndRevision(pool) {
   });
   assert.equal((await repository.findStreamersByNames(["Alice"])).at(0).name, "Alicia");
 
-  const other = await repository.createStreamer({
-    name: "Bob",
-    roomIds: [1],
-    cooperationStatus: "full_time",
-    notes: "",
-    isActive: true,
+  const product = (await pool.query("INSERT INTO operating_products(name) VALUES ('Gate身份测试品') RETURNING id")).rows[0];
+  const { streamer: other } = await repository.createStreamer({
+    name: "Bob", stage: "full_time", startDate: "2026-09-01",
+    productIds: [Number(product.id)], requestId: require("node:crypto").randomUUID(),
   });
   await assert.rejects(
     repository.updateStreamer(

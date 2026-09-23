@@ -1,5 +1,6 @@
 const { addDays } = require("./schedule-core");
 const { toShanghaiDate } = require("../db/time");
+const { evaluateStreamerProductEligibility } = require("../domain/streamer-product-eligibility");
 
 const SEVERITY_ORDER = Object.freeze({
   blocking: 0,
@@ -117,10 +118,11 @@ function evaluateScheduleReadiness(context = {}) {
     if (!entryId) continue;
     const entryDate = dateFrom(entry.schedule_date ?? entry.scheduleDate) || from;
     const streamerId = numberFrom(entry.streamer_id ?? entry.streamerId);
-    const resolvedStreamerId = numberFrom(entry.streamer_id_resolved ?? streamerId);
+    const resolvedStreamerId = numberFrom(Object.hasOwn(entry, "streamer_id_resolved")
+      ? entry.streamer_id_resolved : streamerId);
     const isFuture = isFutureScheduleEntry(entry, now);
 
-    if (isFuture && !nonBlank(entry.account_name ?? entry.accountName)) {
+    if (isFuture && !entry.cancelled_at && !entry.cancelledAt && !nonBlank(entry.account_name ?? entry.accountName)) {
       issues.push(
         createIssue({
           ruleCode: "ACCOUNT_MISSING",
@@ -134,42 +136,34 @@ function evaluateScheduleReadiness(context = {}) {
       );
     }
 
-    if (isFuture && resolvedStreamerId && entry.streamer_is_active === false) {
-      issues.push(
-        createIssue({
-          ruleCode: "STREAMER_ARCHIVED",
-          severity: "blocking",
-          roomId,
-          date: entryDate,
-          entryId,
+    if (isFuture && !entry.cancelled_at && !entry.cancelledAt) {
+      const qualification = evaluateStreamerProductEligibility({
+        room: {slotIndex: roomId, productId: room.product_id ?? room.productId},
+        streamer: resolvedStreamerId ? {
+          id: resolvedStreamerId,
+          isActive: entry.streamer_is_active,
+          cooperationStatus: entry.streamer_cooperation_status,
+          productIds: entry.streamer_product_ids,
+        } : null,
+      });
+      if (!qualification.eligible) {
+        const ruleCode = qualification.reasonCode;
+        const messages = {
+          ROOM_PRODUCT_MISSING: "直播间未配置品，暂不可新排班或外发未来排班",
+          STREAMER_NOT_FOUND: "排班主播身份待核对",
+          STREAMER_ARCHIVED: "排班主播已归档",
+          STREAMER_STATE_UNKNOWN: "排班主播录用状态待核对",
+          STREAMER_PRODUCT_MISSING: "排班主播尚未分品",
+          STREAMER_PRODUCT_INVALID: "排班主播的品配置无效",
+          STREAMER_PRODUCT_MISMATCH: "排班主播的归属品与直播间不匹配",
+        };
+        issues.push(createIssue({
+          ruleCode, severity: "blocking", roomId, date: entryDate, entryId,
           streamerId: resolvedStreamerId,
-          message: "排班主播已归档",
-          action: { type: "restore_streamer", streamerId: resolvedStreamerId },
-        })
-      );
-    }
-
-    const streamerRoomIds = Array.isArray(entry.streamer_room_ids)
-      ? entry.streamer_room_ids.map(Number)
-      : [];
-    if (
-      isFuture &&
-      resolvedStreamerId &&
-      streamerRoomIds.length > 0 &&
-      !streamerRoomIds.includes(roomId)
-    ) {
-      issues.push(
-        createIssue({
-          ruleCode: "STREAMER_ROOM_MISMATCH",
-          severity: "blocking",
-          roomId,
-          date: entryDate,
-          entryId,
-          streamerId: resolvedStreamerId,
-          message: "排班主播不属于当前直播间",
-          action: { type: "edit_streamer_rooms", streamerId: resolvedStreamerId },
-        })
-      );
+          message: messages[ruleCode] || "排班资格待核对",
+          action: {type: "edit_schedule_entry", entryId},
+        }));
+      }
     }
   }
 

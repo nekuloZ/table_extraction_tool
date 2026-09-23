@@ -2,6 +2,7 @@ const { flattenMigrationGroups } = require("./migration-groups");
 const { EMPLOYEE_AUTH_MIGRATIONS } = require("./employee-auth-migrations");
 const { CAPTURE_EXECUTOR_AUTH_MIGRATIONS } = require("./capture-executor-auth-migrations");
 const { SCHEDULE_SHEET_SYNC_MIGRATIONS } = require("./schedule-sheet-sync-migrations");
+const { STREAMER_LIFECYCLE_MIGRATIONS } = require("./streamer-lifecycle-migrations");
 const QUICK_REPLIES_SEED = require("./quick-replies-seed.json");
 
 function sqlStringLiteral(value) {
@@ -664,6 +665,16 @@ const SCHEDULE_MIGRATIONS = [
     ON CONFLICT (schedule_entry_id) DO NOTHING
   `,
   `
+    DO $migration$
+    DECLARE
+      product_managed_ids BIGINT[] := '{}'::BIGINT[];
+    BEGIN
+      -- An explicit lifecycle create receipt distinguishes intentional empty
+      -- room bindings from unresolved legacy room identities on restart.
+      IF to_regclass('schedule_streamer_lifecycle_operations') IS NOT NULL THEN
+        SELECT COALESCE(array_agg(streamer_id), '{}'::BIGINT[])
+        INTO product_managed_ids FROM schedule_streamer_lifecycle_operations WHERE action = 'create';
+      END IF;
     WITH used_rooms AS (
       SELECT
         streamer.id,
@@ -703,6 +714,9 @@ const SCHEDULE_MIGRATIONS = [
     WHERE streamer.id = streamer_rooms.id
       AND jsonb_array_length(streamer.room_names) = 0
       AND jsonb_array_length(streamer_rooms.room_names) > 0
+      AND NOT (streamer.id = ANY(product_managed_ids));
+    END
+    $migration$
   `,
   `
     ALTER TABLE schedule_streamers
@@ -804,13 +818,19 @@ const SCHEDULE_MIGRATIONS = [
     DO $migration$
     DECLARE
       unresolved_streamers JSONB;
+      product_managed_ids BIGINT[] := '{}'::BIGINT[];
     BEGIN
+      IF to_regclass('schedule_streamer_lifecycle_operations') IS NOT NULL THEN
+        SELECT COALESCE(array_agg(streamer_id), '{}'::BIGINT[])
+        INTO product_managed_ids FROM schedule_streamer_lifecycle_operations WHERE action = 'create';
+      END IF;
       SELECT jsonb_agg(to_jsonb(unresolved))
       INTO unresolved_streamers
       FROM (
         SELECT id, room_names, room_ids
         FROM schedule_streamers
         WHERE cardinality(room_ids) = 0
+          AND NOT (id = ANY(product_managed_ids))
         ORDER BY id
         LIMIT 20
       ) unresolved;
@@ -829,7 +849,7 @@ const SCHEDULE_MIGRATIONS = [
         SELECT 1
         FROM pg_constraint
         WHERE conrelid = 'schedule_streamers'::regclass
-          AND conname = 'schedule_streamers_room_ids_check'
+          AND conname IN ('schedule_streamers_room_ids_check', 'schedule_streamers_room_ids_product_check')
       ) THEN
         ALTER TABLE schedule_streamers
           ADD CONSTRAINT schedule_streamers_room_ids_check
@@ -5419,6 +5439,7 @@ const MIGRATION_GROUPS = [
   { name: "collaboration_employee_audit", migrations: COLLABORATION_EMPLOYEE_AUDIT_MIGRATIONS },
   { name: "sheet_screenshot_backup", migrations: SHEET_SCREENSHOT_BACKUP_MIGRATIONS },
   { name: "sheet_screenshot_delete", migrations: SHEET_SCREENSHOT_DELETE_MIGRATIONS },
+  { name: "streamer_lifecycle", migrations: STREAMER_LIFECYCLE_MIGRATIONS },
 ];
 
 const MIGRATIONS = flattenMigrationGroups(MIGRATION_GROUPS);

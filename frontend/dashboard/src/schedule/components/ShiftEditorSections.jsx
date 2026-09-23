@@ -162,28 +162,32 @@ export function ShiftTimeSection({
 
 export function ShiftStreamerSection({
   activeStreamers,
-  selectedHostNames,
+  selectedStreamerId,
+  retainedLabel = "",
+  unchangedPlacement = false,
+  roomHasProduct = true,
   validationError,
   onSelectHost,
 }) {
   return (
     <div>
       <label className="block text-xs font-medium text-ed-muted mb-1">
-        主播（当前直播间）
+        主播（与直播间同品）
       </label>
       <div className="flex flex-wrap gap-2">
         {activeStreamers.length === 0 && (
           <span className="text-sm text-ed-muted">
-            当前直播间暂无可用主播，请先到主播管理分配。
+            {roomHasProduct ? "暂无同品在用主播，请先核对主播归属品。" : "当前直播间未配置品，暂不可新排班。"}
           </span>
         )}
         {activeStreamers.map((streamer) => (
           <button
             key={streamer.id}
             type="button"
+            aria-pressed={Number(selectedStreamerId) === Number(streamer.id)}
             onClick={() => onSelectHost(streamer)}
-            className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
-              selectedHostNames.includes(streamer.name)
+            className={`min-h-11 px-3 py-1.5 rounded-full text-sm border transition-colors ${
+              Number(selectedStreamerId) === Number(streamer.id)
                 ? "border-ed-primary bg-ed-primary text-ed-surface"
                 : "bg-ed-surface border-ed-border text-ed-ink-soft hover:text-ed-ink"
             }`}
@@ -192,6 +196,13 @@ export function ShiftStreamerSection({
           </button>
         ))}
       </div>
+      {retainedLabel && (
+        <p className="mt-2 text-xs text-ed-muted">
+          原排班主播：{retainedLabel}。{unchangedPlacement
+            ? "保留原引用；变更时段、直播间或主播须重新核对资格。"
+            : "当前不可新排班，请重新选择符合资格的主播。"}
+        </p>
+      )}
       {validationError && (
         <p className="mt-2 text-xs text-ed-danger">{validationError}</p>
       )}

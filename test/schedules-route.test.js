@@ -226,7 +226,7 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
     },
     async createStreamer(input) {
       calls.push(["create-streamer", input]);
-      return { id: 2, ...input, isActive: true };
+      return {operation:{replayed:false},streamer:{ id: 2, ...input, isActive: true }};
     },
     async updateStreamer(id, input) {
       calls.push(["update-streamer", id, input]);
@@ -257,10 +257,10 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
     .post("/api/schedules/streamers")
     .send({
       name: "卢家博",
-      roomNames: ["直播间 1"],
-      cooperationStatus: "part_time",
-      startedOn: "2026-06-25",
-      trialStartedOn: "2026-06-20",
+      productIds: [901],
+      stage: "part_time",
+      startDate: "2026-06-25",
+      requestId: "11111111-1111-4111-8111-111111111111",
       notes: "周末兼职",
     })
     .expect(201);
@@ -268,9 +268,9 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
     .put("/api/schedules/streamers/1")
     .send({
       name: "曾广钰",
-      roomNames: ["直播间 1"],
-      cooperationStatus: "trialing",
-      isActive: false,
+      expectedRevision: 1,
+      productIds: [901],
+      notes: "仅改备注",
     })
     .expect(200);
   await request(app).delete("/api/schedules/streamers/2").expect(200);
@@ -285,10 +285,10 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
     "create-streamer",
     {
       name: "卢家博",
-      roomNames: ["直播间 1"],
-      cooperationStatus: "part_time",
-      startedOn: "2026-06-25",
-      trialStartedOn: "2026-06-20",
+      productIds: [901],
+      stage: "part_time",
+      startDate: "2026-06-25",
+      requestId: "11111111-1111-4111-8111-111111111111",
       notes: "周末兼职",
     },
   ]);
@@ -297,9 +297,9 @@ test("排班 API 支持主播 CRUD 和整日复制", async () => {
     "1",
     {
       name: "曾广钰",
-      roomNames: ["直播间 1"],
-      cooperationStatus: "trialing",
-      isActive: false,
+      expectedRevision: 1,
+      productIds: [901],
+      notes: "仅改备注",
     },
   ]);
 });
@@ -337,10 +337,10 @@ test("排班 API 暴露 readiness，并以独立命令归档和恢复主播", as
     },
     async archiveStreamer(id, input) {
       calls.push(["archive", id, input]);
-      return { streamer: { id: Number(id), isActive: false }, affectedEntries: [] };
+      return {operation:{replayed:false}, streamer: { id: Number(id), isActive: false }, affectedEntries: [] };
     },
-    async previewArchiveStreamer(id) {
-      calls.push(["archive-preview", id]);
+    async previewArchiveStreamer(id, input) {
+      calls.push(["archive-preview", id, {...input}]);
       return {
         streamer: { id: Number(id), isActive: true },
         affectedEntries: [{ id: 8, scheduleDate: "2026-08-20", roomId: 1 }],
@@ -348,7 +348,7 @@ test("排班 API 暴露 readiness，并以独立命令归档和恢复主播", as
     },
     async restoreStreamer(id, input) {
       calls.push(["restore", id, input]);
-      return { streamer: { id: Number(id), isActive: true } };
+      return {operation:{replayed:false}, streamer: { id: Number(id), isActive: true } };
     },
   };
   const app = createApp({
@@ -361,25 +361,25 @@ test("排班 API 暴露 readiness，并以独立命令归档和恢复主播", as
     .expect(200)
     .expect(({ body }) => assert.equal(body.data.isReady, false));
   await request(app)
-    .get("/api/schedules/streamers/7/archive-preview")
+    .get("/api/schedules/streamers/7/archive-preview?cooperationId=10&endDate=2026-08-20")
     .expect(200)
     .expect(({ body }) => assert.equal(body.data.affectedEntries.length, 1));
   await request(app)
     .post("/api/schedules/streamers/7/archive")
-    .send({ expectedRevision: 4 })
+    .send({ expectedRevision: 4, cooperationId:10,endDate:"2026-08-20",endType:"cooperation_ended",reason:"结束合作",requestId:"11111111-1111-4111-8111-111111111111" })
     .expect(200)
     .expect(({ body }) => assert.equal(body.data.streamer.isActive, false));
   await request(app)
     .post("/api/schedules/streamers/7/restore")
-    .send({ expectedRevision: 5 })
+    .send({ expectedRevision: 5, action:"undo_archive",targetOperationId:"11111111-1111-4111-8111-111111111111",requestId:"22222222-2222-4222-8222-222222222222",reason:"误归档" })
     .expect(200)
     .expect(({ body }) => assert.equal(body.data.streamer.isActive, true));
 
   assert.deepEqual(calls, [
     ["readiness", { roomId: "1", date: "2026-08-20", from: undefined, to: undefined }],
-    ["archive-preview", "7"],
-    ["archive", "7", { expectedRevision: 4 }],
-    ["restore", "7", { expectedRevision: 5 }],
+    ["archive-preview", "7", {cooperationId:"10",endDate:"2026-08-20"}],
+    ["archive", "7", { expectedRevision: 4, cooperationId:10,endDate:"2026-08-20",endType:"cooperation_ended",reason:"结束合作",requestId:"11111111-1111-4111-8111-111111111111" }],
+    ["restore", "7", { expectedRevision: 5, action:"undo_archive",targetOperationId:"11111111-1111-4111-8111-111111111111",requestId:"22222222-2222-4222-8222-222222222222",reason:"误归档" }],
   ]);
 });
 

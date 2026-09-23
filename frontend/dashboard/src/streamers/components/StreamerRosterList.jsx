@@ -1,11 +1,10 @@
 import { Link } from "react-router-dom";
 import { FileText, Pencil } from "lucide-react";
-import { streamerRoomNames } from "@/lib/streamers";
 import { streamerStatusLabel, streamerStatusTone } from "@/lib/streamer-status";
 import {
   attentionReasons,
   isArchivedStreamer,
-  roomSummary,
+  productSummary,
   streamerId,
   streamerStage,
 } from "@/streamers/lib/roster";
@@ -15,8 +14,8 @@ import {
   StatusBadge,
 } from "@/streamers/components/StreamerStatusBadges";
 
-export function StreamerRosterCard({ streamer, rooms, onEdit }) {
-  const reasons = attentionReasons(streamer);
+export function StreamerRosterCard({ streamer, products, onEdit }) {
+  const reasons = attentionReasons(streamer, products);
 
   return (
     <article className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm transition hover:border-ed-primary/30">
@@ -38,12 +37,12 @@ export function StreamerRosterCard({ streamer, rooms, onEdit }) {
 
       <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
         <div className="rounded-lg bg-ed-surface px-2.5 py-2">
-          <div className="text-[11px] leading-4 text-ed-muted">可排班直播间</div>
+          <div className="text-[11px] leading-4 text-ed-muted">归属品</div>
           <div
             className="mt-0.5 truncate font-medium text-ed-ink"
-            title={streamerRoomNames(streamer).join("、") || "全部直播间"}
+            title={productSummary(streamer, products)}
           >
-            {roomSummary(streamer, rooms)}
+            {productSummary(streamer, products)}
           </div>
         </div>
         <div className="rounded-lg bg-ed-surface px-2.5 py-2">
@@ -80,7 +79,7 @@ export function StreamerRosterCard({ streamer, rooms, onEdit }) {
   );
 }
 
-export function StreamersTable({ streamers, rooms, onEdit }) {
+export function StreamersTable({ streamers, products, onEdit }) {
   return (
     <div className="overflow-hidden rounded-lg border border-ed-border bg-ed-surface shadow-sm">
       <div
@@ -94,7 +93,7 @@ export function StreamersTable({ streamers, rooms, onEdit }) {
             <tr>
               <th className="px-3 py-2 font-medium">主播</th>
               <th className="w-32 px-3 py-2 font-medium">合作阶段</th>
-              <th className="w-44 px-3 py-2 font-medium">可排班直播间</th>
+              <th className="w-44 px-3 py-2 font-medium">归属品</th>
               <th className="w-36 whitespace-nowrap px-3 py-2 font-medium">
                 录用状态
               </th>
@@ -107,7 +106,7 @@ export function StreamersTable({ streamers, rooms, onEdit }) {
               <StreamerTableRow
                 key={streamer.id}
                 streamer={streamer}
-                rooms={rooms}
+                products={products}
                 onEdit={onEdit}
               />
             ))}
@@ -120,7 +119,7 @@ export function StreamersTable({ streamers, rooms, onEdit }) {
 
 export function StreamerSelectionList({
   streamers,
-  rooms,
+  products,
   selectedId,
   onSelect,
   workbench = false,
@@ -137,14 +136,14 @@ export function StreamerSelectionList({
         <div className="hidden grid-cols-[minmax(9rem,1fr)_5rem_minmax(9rem,1fr)_7rem_0.75rem] gap-3 border-b border-ed-border bg-ed-surface-soft px-3 py-2 text-xs font-medium text-ed-muted xl:grid">
           <span>主播</span>
           <span>阶段</span>
-          <span>可排班直播间</span>
+          <span>归属品</span>
           <span>提示</span>
           <span className="sr-only">当前选择</span>
         </div>
       ) : null}
       {streamers.map((streamer) => {
         const current = String(streamer.id) === String(selectedId || "");
-        const reasons = attentionReasons(streamer);
+        const reasons = attentionReasons(streamer, products);
         const dateSummary = [
           streamer.trialStartedOn ? `试播 ${streamer.trialStartedOn}` : "",
           streamer.startedOn ? `合作 ${streamer.startedOn}` : "",
@@ -173,8 +172,8 @@ export function StreamerSelectionList({
                   </span>
                 ) : null}
               </span>
-              <span className="mt-1 block truncate text-xs text-ed-ink-soft xl:hidden">
-                {roomSummary(streamer, rooms)} · {streamerStatusLabel(streamerStage(streamer))}
+              <span title={productSummary(streamer, products)} className="mt-1 block truncate text-xs text-ed-ink-soft xl:hidden">
+                {productSummary(streamer, products)} · {streamerStatusLabel(streamerStage(streamer))}
               </span>
               <span className="mt-1 hidden truncate text-xs text-ed-ink-soft xl:block">
                 {streamer.notes || dateSummary || "暂无备注"}
@@ -194,8 +193,8 @@ export function StreamerSelectionList({
               <span className="hidden xl:block"><StatusBadge streamer={streamer} /></span>
             ) : null}
             {workbench ? (
-              <span className="hidden truncate text-sm text-ed-ink-soft xl:block">
-                {roomSummary(streamer, rooms)}
+              <span title={productSummary(streamer, products)} className="hidden truncate text-sm text-ed-ink-soft xl:block">
+                {productSummary(streamer, products)}
               </span>
             ) : null}
             {workbench ? (
@@ -215,9 +214,9 @@ export function StreamerSelectionList({
   );
 }
 
-function StreamerTableRow({ streamer, rooms, onEdit }) {
+function StreamerTableRow({ streamer, products, onEdit }) {
   const savedStatus = streamerStage(streamer);
-  const reasons = attentionReasons(streamer);
+  const reasons = attentionReasons(streamer, products);
 
   return (
     <tr className="bg-ed-surface hover:bg-ed-surface-soft">
@@ -245,9 +244,9 @@ function StreamerTableRow({ streamer, rooms, onEdit }) {
       </td>
       <td
         className="px-3 py-2 align-top font-medium text-ed-ink"
-        title={streamerRoomNames(streamer).join("、") || "全部直播间"}
+        title={productSummary(streamer, products)}
       >
-        {roomSummary(streamer, rooms)}
+        {productSummary(streamer, products)}
       </td>
       <td className="whitespace-nowrap px-3 py-2 align-top">
         <RosterStatePill streamer={streamer} />

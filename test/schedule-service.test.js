@@ -116,41 +116,17 @@ test("直播间标签排序拒绝遗漏或重复的稳定槽位", async () => {
   );
 });
 
-test("主播归档预览返回未来受影响的精确日期，但不执行归档", async () => {
-  const calls = [];
-  const service = createScheduleService({
-    repository: {
-      async previewArchiveStreamer(id, input) {
-        calls.push([id, input]);
-        return {
-          streamer: {
-            id: Number(id),
-            name: "主播 A",
-            room_ids: [1],
-            room_names: ["直播间 1"],
-            cooperation_status: "trialing",
-            started_on: "2026-07-01",
-            trial_started_on: "2026-06-25",
-            is_active: true,
-            revision: 4,
-          },
-          affectedEntries: [
-            { id: 11, schedule_date: "2026-01-02", room_id: 1 },
-            { id: 12, schedule_date: "2026-01-03", room_id: 2 },
-          ],
-        };
-      },
-    },
-  });
-
-  const preview = await service.previewArchiveStreamer(7);
-
-  assert.deepEqual(calls, [[7, { futureFrom: new Date("2026-01-01T00:00:00.000Z") }]]);
-  assert.equal(preview.streamer.name, "主播 A");
-  assert.deepEqual(preview.affectedEntries, [
-    { id: 11, scheduleDate: "2026-01-02", roomId: 1 },
-    { id: 12, scheduleDate: "2026-01-03", roomId: 2 },
-  ]);
+test("主播归档预览返回结束日期证据与未来排班，不执行归档", async () => {
+  const calls=[];
+  const service=createScheduleService({repository:{async previewArchiveStreamer(...args){
+    calls.push(args);return {cooperationId:10,endDate:'2026-08-20',revision:4,conflicts:[],historyIssues:[],
+      affectedEntries:[{id:11,schedule_date:'2026-08-21',room_id:1}]};
+  }}});
+  const input={cooperationId:10,endDate:'2026-08-20'};
+  const preview=await service.previewArchiveStreamer(7,input);
+  assert.deepEqual(calls,[[7,input,{futureFrom:new Date("2026-01-01T00:00:00.000Z")}]]);
+  assert.equal(preview.revision,4);assert.deepEqual(preview.conflicts,[]);
+  assert.deepEqual(preview.affectedEntries,[{id:11,scheduleDate:'2026-08-21',roomId:1}]);
 });
 
 function collectCardText(node) {
@@ -1248,6 +1224,7 @@ test("直播间固定返回五列，并将品和可用账号作为独立配置",
   const rooms = await service.listRooms();
   assert.equal(rooms.length, 5);
   assert.deepEqual(rooms[0], {
+    productId: null,
     slotIndex: 1,
     displayOrder: 1,
     revision: 0,
@@ -1264,6 +1241,7 @@ test("直播间固定返回五列，并将品和可用账号作为独立配置",
 
   const room = await service.renameRoom(3, "华强北3号直播间");
   assert.deepEqual(room, {
+    productId: null,
     slotIndex: 3,
     displayOrder: 3,
     revision: 0,
@@ -1278,6 +1256,7 @@ test("直播间固定返回五列，并将品和可用账号作为独立配置",
 
   const roomWithProduct = await service.renameRoom(3, { productName: "水泵" });
   assert.deepEqual(roomWithProduct, {
+    productId: null,
     slotIndex: 3,
     displayOrder: 3,
     revision: 0,
@@ -1294,6 +1273,7 @@ test("直播间固定返回五列，并将品和可用账号作为独立配置",
     accountIds: [11, 12, 11],
   });
   assert.deepEqual(roomWithAccounts, {
+    productId: null,
     slotIndex: 3,
     displayOrder: 3,
     revision: 0,
@@ -1510,7 +1490,9 @@ test("新增和导入排班只能使用已配置的直播间与录用主播", as
     }),
     /主播未录入或未录用\/已归档/
   );
-  await assert.rejects(
+  // This service stub proves only that old roomIds no longer reject before
+  // the write boundary. Real product rejection is covered by the PG gate.
+  await assert.doesNotReject(
     service.create({
       scheduleDate: "2026-06-23",
       roomName: "直播间 2",
@@ -1518,8 +1500,7 @@ test("新增和导入排班只能使用已配置的直播间与录用主播", as
       endMinute: 660,
       hostNames: ["曾广钰"],
       accountName: "大号",
-    }),
-    /主播不属于当前直播间/
+    })
   );
 });
 
@@ -1554,21 +1535,16 @@ test("主播目录返回稳定 revision 与别名，已用于排班时禁止删�
         { slot_index: 2, name: "直播间 2" },
       ];
     },
-    async createStreamer(streamer) {
-      calls.push(["create", streamer]);
-      return {
-        id: 2,
-        name: streamer.name,
-        room_ids: streamer.roomIds,
-        room_names: streamer.roomNames,
-        cooperation_status: streamer.cooperationStatus,
-        started_on: streamer.startedOn || null,
-        trial_started_on: streamer.trialStartedOn || null,
-        notes: streamer.notes,
-        is_active: streamer.isActive,
-        revision: 1,
-        aliases: [streamer.name],
-      };
+    async createStreamer(input, {actor}) {
+      const streamer=require('../src/domain/streamer-lifecycle').normalizeCreateStreamerCommand(input);
+      if(streamer.name==='重复主播')throw Object.assign(new Error('主播名称已存在'),{code:'STREAMER_NAME_CONFLICT',status:409});
+      calls.push(['create',streamer,actor]);
+      return {operation:{operationId:streamer.requestId,resultRevision:1,replayed:false},
+        streamer:{id:2,name:streamer.name,room_ids:[],room_names:[],products:[{id:901,name:'水泵'}],
+          cooperation_status:streamer.stage,started_on:streamer.startDate,
+          trial_started_on:streamer.stage==='trialing'?streamer.startDate:null,
+          notes:streamer.notes,is_active:true,revision:1,aliases:[streamer.name]},
+        cooperationPeriods:[{id:10}],stagePeriods:[{id:20}],affectedEntries:[],historyIssues:[]};
     },
     async getStreamer(id) {
       return {
@@ -1588,15 +1564,10 @@ test("主播目录返回稳定 revision 与别名，已用于排班时禁止删�
     async updateStreamer(id, streamer, expectedRevision) {
       calls.push(["update", Number(id), streamer, expectedRevision]);
       return {
+        ...await this.getStreamer(id),
         id: Number(id),
         name: streamer.name,
-        room_ids: streamer.roomIds,
-        room_names: streamer.roomNames,
-        cooperation_status: streamer.cooperationStatus,
-        started_on: streamer.startedOn || null,
-        trial_started_on: streamer.trialStartedOn || null,
         notes: streamer.notes,
-        is_active: streamer.isActive,
         revision: 4,
         aliases: ["曾广钰", streamer.name],
       };
@@ -1618,6 +1589,8 @@ test("主播目录返回稳定 revision 与别名，已用于排班时禁止删�
       name: "曾广钰",
       roomIds: [1],
       roomNames: ["直播间 1"],
+      productIds: [],
+      products: [],
       cooperationStatus: "full_time",
       startedOn: "2026-06-01",
       trialStartedOn: "",
@@ -1626,51 +1599,21 @@ test("主播目录返回稳定 revision 与别名，已用于排班时禁止删�
       isActive: true,
     },
   ]);
-  assert.deepEqual(
-    await service.createStreamer({ name: "卢家博", roomNames: ["直播间 2"] }),
-    {
-      id: 2,
-      revision: 1,
-      name: "卢家博",
-      roomIds: [2],
-      roomNames: ["直播间 2"],
-      cooperationStatus: "full_time",
-      startedOn: "",
-      trialStartedOn: "",
-      notes: "",
-      aliases: ["卢家博"],
-      isActive: true,
-    }
-  );
-  assert.deepEqual(
-    await service.createStreamer({
-      name: "试播放弃",
-      roomNames: ["直播间 2"],
-      cooperationStatus: "trial_abandoned",
-      isActive: true,
-    }),
-    {
-      id: 2,
-      revision: 1,
-      name: "试播放弃",
-      roomIds: [2],
-      roomNames: ["直播间 2"],
-      cooperationStatus: "trialing",
-      startedOn: "",
-      trialStartedOn: "",
-      notes: "",
-      aliases: ["试播放弃"],
-      isActive: false,
-    }
-  );
+  const employee={id:'1001',name:'人事'};
+  const creation={name:'卢家博',stage:'trialing',startDate:'2026-06-01',productIds:[901],requestId:'11111111-1111-4111-8111-111111111111'};
+  const created=await service.createStreamer(creation,{employee});
+  assert.equal(created.streamer.id,2);assert.equal(created.streamer.cooperationStatus,'trialing');
+  assert.equal(created.streamer.startedOn,'2026-06-01');assert.deepEqual(created.streamer.productIds,[901]);
+  assert.deepEqual(created.streamer.roomIds,[]);assert.equal(created.operation.replayed,false);
+  await assert.rejects(service.createStreamer({name:'旧页面',cooperationStatus:'trial_abandoned'},{employee}),{code:'STREAMER_INPUT_INVALID'});
   assert.deepEqual(
     await service.updateStreamer(1, {
       expectedRevision: 3,
       name: "曾广钰（主号）",
       roomNames: ["直播间 1"],
       cooperationStatus: "trial_converted_full_time",
-      startedOn: "2026-06-10",
-      trialStartedOn: "2026-06-01",
+      startedOn: "2026-06-01",
+      trialStartedOn: "",
       notes: "试播通过",
     }),
     {
@@ -1679,9 +1622,11 @@ test("主播目录返回稳定 revision 与别名，已用于排班时禁止删�
       name: "曾广钰（主号）",
       roomIds: [1],
       roomNames: ["直播间 1"],
+      productIds: [],
+      products: [],
       cooperationStatus: "full_time",
-      startedOn: "2026-06-10",
-      trialStartedOn: "2026-06-01",
+      startedOn: "2026-06-01",
+      trialStartedOn: "",
       notes: "试播通过",
       aliases: ["曾广钰", "曾广钰（主号）"],
       isActive: true,
@@ -1693,7 +1638,7 @@ test("主播目录返回稳定 revision 与别名，已用于排班时禁止删�
   );
   assert.deepEqual(await service.removeStreamer(2, { expectedRevision: 1 }), { id: 2 });
   await assert.rejects(
-    service.createStreamer({ name: "重复主播" }),
+    service.createStreamer({ ...creation, name: "重复主播" }, {employee}),
     /主播名称已存在/
   );
 });

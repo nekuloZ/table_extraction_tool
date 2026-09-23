@@ -47,7 +47,11 @@ test('repository parameterizes employee snapshot and leaves unattributed rows em
 
 test('actual employee middleware and business notification retain verified identity, not body/header claims', async () => {
   const rows = [], events = [];
-  let writes = 0;
+  const calls = [];
+  let replayed = false;
+  const receipt = { operation: { operationId: '11111111-1111-4111-8111-111111111111', resultRevision: 1 },
+    streamer: { id: 77, name: '样本', revision: 1 }, cooperationPeriods: [], stagePeriods: [],
+    historyIssues: [], affectedEntries: [] };
   const now = Date.now(), token = 'a'.repeat(43), origin = 'https://workbench.example';
   const auth = { readSession: async () => ({ user: { id: '8', name: '真实员工' }, expiresAt: now + 600000, validUntil: now + 300000 }),
     startAuthorization: async () => {}, finishAuthorization: async () => {}, logout: async () => {} };
@@ -57,17 +61,38 @@ test('actual employee middleware and business notification retain verified ident
   });
   const app = createApp({ employeeAccess: createEmployeeAccess({ service: auth, publicBaseUrl: origin, now: () => now }),
     employeeAuthRouter: createEmployeeAuthRouter({ service: auth, publicBaseUrl: origin }),
-    scheduleRouter: createSchedulesRouter({ service: { createStreamer: async () => { writes++; return { id: 77 }; } }, collaboration }) });
+    // Only the service boundary is stubbed here; real atomic persistence/replay is
+    // covered by verify-streamer-lifecycle-api-postgres, not this notification test.
+    scheduleRouter: createSchedulesRouter({ service: { createStreamer: async (input, context) => {
+      calls.push({ input, context });
+      return { ...receipt, operation: { ...receipt.operation, replayed } };
+    } }, collaboration }) });
   const destination = '/api/schedules/streamers';
   await request(app).post(destination).send({ employee: { id: '99' } }).expect(401);
   await request(app).post(destination).set('Cookie', 'wb_employee_session=' + token).send({ name: '样本' }).expect(403);
-  assert.equal(writes, 0); assert.equal(rows.length, 0);
-  await request(app).post(destination).set('Cookie', 'wb_employee_session=' + token).set('Origin', origin)
+  assert.equal(calls.length, 0); assert.equal(rows.length, 0);
+  const body = { name: '样本', requestId: receipt.operation.operationId, stage: 'trialing',
+    startDate: '2026-09-01', productIds: [901], employee: { id: '99', name: '冒名' },
+    collaborationAudit: { employeeUserId: '99' } };
+  const send = () => request(app).post(destination).set('Cookie', 'wb_employee_session=' + token).set('Origin', origin)
     .set('X-CSRF-Token', csrfToken(token)).set('X-Employee-Id', '99')
-    .send({ name: '样本', employee: { id: '99', name: '冒名' }, collaborationAudit: { employeeUserId: '99' } }).expect(201);
-  assert.equal(writes, 1);
+    .send(body);
+  const saved = await send().expect(201);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].input, body);
+  assert.equal(calls[0].context.employee.id, '8');
+  assert.equal(calls[0].context.employee.name, '真实员工');
+  assert.deepEqual(saved.body.data, { ...receipt, operation: { ...receipt.operation, replayed: false } });
+  assert.equal(rows.length, 1); assert.equal(events.length, 1);
   assert.deepEqual(rows[0].slice(-2), ['8', '真实员工']);
   assert.doesNotMatch(JSON.stringify(events), /真实员工|employee|冒名|wb_employee_session/);
+  const beforeRows = structuredClone(rows), beforeEvents = structuredClone(events);
+  replayed = true;
+  const retried = await send().expect(201);
+  assert.equal(retried.body.data.operation.replayed, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].context.employee.id, '8');
+  assert.deepEqual(rows, beforeRows); assert.deepEqual(events, beforeEvents);
 });
 
 test('audit storage failure keeps existing notification behavior and never broadcasts employee identity', async () => {

@@ -1,8 +1,4 @@
-import {
-  streamerRoomNames,
-  isStreamerInRoom,
-  isSchedulableStreamer,
-} from "../../lib/streamers.js";
+import { isSchedulableStreamer } from "../../lib/streamers.js";
 import {
   normalizeStreamerStatus,
   streamerStatusLabel,
@@ -28,7 +24,7 @@ export function streamerStage(streamer) {
   return normalizeStreamerStatus(streamer?.cooperationStatus);
 }
 
-export function attentionReasons(streamer) {
+export function attentionReasons(streamer, products = []) {
   const reasons = [];
   const stage = streamerStage(streamer);
   const hired = isHiredStreamer(streamer);
@@ -36,46 +32,43 @@ export function attentionReasons(streamer) {
   if (hired && stage === "trialing") {
     reasons.push("试播待处理");
   }
-  if (!streamerRoomNames(streamer).length) {
-    reasons.push("默认全直播间");
+  if (!streamerProductIds(streamer).length) {
+    reasons.push("归属品待配置");
+  } else if (streamerProductIds(streamer).some(id => !products.some(product => Number(product.id) === id))) {
+    reasons.push("归属品待核对");
   }
 
   return reasons;
 }
 
-export function roomNamesFromRooms(rooms) {
-  return (rooms || []).map((room) => room.name).filter(Boolean);
+export function streamerProductIds(streamer) {
+  return [...new Set((Array.isArray(streamer?.productIds) ? streamer.productIds : [])
+    .filter(id => typeof id === "number" || (typeof id === "string" && /^\d+$/.test(id)))
+    .map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
 }
 
-export function normalizeRoomSelection(streamer, rooms) {
-  const allowedRooms = new Set(roomNamesFromRooms(rooms));
-  const savedRooms = streamerRoomNames(streamer).filter((name) =>
-    allowedRooms.has(name)
-  );
-  return savedRooms.length ? savedRooms : roomNamesFromRooms(rooms);
+export function productNames(streamer, products = []) {
+  return streamerProductIds(streamer).map(id =>
+    products.find(product => Number(product.id) === id)?.name || `品 #${id}（待核对）`);
 }
 
-export function roomSummary(streamer, rooms) {
-  const names = streamerRoomNames(streamer);
-  if (!names.length) return "全部直播间";
-  if (rooms.length && names.length === rooms.length) return `全部 ${names.length} 个`;
-  if (names.length === 1) return names[0];
-  return `${names[0]} +${names.length - 1}`;
+export function productSummary(streamer, products = []) {
+  return productNames(streamer, products).join("、") || "未分品";
 }
 
-export function streamerSearchText(streamer) {
+export function streamerSearchText(streamer, products = []) {
   return [
     streamer.name,
     streamerStatusLabel(streamer.cooperationStatus),
     rosterStateLabel(streamer),
     streamer.notes,
-    ...streamerRoomNames(streamer),
+    ...productNames(streamer, products),
   ]
     .join(" ")
     .toLowerCase();
 }
 
-export function buildStreamerRosterStats(streamers) {
+export function buildStreamerRosterStats(streamers, products = []) {
   const items = streamers || [];
   const hiredCount = items.filter(isHiredStreamer).length;
   const trialCount = items.filter(
@@ -84,7 +77,7 @@ export function buildStreamerRosterStats(streamers) {
 
   return {
     hiredCount,
-    attentionCount: items.filter((streamer) => attentionReasons(streamer).length > 0)
+    attentionCount: items.filter((streamer) => attentionReasons(streamer, products).length > 0)
       .length,
     trialCount,
     formalCount: items.filter(
@@ -97,35 +90,35 @@ export function buildStreamerRosterStats(streamers) {
 }
 
 export function hasStreamerRosterFilters({
-  roomFilter = "",
+  productFilter = "",
   query = "",
   rosterFilter = "hired",
   stageFilter = "",
 } = {}) {
   return Boolean(
-    roomFilter || String(query).trim() || rosterFilter !== "hired" || stageFilter
+    productFilter || String(query).trim() || rosterFilter !== "hired" || stageFilter
   );
 }
 
 export function filterAndSortStreamers(
   streamers,
-  { roomFilter = "", rosterFilter = "hired", stageFilter = "", query = "" } = {}
+  { productFilter = "", rosterFilter = "hired", stageFilter = "", query = "", products = [] } = {}
 ) {
   const keyword = String(query || "").trim().toLowerCase();
 
   return [...(streamers || [])]
-    .filter((streamer) => !roomFilter || isStreamerInRoom(streamer, roomFilter))
+    .filter((streamer) => !productFilter || streamerProductIds(streamer).some(id => String(id) === String(productFilter)))
     .filter((streamer) => {
       if (rosterFilter === "all") return true;
       if (rosterFilter === "attention") {
-        return attentionReasons(streamer).length > 0;
+        return attentionReasons(streamer, products).length > 0;
       }
       return rosterFilter === "hired"
         ? isHiredStreamer(streamer)
         : isArchivedStreamer(streamer);
     })
     .filter((streamer) => !stageFilter || streamerStage(streamer) === stageFilter)
-    .filter((streamer) => !keyword || streamerSearchText(streamer).includes(keyword))
+    .filter((streamer) => !keyword || streamerSearchText(streamer, products).includes(keyword))
     .sort(
       (left, right) =>
         Number(isHiredStreamer(right)) - Number(isHiredStreamer(left)) ||

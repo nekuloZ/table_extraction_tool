@@ -3,8 +3,21 @@ const assert = require("node:assert/strict");
 const { createScheduleRepository } = require("../src/db/repositories/schedule-repository");
 const { createFakePool } = require("../test-support/fake-pool.cjs");
 
+function createMutationFakePool(handler) {
+  return createFakePool((statement, params) => {
+    if (statement === "SET LOCAL lock_timeout = '3s'" ||
+        statement.startsWith("SELECT pg_advisory_xact_lock")) return {rows: []};
+    if (statement === "SELECT slot_index FROM schedule_rooms ORDER BY slot_index") return {rows: [{slot_index: 1}]};
+    if (statement.startsWith("SELECT room.slot_index, room.product_id")) {
+      return {rows: [{slot_index: params[0], product_id: 2, streamer_id: params[1],
+        is_active: true, cooperation_status: "part_time", product_ids: [2]}]};
+    }
+    return handler(statement, params);
+  });
+}
+
 test("排班仓库导入替换失败时回滚并释放连接", async () => {
-  const fake = createFakePool((statement) => {
+  const fake = createMutationFakePool((statement) => {
     if (["BEGIN", "ROLLBACK"].includes(statement)) return { rows: [] };
     if (statement.startsWith("DELETE FROM schedule_entries")) return { rows: [] };
     if (statement.startsWith("INSERT INTO schedule_entries")) {
@@ -21,6 +34,7 @@ test("排班仓库导入替换失败时回滚并释放连接", async () => {
       roomName: "水泵直播间",
       entries: [
         {
+          streamerId: 7,
           roomId: 1,
           startMinute: 600,
           endMinute: 720,
@@ -40,7 +54,7 @@ test("排班仓库导入替换失败时回滚并释放连接", async () => {
 });
 
 test("排班仓库多组导入在同一事务内失败回滚", async () => {
-  const fake = createFakePool((statement, params) => {
+  const fake = createMutationFakePool((statement, params) => {
     if (["BEGIN", "ROLLBACK"].includes(statement)) return { rows: [] };
     if (statement.startsWith("DELETE FROM schedule_entries")) return { rows: [] };
     if (statement.startsWith("INSERT INTO schedule_entries")) {
@@ -69,6 +83,7 @@ test("排班仓库多组导入在同一事务内失败回滚", async () => {
         roomName: "吹风机直播间",
         entries: [
           {
+            streamerId: 7,
             roomId: 1,
             startMinute: 600,
             endMinute: 720,
@@ -83,6 +98,7 @@ test("排班仓库多组导入在同一事务内失败回滚", async () => {
         roomName: "水泵直播间",
         entries: [
           {
+            streamerId: 7,
             roomId: 2,
             startMinute: 720,
             endMinute: 840,
@@ -103,11 +119,11 @@ test("排班仓库多组导入在同一事务内失败回滚", async () => {
 });
 
 test("排班仓库复制空来源日期时不删除目标日期", async () => {
-  const fake = createFakePool((statement) => {
+  const fake = createMutationFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
     if (
-      statement.startsWith("SELECT * FROM schedule_entries") &&
-      statement.includes("WHERE schedule_date = $1")
+      statement.startsWith("SELECT entries.* FROM schedule_entries entries") &&
+      statement.includes("WHERE entries.schedule_date = $1")
     ) {
       return { rows: [] };
     }
@@ -129,7 +145,7 @@ test("排班仓库复制空来源日期时不删除目标日期", async () => {
 });
 
 test("排班仓库在同一事务内更新独立的直播间展示顺序", async () => {
-  const fake = createFakePool((statement) => {
+  const fake = createMutationFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
     if (statement.startsWith("UPDATE schedule_rooms SET display_order = display_order +")) {
       return { rows: [] };
@@ -164,6 +180,8 @@ test("排班仓库在同一事务内更新独立的直播间展示顺序", async
 test("排班仓库修正计划在同一事务写快照、当前记录与审计", async () => {
   const current = {
     id: 71,
+    room_id: 1,
+    streamer_id: 7,
     revision: 3,
     schedule_date: "2026-08-04",
     room_name: "水泵直播间",
@@ -172,9 +190,10 @@ test("排班仓库修正计划在同一事务写快照、当前记录与审计",
     host_names: ["主播 A"],
     account_name: "小号",
   };
-  const fake = createFakePool((statement) => {
+  const fake = createMutationFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
-    if (statement.startsWith("SELECT * FROM schedule_entries WHERE id = $1 AND cancelled_at IS NULL FOR UPDATE")) {
+    if (statement.startsWith("SELECT entries.* FROM schedule_entries entries") &&
+        (statement.includes("WHERE entries.id = ANY") || statement.includes("WHERE entries.id = $1"))) {
       return { rows: [current] };
     }
     if (statement.startsWith("INSERT INTO control_shift_snapshots")) {
@@ -203,6 +222,8 @@ test("排班仓库修正计划在同一事务写快照、当前记录与审计",
     revision: 3,
     reason: "账号录入错误",
     entry: {
+      roomId: 1,
+      streamerId: 7,
       scheduleDate: "2026-08-04",
       roomName: "水泵直播间",
       startMinute: 600,
@@ -232,8 +253,10 @@ test("排班仓库修正计划在同一事务写快照、当前记录与审计",
 });
 
 test("直播间改名同步数据单展示名称，但不改写排班或主播归属", async () => {
-  const fake = createFakePool((statement) => {
+  const fake = createMutationFakePool((statement) => {
     if (["BEGIN", "COMMIT"].includes(statement)) return { rows: [] };
+    if (statement === "SET LOCAL lock_timeout = '3s'" ||
+      statement === "SELECT pg_advisory_xact_lock(hashtext($1), 0)") return {rows:[]};
     if (statement.startsWith("SELECT slot_index, display_order, name, lark_chat_id, account_names")) {
       return {
         rows: [

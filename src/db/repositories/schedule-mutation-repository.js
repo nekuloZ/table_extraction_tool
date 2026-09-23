@@ -1,4 +1,4 @@
-const { withTransaction } = require("./transaction");
+const { withScheduleEligibility, assertScheduleEntryEligibility } = require("./schedule-eligibility-repository");
 const {
   buildScheduleLockScopes,
   projectionTaskKeys,
@@ -77,14 +77,23 @@ async function loadEntriesForScope(client, entryIds = []) {
 function createScheduleMutationRepository(pool) {
   return {
     async executeScheduleMutation(
-      { entries = [], entryIds = [] } = {},
+      { entries = [], entryIds = [], scheduleDates = [] } = {},
       operation
     ) {
       try {
-        return await withTransaction(pool, async (client) => {
-          const initialEntries = await loadEntriesForScope(client, entryIds);
+        return await withScheduleEligibility(pool, "shared", async (client) => {
           await lockEntryIds(client, entryIds);
-          await lockScheduleScopes(client, [...entries, ...initialEntries]);
+          const initialEntries = await loadEntriesForScope(client, entryIds);
+          const dateScopes = [];
+          if (scheduleDates.length) {
+            const rooms = await client.query("SELECT slot_index FROM schedule_rooms ORDER BY slot_index");
+            for (const room of rooms.rows) {
+              for (const scheduleDate of scheduleDates) {
+                dateScopes.push({roomId: Number(room.slot_index), scheduleDate, startMinute: 0, endMinute: 2880});
+              }
+            }
+          }
+          await lockScheduleScopes(client, [...entries, ...initialEntries, ...dateScopes]);
           const accountIntervalRepository = createAccountIntervalRepository(client);
 
           const commands = {
@@ -173,6 +182,7 @@ function createScheduleMutationRepository(pool) {
           },
 
           async createEntry(entry) {
+            await assertScheduleEntryEligibility(client, entry);
             await commands.assertAccountIntervals({ scheduleEntries: [entry] });
             const result = await client.query(
               `
@@ -193,6 +203,9 @@ function createScheduleMutationRepository(pool) {
           },
 
           async updateEntry(id, entry, expectedRevision) {
+            const previous = await commands.getEntry(id);
+            if (!previous || Number(previous.revision) !== Number(expectedRevision)) return null;
+            await assertScheduleEntryEligibility(client, entry, previous);
             await commands.assertAccountIntervals({
               scheduleEntries: [{ ...entry, id }],
               excludeScheduleEntryIds: [id],
@@ -246,7 +259,7 @@ function createScheduleMutationRepository(pool) {
             return result.rows[0] || null;
           },
 
-          async deleteEntry(id, expectedRevision) {
+          async deleteEntry(id, expectedRevision, {deleteAssociatedSheets = true} = {}) {
             const currentResult = await client.query(
               `
                 SELECT *
@@ -258,25 +271,27 @@ function createScheduleMutationRepository(pool) {
             );
             if (!currentResult.rows[0]) return null;
 
-            await client.query(
-              `
-                DELETE FROM qianchuan_data_sheets
-                WHERE schedule_entry_id = $1
-                   OR live_data_sheet_id IN (
-                     SELECT id
-                     FROM live_data_sheets
-                     WHERE schedule_entry_id = $1
-                   )
-              `,
-              [id]
-            );
-            await client.query(
-              `
-                DELETE FROM live_data_sheets
-                WHERE schedule_entry_id = $1
-              `,
-              [id]
-            );
+            if (deleteAssociatedSheets) {
+              await client.query(
+                `
+                  DELETE FROM qianchuan_data_sheets
+                  WHERE schedule_entry_id = $1
+                     OR live_data_sheet_id IN (
+                       SELECT id
+                       FROM live_data_sheets
+                       WHERE schedule_entry_id = $1
+                     )
+                `,
+                [id]
+              );
+              await client.query(
+                `
+                  DELETE FROM live_data_sheets
+                  WHERE schedule_entry_id = $1
+                `,
+                [id]
+              );
+            }
             const result = await client.query(
               `
                 DELETE FROM schedule_entries
@@ -353,6 +368,7 @@ function createScheduleMutationRepository(pool) {
             if (!current || Number(current.revision ?? 1) !== Number(revision)) {
               return null;
             }
+            await assertScheduleEntryEligibility(client, entry, current);
 
             if (snapshot) {
               await client.query(

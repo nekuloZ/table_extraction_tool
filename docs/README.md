@@ -1,5 +1,9 @@
 # 文档入口
 
+## 本地集成：主播全生命周期（2026-09-24，未部署）
+
+本地升级入口为[主播模块说明](modules/streamers.md)、[实施契约](designs/streamer-lifecycle-implementation-contract.md)、[交付核对](implementation-history/2026-09-24-streamer-delivery-audit.md)及[任务状态](TODOS.md)。沿用1.1.300基线，不表示已部署或已应用生产分品。下方早期版本文字是历史文档基线，实际生产版本发布前另行核对。
+
 更新日期：2026-08-22
 
 本目录是“直播运营工作台”的长期开发文档入口。历史方案保留在 `docs/plans/`，后续开发优先阅读本页列出的稳定契约文档。

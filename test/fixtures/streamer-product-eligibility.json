@@ -1,0 +1,19 @@
+[
+  {"name":"同品可排班","input":{"room":{"slotIndex":1,"productId":2},"streamer":{"id":7,"isActive":true,"productIds":[2]}},"expected":{"eligible":true,"reasonCode":null}},
+  {"name":"多品可排班且不受旧房间绑定限制","input":{"room":{"slotIndex":1,"productId":2},"streamer":{"id":7,"isActive":true,"productIds":[1,2],"roomIds":[3]}},"expected":{"eligible":true,"reasonCode":null}},
+  {"name":"不同品不因旧房间相同放行","input":{"room":{"slotIndex":1,"productId":2},"streamer":{"id":7,"isActive":true,"productIds":[1],"roomIds":[1]}},"expected":{"eligible":false,"reasonCode":"STREAMER_PRODUCT_MISMATCH"}},
+  {"name":"空品直播间不是不限品","input":{"room":{"slotIndex":5,"productId":null},"streamer":{"id":7,"isActive":true,"productIds":[1,2]}},"expected":{"eligible":false,"reasonCode":"ROOM_PRODUCT_MISSING"}},
+  {"name":"房间旧品名不代替品ID","input":{"room":{"slotIndex":1,"productName":"水泵"},"streamer":{"id":7,"isActive":true,"productIds":[1]}},"expected":{"eligible":false,"reasonCode":"ROOM_PRODUCT_MISSING"}},
+  {"name":"未分品主播不是不限品","input":{"room":{"slotIndex":1,"productId":1},"streamer":{"id":7,"isActive":true,"productIds":[]}},"expected":{"eligible":false,"reasonCode":"STREAMER_PRODUCT_MISSING"}},
+  {"name":"缺品字段不从旧房间推断","input":{"room":{"slotIndex":1,"productId":1},"streamer":{"id":7,"isActive":true,"roomIds":[1]}},"expected":{"eligible":false,"reasonCode":"STREAMER_PRODUCT_MISSING"}},
+  {"name":"归档不因同品放行","input":{"room":{"slotIndex":1,"productId":1},"streamer":{"id":7,"isActive":false,"productIds":[1]}},"expected":{"eligible":false,"reasonCode":"STREAMER_ARCHIVED"}},
+  {"name":"旧试播不录用状态仍不可排班","input":{"room":{"slotIndex":1,"productId":1},"streamer":{"id":7,"isActive":true,"cooperationStatus":"trial_abandoned","productIds":[1]}},"expected":{"eligible":false,"reasonCode":"STREAMER_ARCHIVED"}},
+  {"name":"缺归档状态不猜录用","input":{"room":{"slotIndex":1,"productId":1},"streamer":{"id":7,"productIds":[1]}},"expected":{"eligible":false,"reasonCode":"STREAMER_STATE_UNKNOWN"}},
+  {"name":"字符串false不能视为已录用","input":{"room":{"slotIndex":1,"productId":1},"streamer":{"id":7,"isActive":"false","productIds":[1]}},"expected":{"eligible":false,"reasonCode":"STREAMER_STATE_UNKNOWN"}},
+  {"name":"数据库十进制字符串ID一致","input":{"room":{"slotIndex":"1","productId":"2"},"streamer":{"id":"7","isActive":true,"productIds":["2"]}},"expected":{"eligible":true,"reasonCode":null}},
+  {"name":"主播缺稳定ID不按姓名认人","input":{"room":{"slotIndex":1,"productId":1},"streamer":{"name":"同名","isActive":true,"productIds":[1]}},"expected":{"eligible":false,"reasonCode":"STREAMER_NOT_FOUND"}},
+  {"name":"房间不存在","input":{"room":null,"streamer":{"id":7,"isActive":true,"productIds":[1]}},"expected":{"eligible":false,"reasonCode":"ROOM_NOT_FOUND"}},
+  {"name":"主播不存在","input":{"room":{"slotIndex":1,"productId":1},"streamer":null},"expected":{"eligible":false,"reasonCode":"STREAMER_NOT_FOUND"}},
+  {"name":"无输入不默认放行","input":{},"expected":{"eligible":false,"reasonCode":"ROOM_NOT_FOUND"}},
+  {"name":"非法品集合不允许局部匹配","input":{"room":{"slotIndex":1,"productId":1},"streamer":{"id":7,"isActive":true,"productIds":[1,null]}},"expected":{"eligible":false,"reasonCode":"STREAMER_PRODUCT_INVALID"}}
+]

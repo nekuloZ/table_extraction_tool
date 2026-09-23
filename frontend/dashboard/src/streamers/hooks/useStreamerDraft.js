@@ -1,101 +1,80 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  normalizeRoomSelection,
-  streamerStage,
-} from "@/streamers/lib/roster";
-
-function roomIdsFromStreamer(streamer, rooms) {
-  const configuredIds = Array.isArray(streamer?.roomIds)
-    ? streamer.roomIds.map(Number).filter(Number.isSafeInteger)
-    : [];
-  if (configuredIds.length) return [...new Set(configuredIds)];
-  const names = new Set(normalizeRoomSelection(streamer, rooms));
-  return rooms
-    .filter((room) => names.has(room.name))
-    .map((room) => Number(room.slotIndex))
-    .filter(Number.isSafeInteger);
-}
-
-function draftFingerprint({ name, roomIds, cooperationStatus, notes }) {
-  return JSON.stringify({
-    name: String(name || ""),
-    roomIds: [...roomIds].map(Number).sort((left, right) => left - right),
-    cooperationStatus: String(cooperationStatus || ""),
-    notes: String(notes || ""),
-  });
-}
-
-export function useStreamerDraft(streamer, rooms) {
-  const [name, setName] = useState(streamer.name);
-  const [roomIds, setRoomIds] = useState(() => roomIdsFromStreamer(streamer, rooms));
-  const [cooperationStatus, setCooperationStatus] = useState(
-    streamerStage(streamer)
-  );
-  const [notes, setNotes] = useState(streamer.notes || "");
-  const initialDraftRef = useRef(null);
-
-  const resetToStreamer = () => {
-    const nextDraft = {
-      name: streamer.name,
-      roomIds: roomIdsFromStreamer(streamer, rooms),
-      cooperationStatus: streamerStage(streamer),
-      notes: streamer.notes || "",
-    };
-    setName(nextDraft.name);
-    setRoomIds(nextDraft.roomIds);
-    setCooperationStatus(nextDraft.cooperationStatus);
-    setNotes(nextDraft.notes);
-    initialDraftRef.current = draftFingerprint(nextDraft);
-  };
-
-  useEffect(() => {
-    resetToStreamer();
-  }, [streamer?.id]);
-
-  const payload = () => ({
-    expectedRevision: streamer.revision,
-    name,
-    roomIds,
-    cooperationStatus,
-    notes,
-  });
-
-  const resetDraft = resetToStreamer;
-  const markSaved = () => {
-    initialDraftRef.current = draftFingerprint({
-      name,
-      roomIds,
-      cooperationStatus,
-      notes,
-    });
-  };
-  const isDirty =
-    initialDraftRef.current !== null &&
-    initialDraftRef.current !==
-      draftFingerprint({ name, roomIds, cooperationStatus, notes });
-
-  const toggleRoom = (roomId) => {
-    const normalizedId = Number(roomId);
-    setRoomIds((prev) =>
-      prev.includes(normalizedId)
-        ? prev.filter((item) => item !== normalizedId)
-        : [...prev, normalizedId]
-    );
-  };
-
+function valuesFromStreamer(streamer) {
   return {
-    name,
-    setName,
-    roomIds,
-    setRoomIds,
-    cooperationStatus,
-    setCooperationStatus,
-    notes,
-    setNotes,
-    payload,
-    resetDraft,
-    markSaved,
+    name: streamer.name || "",
+    productIds: [...new Set((streamer.productIds || []).map(Number))],
+    notes: streamer.notes || "",
+    stage: streamer.id ? "" : streamer.stage || "",
+    startDate: streamer.id ? "" : streamer.startDate || "",
+  };
+}
+function draftFingerprint({ name, productIds, stage, startDate, notes }) {
+  return JSON.stringify({ name: String(name || ""),
+    productIds: [...productIds].map(Number).sort((a,b) => a-b),
+    stage: String(stage || ""), startDate: String(startDate || ""), notes: String(notes || "") });
+}
+function snapshot(streamer) {
+  return { id: streamer.id, revision: streamer.revision, values: valuesFromStreamer(streamer) };
+}
+function dirty(model) {
+  return draftFingerprint(model.values) !== draftFingerprint(model.base.values);
+}
+
+export function useStreamerDraft(streamer) {
+  const incoming = snapshot(streamer);
+  const [model, setModel] = useState(() => ({ base: incoming, values: incoming.values }));
+  const current = useRef(model);
+  const commit = (next) => { current.current = next; setModel(next); };
+  const incomingKey = JSON.stringify(incoming);
+  const isDirty = dirty(model);
+  useEffect(() => {
+    const previous = current.current;
+    if (String(previous.base.id) !== String(incoming.id) ||
+        (!dirty(previous) && JSON.stringify(previous.base) !== incomingKey)) {
+      commit({ base: incoming, values: incoming.values });
+    }
+  }, [incomingKey, model.base.revision, isDirty]);
+
+  const change = (field) => (value) => {
+    const previous = current.current;
+    commit({ ...previous, values: { ...previous.values,
+      [field]: typeof value === "function" ? value(previous.values[field]) : value } });
+  };
+  const payload = () => {
+    const { name, productIds, notes, stage, startDate } = current.current.values;
+    return current.current.base.id
+      ? { expectedRevision: current.current.base.revision, name, productIds, notes }
+      : { name, productIds, notes, stage, startDate };
+  };
+  const resetDraft = () => commit({ base: incoming, values: incoming.values });
+  // Only a reviewed version may become the new baseline; keep the chosen draft.
+  const rebaseReviewedVersion = (revision) => {
+    if (String(revision) !== String(incoming.revision) ||
+        String(current.current.base.id) !== String(incoming.id)) return null;
+    commit({ base: incoming, values: current.current.values });
+    return payload();
+  };
+  const markSaved = (saved, submitted) => {
+    if (!saved || String(saved.id) !== String(current.current.base.id)) return false;
+    const base = snapshot(saved);
+    const submittedKey = draftFingerprint(submitted);
+    const unchanged = draftFingerprint(current.current.values) === submittedKey;
+    const values = { ...base.values };
+    // Preserve only fields edited after submission; keep server-normalized values elsewhere.
+    for (const [field, value] of Object.entries(current.current.values)) {
+      if (draftFingerprint({ ...submitted, [field]: value }) !== submittedKey) values[field] = value;
+    }
+    commit({ base, values });
+    return unchanged;
+  };
+  return {
+    ...model.values, setName: change("name"), setProductIds: change("productIds"),
+    setStage: change("stage"), setStartDate: change("startDate"), setNotes: change("notes"),
+    payload, resetDraft, markSaved, rebaseReviewedVersion,
     isDirty,
-    toggleRoom,
+    hasNewerVersion: String(model.base.id) === String(incoming.id) &&
+      String(model.base.revision) !== String(incoming.revision),
+    toggleProduct: (productId) => change("productIds")((ids) => ids.includes(Number(productId))
+      ? ids.filter((id) => id !== Number(productId)) : [...ids, Number(productId)]),
   };
 }

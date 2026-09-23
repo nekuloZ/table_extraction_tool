@@ -4,6 +4,8 @@ const {
   splitHosts,
 } = require("../domain/schedule-parser");
 const { toShanghaiDate } = require("../db");
+const { normalizeStreamerBasicUpdate } = require("../domain/streamer-lifecycle");
+const { normalizeWorkloadQuery, buildStreamerWorkload } = require("../domain/streamer-workload");
 const { CONTROL_SHIFT_ASSIGNMENT } = require("../domain/control-shift");
 const { resolveControlShift } = require("../domain/control-shift-resolver");
 const { isScheduleEntryLocked } = require("../domain/schedule-lock");
@@ -339,7 +341,12 @@ function serializeRoom(row) {
     revision: Number(row.revision ?? 0),
 
     name: String(row.name || ""),
-    productName: String(row.product_name ?? row.productName ?? ""),
+    productId: row.product_id == null && row.productId == null
+      ? null : Number(row.product_id ?? row.productId),
+    // Unmapped rooms retain legacy text for display only, never for eligibility.
+    productName: String(row.product_id != null || row.productId != null
+      ? row.product_label ?? row.productName ?? ""
+      : row.product_name ?? row.productName ?? ""),
     larkChatId: String(row.lark_chat_id || row.larkChatId || ""),
     accountNames,
     accountIds: liveAccounts.map((account) => account.id),
@@ -431,10 +438,12 @@ function normalizeRoomPatch(input) {
       : { name: input };
   const hasName = hasOwn(patch, "name");
   const hasProductName = hasOwn(patch, "productName") || hasOwn(patch, "product_name");
+  const hasProductId = hasOwn(patch, "productId");
   const hasAccountIds = hasOwn(patch, "accountIds") || hasOwn(patch, "account_ids");
   const next = {
     hasName,
     hasProductName,
+    hasProductId,
     hasAccountIds,
   };
   if (hasName) {
@@ -449,6 +458,14 @@ function normalizeRoomPatch(input) {
       hasOwn(patch, "productName") ? patch.productName : patch.product_name
     );
   }
+  if (hasProductId) {
+    if (hasProductName || (patch.productId !== null &&
+      (typeof patch.productId !== "number" || !Number.isSafeInteger(patch.productId) || patch.productId < 1))) {
+      throw scheduleError("请选择有效品 ID，不要同时修改品名称", 400, "STREAMER_INPUT_INVALID");
+    }
+    next.productId = patch.productId;
+    next.expectedRevision = requireStreamerRevision(patch.expectedRevision);
+  }
   if (hasAccountIds) {
     next.accountIds = normalizeLiveAccountIds(
       hasOwn(patch, "accountIds") ? patch.accountIds : patch.account_ids
@@ -460,7 +477,7 @@ function normalizeRoomPatch(input) {
   if (hasOwn(patch, "accountNames") || hasOwn(patch, "account_names")) {
     throw scheduleError("请在账号管理中维护账号，并在直播间设置中选择可用账号");
   }
-  if (!hasName && !hasProductName && !hasAccountIds) {
+  if (!hasName && !hasProductName && !hasProductId && !hasAccountIds) {
     throw scheduleError("请填写直播间名称、品或可用账号");
   }
   return next;
@@ -593,6 +610,9 @@ function normalizeRoomIds(value) {
 }
 
 function serializeStreamer(row) {
+  const products = Array.isArray(row.products)
+    ? row.products.map((product) => ({ id: Number(product.id), name: String(product.name) }))
+    : [];
   const rawCooperationStatus =
     row.cooperation_status || row.cooperationStatus || "full_time";
   const cooperationStatus = normalizeCooperationStatus(rawCooperationStatus);
@@ -603,6 +623,8 @@ function serializeStreamer(row) {
     name: String(row.name || ""),
     roomIds: normalizeRoomIds(row.room_ids ?? row.roomIds),
     roomNames: normalizeRoomNames(row.room_names || row.roomNames),
+    productIds: products.map((product) => product.id),
+    products,
     cooperationStatus: cooperationStatus || "full_time",
     startedOn: normalizeBusinessDate(row.started_on || row.startedOn || ""),
     trialStartedOn: normalizeBusinessDate(
@@ -1107,43 +1129,17 @@ function createScheduleService({
     return entry;
   }
 
-  async function prepareStreamer(input, options = {}) {
-    const streamer = normalizeStreamer(input, options);
-    if (!repository.listRooms) return streamer;
+  function lifecycleActor(employee) {
+    if (!employee || typeof employee.id !== 'string' || !/^[1-9][0-9]*$/.test(employee.id) ||
+        typeof employee.name !== 'string') {
+      throw scheduleError('请重新登录',401,'EMPLOYEE_SESSION_INVALID');
+    }
+    return {id:employee.id,name:employee.name.slice(0,200)};
+  }
 
-    const rooms = await repository.listRooms();
-    const roomsById = new Map(
-      rooms.map((room) => [Number(room.slot_index ?? room.slotIndex), room])
-    );
-    const roomsByName = new Map(
-      rooms.map((room) => [String(room.name || "").trim().toLowerCase(), room])
-    );
-    let roomIds = streamer.roomIds;
-    if (!roomIds.length && streamer.roomNames.length) {
-      const unresolvedNames = [];
-      roomIds = streamer.roomNames.flatMap((roomName) => {
-        const room = roomsByName.get(String(roomName).toLowerCase());
-        if (!room) {
-          unresolvedNames.push(roomName);
-          return [];
-        }
-        return [Number(room.slot_index ?? room.slotIndex)];
-      });
-      if (unresolvedNames.length) {
-        throw scheduleError(`直播间不存在：${unresolvedNames.join("、")}`);
-      }
-    }
-    if (!roomIds.length) {
-      roomIds = [...roomsById.keys()];
-    }
-    roomIds = [...new Set(roomIds)].sort((left, right) => left - right);
-    const invalidRoomIds = roomIds.filter((roomId) => !roomsById.has(roomId));
-    if (invalidRoomIds.length) {
-      throw scheduleError(`直播间标识不存在：${invalidRoomIds.join("、")}`);
-    }
-    streamer.roomIds = roomIds;
-    streamer.roomNames = roomIds.map((roomId) => String(roomsById.get(roomId).name));
-    return streamer;
+  function serializeLifecycleResult(result) {
+    return {...result,streamer:serializeStreamer(result.streamer),
+      affectedEntries:serializeAffectedStreamerEntries(result.affectedEntries)};
   }
 
   function validateStreamerReferences(
@@ -1214,16 +1210,8 @@ function createScheduleService({
     if (!isActive && !isAllowedInactive) {
       throw scheduleError(`主播未录入或未录用/已归档：${snapshot}`, 409, "AMBIGUOUS_IDENTITY");
     }
-    const roomIds = normalizeRoomIds(streamer.room_ids ?? streamer.roomIds);
-    if (
-      !isAllowedInactive &&
-      roomIds.length > 0 &&
-      !roomIds.includes(Number(entry.roomId))
-    ) {
-      throw scheduleError(
-        `主播不属于当前直播间：${snapshot}`
-      );
-    }
+    // Product eligibility is re-read on the transaction client at the write
+    // boundary. Old roomIds must not reject a same-product room before that.
     // 排班的主播身份只由稳定 ID 决定；名称字段全部由服务端派生，
     // 防止陈旧页面把“新名称 + 旧 ID”写成看似成功的错误排班。
     entry.streamerId = Number(streamer.id);
@@ -1483,6 +1471,10 @@ function createScheduleService({
       const update = {};
       if (patch.hasName) update.name = patch.name;
       if (patch.hasProductName) update.productName = patch.productName;
+      if (patch.hasProductId) {
+        update.productId = patch.productId;
+        update.expectedRevision = patch.expectedRevision;
+      }
       if (patch.hasAccountIds) update.accountIds = patch.accountIds;
       const room = repository.updateRoom
         ? await repository.updateRoom(slotIndex, update, {
@@ -1504,6 +1496,26 @@ function createScheduleService({
       return (await repository.listStreamers()).map(serializeStreamer);
     },
 
+    async getStreamerLifecycleDetail(id) {
+      const result=await repository.getStreamerLifecycleDetail(id);
+      const open=result.cooperationPeriods.filter(period=>period.state==='open');
+      return {streamer:serializeStreamer(result.streamer),cooperationPeriods:result.cooperationPeriods,
+        stagePeriods:result.stagePeriods,historyIssues:result.historyIssues,
+        currentCooperationId:open.length===1?open[0].id:null,
+        lifecycleOperations:result.lifecycleOperations.map(operation=>({
+          operationId:operation.operationId,action:operation.action,
+          beforeRevision:Number(operation.beforeRevision),afterRevision:Number(operation.afterRevision),
+          reason:operation.reason,createdAt:operation.createdAt,
+          actor:operation.actor?.type==='employee'?{type:'employee',id:operation.actor.id,name:operation.actor.name}:null,
+        }))};
+    },
+
+    async getStreamerWorkload(id, input) {
+      const query = normalizeWorkloadQuery(id, input);
+      const rows = await repository.readStreamerWorkloadSources(query.streamerId);
+      return buildStreamerWorkload(query, rows, now().toISOString());
+    },
+
     async listStreamerIdentityIssues() {
       if (typeof repository.listStreamerIdentityIssues !== "function") {
         throw scheduleError("当前存储层不支持主播历史身份检查", 503, "IDENTITY_REVIEW_UNAVAILABLE");
@@ -1517,11 +1529,15 @@ function createScheduleService({
       return CONTROL_OPERATOR_OPTIONS;
     },
 
-    async createStreamer(input) {
-      const streamer = await prepareStreamer(input);
-      const existing = await repository.findStreamerByName(streamer.name);
-      if (existing) throw scheduleError("主播名称已存在");
-      return serializeStreamer(await repository.createStreamer(streamer));
+    // Employee comes only from the server authentication middleware, never input.
+    async transitionStreamerLifecycle(id, input, {employee} = {}) {
+      return serializeLifecycleResult(await repository.transitionStreamerLifecycle(id,input,{
+        futureFrom:now(),actor:lifecycleActor(employee),
+      }));
+    },
+
+    async createStreamer(input, {employee} = {}) {
+      return serializeLifecycleResult(await repository.createStreamer(input,{actor:lifecycleActor(employee)}));
     },
 
     async updateStreamer(id, input) {
@@ -1537,23 +1553,14 @@ function createScheduleService({
           "REVISION_CONFLICT"
         );
       }
-      if (hasOwn(input, "isActive")) {
-        throw scheduleError(
-          "主播归档状态请使用独立归档或恢复操作",
-          400,
-          "STREAMER_LIFECYCLE_COMMAND_REQUIRED"
-        );
-      }
-      const streamer = await prepareStreamer(input, {
-        defaultActive: Boolean(existing.is_active ?? existing.isActive),
-      });
+      const streamer = normalizeStreamerBasicUpdate(input, serializeStreamer(existing));
       const duplicate = await repository.findStreamerByName(streamer.name);
       if (duplicate && Number(duplicate.id) !== Number(id)) {
         throw scheduleError("主播名称已存在");
       }
       const updated = await repository.updateStreamer(
         id,
-        streamer,
+        input, // Preserve supplied compatibility fields for the locked recheck.
         expectedRevision,
         { futureFrom: now() }
       );
@@ -1567,65 +1574,21 @@ function createScheduleService({
       return serializeStreamer(updated);
     },
 
-    async archiveStreamer(id, input = {}) {
-      const expectedRevision = requireStreamerRevision(
-        input?.expectedRevision ?? input?.revision
-      );
-      if (typeof repository.archiveStreamer !== "function") {
-        throw scheduleError("当前存储层不支持主播归档", 503, "STREAMER_ARCHIVE_UNAVAILABLE");
-      }
-      const result = await repository.archiveStreamer(id, expectedRevision, {
-        futureFrom: now(),
-      });
-      if (!result) {
-        throw scheduleError(
-          "主播档案已被其他人更新，请刷新后重试",
-          409,
-          "REVISION_CONFLICT"
-        );
-      }
-      return {
-        streamer: serializeStreamer(result.streamer),
-        affectedEntries: serializeAffectedStreamerEntries(result.affectedEntries),
-      };
+    async archiveStreamer(id, input, {employee} = {}) {
+      return serializeLifecycleResult(await repository.archiveStreamer(id,input,{
+        futureFrom:now(),actor:lifecycleActor(employee),
+      }));
     },
 
-    async previewArchiveStreamer(id) {
-      if (typeof repository.previewArchiveStreamer !== "function") {
-        throw scheduleError(
-          "当前存储层不支持主播归档预览",
-          503,
-          "STREAMER_ARCHIVE_UNAVAILABLE"
-        );
-      }
-      const result = await repository.previewArchiveStreamer(id, {
-        futureFrom: now(),
-      });
-      if (!result) {
-        throw scheduleError("主播档案不存在", 404, "STREAMER_NOT_FOUND");
-      }
-      return {
-        streamer: serializeStreamer(result.streamer),
-        affectedEntries: serializeAffectedStreamerEntries(result.affectedEntries),
-      };
+    async previewArchiveStreamer(id, input) {
+      const result=await repository.previewArchiveStreamer(id,input,{futureFrom:now()});
+      return {...result,affectedEntries:serializeAffectedStreamerEntries(result.affectedEntries)};
     },
 
-    async restoreStreamer(id, input = {}) {
-      const expectedRevision = requireStreamerRevision(
-        input?.expectedRevision ?? input?.revision
-      );
-      if (typeof repository.restoreStreamer !== "function") {
-        throw scheduleError("当前存储层不支持主播恢复", 503, "STREAMER_ARCHIVE_UNAVAILABLE");
-      }
-      const restored = await repository.restoreStreamer(id, expectedRevision);
-      if (!restored) {
-        throw scheduleError(
-          "主播档案已被其他人更新，请刷新后重试",
-          409,
-          "REVISION_CONFLICT"
-        );
-      }
-      return { streamer: serializeStreamer(restored) };
+    async restoreStreamer(id, input, {employee} = {}) {
+      return serializeLifecycleResult(await repository.restoreStreamer(id,input,{
+        futureFrom:now(),actor:lifecycleActor(employee),
+      }));
     },
 
     async removeStreamer(id, input = {}) {

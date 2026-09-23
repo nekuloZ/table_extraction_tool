@@ -4,7 +4,7 @@ async function loadScheduleReadinessContext(
 ) {
   const roomResult = await client.query(
     `
-      SELECT slot_index, name, lark_chat_id, account_names, revision
+      SELECT slot_index, name, lark_chat_id, account_names, revision, product_id
       FROM schedule_rooms
       WHERE slot_index = $1
       LIMIT 1
@@ -24,7 +24,15 @@ async function loadScheduleReadinessContext(
         rooms.name AS room_name,
         streamer.id AS streamer_id_resolved,
         streamer.is_active AS streamer_is_active,
-        streamer.room_ids AS streamer_room_ids
+        streamer.room_ids AS streamer_room_ids,
+        streamer.cooperation_status AS streamer_cooperation_status,
+        rooms.product_id AS room_product_id,
+        ARRAY(
+          SELECT assignment.product_id
+          FROM schedule_streamer_products assignment
+          WHERE assignment.streamer_id = streamer.id
+          ORDER BY assignment.product_id
+        ) AS streamer_product_ids
       FROM schedule_entries entries
       JOIN schedule_rooms rooms ON rooms.slot_index = entries.room_id
       LEFT JOIN schedule_streamers streamer ON streamer.id = entries.streamer_id

@@ -659,7 +659,8 @@ test("排班页以发送配置汇总 record-first 发送，确认版本后只在
   assert.match(scheduleShareRecordsDrawer, /确认发起撤回/);
   assert.match(scheduleShareRecordsDrawer, /confirmedMessagePresent/);
   assert.match(scheduleShareRecordsDrawer, /发送群已脱敏/);
-  assert.match(scheduleRoomSettingsHook, /activeRoomRecord\.slotIndex/);
+  assert.match(scheduleRoomSettingsHook, /baseline\.current\.roomId/);
+  assert.match(scheduleRoomSettingsHook, /roomSettingsDraft\(activeRoomRecord\)/);
   assert.match(scheduleShareDialog, /创建发送记录…/);
   assert.doesNotMatch(view, /onClick=\{handleShareDaySchedule\}/);
   assert.doesNotMatch(view, /setShareDate\(selectedDate\)/);
@@ -814,9 +815,9 @@ test("排班使用统一直播间和主播字典，并移除整周复制入口",
 test("排班编辑器按单主播、账号选项和跨日结束归属约束输入", () => {
   assert.match(shiftEditor, /ShiftTimeSection/);
   assert.match(shiftEditor, /ShiftAccountSection/);
-  assert.match(shiftEditorSections, /主播（当前直播间）/);
+  assert.match(shiftEditorSections, /主播（与直播间同品）/);
   assert.match(shiftEditor, /selectHost/);
-  assert.match(shiftEditor, /filterStreamersForRoom/);
+  assert.match(shiftEditor, /filterScheduleStreamers/);
   assert.match(shiftEditor, /handleRoomChange/);
   assert.doesNotMatch(shiftEditorSections, /isStreamerInRoom/);
   assert.doesNotMatch(shiftEditorSections, /streamer\.isActive\s*&&/);

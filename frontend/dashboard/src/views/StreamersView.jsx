@@ -20,7 +20,10 @@ import {
 import {
   StreamerSelectionList,
 } from "@/streamers/components/StreamerRosterList";
+import { useStreamerCreation, useStreamerRequest } from "@/streamers/hooks/useStreamerCreation";
+import { createLifecycleWriter, readLifecycleDetail, previewLifecycleEnd } from "@/streamers/lib/lifecycle-client";
 import { StreamerEditDrawer } from "@/streamers/components/StreamerEditDrawer";
+import { streamerDetailHref } from "@/streamers/lib/detail-link";
 
 function identityIssueSummary(issue, streamers) {
   const candidates = (issue.candidateStreamerIds || [])
@@ -36,7 +39,11 @@ export function StreamersView() {
   const location = useLocation();
   const navigate = useNavigate();
   const restoredContext = new URLSearchParams(location.search);
-  const [rooms, setRooms] = useState([]);
+  const [products, setProducts] = useState([]);
+  const creation = useStreamerCreation(api);
+  const createPending = creation.pending;
+  const lifecycle = useStreamerRequest(api, { scope: "lifecycle", createWriter: createLifecycleWriter });
+  const [lifecycleEditing, setLifecycleEditing] = useState(false);
   const [streamers, setStreamers] = useState([]);
   const [identityIssues, setIdentityIssues] = useState([]);
   const [identityIssuesOpen, setIdentityIssuesOpen] = useState(false);
@@ -45,8 +52,8 @@ export function StreamersView() {
   const [dataMayBeStale, setDataMayBeStale] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const rosterHeadingRef = useRef(null);
-  const [roomFilter, setRoomFilter] = useState(
-    () => restoredContext.get("room") || ""
+  const [productFilter, setProductFilter] = useState(
+    () => restoredContext.get("productId") || ""
   );
   const [rosterFilter, setRosterFilter] = useState(
     () => restoredContext.get("scope") || "hired"
@@ -68,26 +75,31 @@ export function StreamersView() {
   const [discardRequest, setDiscardRequest] = useState(0);
   const restoredScrollY = Number(restoredContext.get("scrollY")) || 0;
 
+  useEffect(() => {
+    if (createPending) setEditingStreamerId("new");
+  }, [createPending?.requestId, creation.ownerKey]);
+
+  useEffect(() => {
+    if (lifecycle.pending && !createPending) setEditingStreamerId(String(lifecycle.pending.body.streamerId));
+  }, [lifecycle.pending?.requestId, lifecycle.ownerKey, createPending?.requestId]);
+
   const load = async ({ preserveFeedback = false } = {}) => {
     setLoading(true);
     try {
-      const [roomsResult, streamersResult, identityIssuesResult] = await Promise.all([
-        api.get("/api/schedules/rooms"),
+      const [streamersResult, identityIssuesResult, productsResult] = await Promise.all([
         api.get("/api/schedules/streamers"),
         api.get("/api/schedules/streamers/identity-issues").catch((error) => ({
           data: [],
           error,
         })),
+        api.get("/api/schedules/operating-products"),
       ]);
-      const nextRooms = roomsResult.data || [];
-      setRooms(nextRooms);
+      if (!Array.isArray(productsResult.data)) throw new Error("经营品读取结果无效，请重试。");
+      setProducts(productsResult.data);
       setStreamers(streamersResult.data || []);
       setIdentityIssues(identityIssuesResult.data || []);
       setHasLoaded(true);
       setDataMayBeStale(false);
-      setRoomFilter((prev) =>
-        prev && nextRooms.some((room) => room.name === prev) ? prev : ""
-      );
       if (identityIssuesResult.error) {
         setFeedback(streamerRecovery(identityIssuesResult.error));
       } else if (!preserveFeedback) {
@@ -102,6 +114,13 @@ export function StreamersView() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!createPending && !lifecycle.pending && !lifecycleEditing) return;
+    const warn = event => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [createPending, lifecycle.pending, lifecycleEditing]);
 
   useEffect(() => {
     load();
@@ -122,8 +141,8 @@ export function StreamersView() {
   }, []);
 
   const { hiredCount, attentionCount, archivedCount } = useMemo(
-    () => buildStreamerRosterStats(streamers),
-    [streamers]
+    () => buildStreamerRosterStats(streamers, products),
+    [streamers, products]
   );
   const rosterFilterOptions = useMemo(
     () => [
@@ -149,7 +168,7 @@ export function StreamersView() {
     ];
   }, [streamers]);
   const hasFilters = hasStreamerRosterFilters({
-    roomFilter,
+    productFilter,
     query,
     rosterFilter,
     stageFilter,
@@ -157,14 +176,16 @@ export function StreamersView() {
 
   const sortedStreamers = useMemo(() => {
     return filterAndSortStreamers(streamers, {
-      roomFilter,
+      productFilter,
       rosterFilter,
       stageFilter,
       query,
+      products,
     });
-  }, [streamers, roomFilter, rosterFilter, stageFilter, query]);
+  }, [streamers, products, productFilter, rosterFilter, stageFilter, query]);
 
   useEffect(() => {
+    if (!hasLoaded || lifecycle.pending || lifecycleEditing) return;
     setEditingStreamerId((currentId) => {
       if (currentId === "new") return currentId;
       const currentVisible = sortedStreamers.some(
@@ -176,7 +197,7 @@ export function StreamersView() {
           ? streamerId(sortedStreamers[0])
           : null;
     });
-  }, [sortedStreamers]);
+  }, [hasLoaded, sortedStreamers, lifecycle.pending, lifecycleEditing]);
 
   const editingStreamer = useMemo(
     () =>
@@ -190,7 +211,7 @@ export function StreamersView() {
 
   const detailHref = (streamer) => {
     const context = new URLSearchParams();
-    if (roomFilter) context.set("room", roomFilter);
+    if (productFilter) context.set("productId", productFilter);
     if (rosterFilter) context.set("scope", rosterFilter);
     if (stageFilter) context.set("stage", stageFilter);
     if (query) context.set("query", query);
@@ -199,10 +220,18 @@ export function StreamersView() {
       context.set("scrollY", String(Math.round(window.scrollY)));
     }
     const returnTo = `/streamers?${context.toString()}`;
-    return `/streamers/${encodeURIComponent(streamer.name)}?returnTo=${encodeURIComponent(returnTo)}`;
+    return streamerDetailHref(streamerId(streamer), returnTo);
   };
 
   const guardDraftNavigation = (next) => {
+    if (lifecycle.pending || lifecycleEditing) {
+      setFeedback({ mode: "warning", message: "请先完成或取消当前生命周期操作；结果未知时须核对原请求。" });
+      return;
+    }
+    if (createPending) {
+      setFeedback({ mode: "warning", message: "创建结果尚未核对，请在原表单再次保存以核对原请求，不要重复新增。" });
+      return;
+    }
     if (!draftIsDirty) {
       next();
       return;
@@ -231,7 +260,7 @@ export function StreamersView() {
   };
 
   const applyClearFilters = () => {
-    setRoomFilter("");
+    setProductFilter("");
     setRosterFilter("hired");
     setStageFilter("");
     setQuery("");
@@ -240,20 +269,16 @@ export function StreamersView() {
   const clearFilters = () => guardDraftNavigation(applyClearFilters);
 
   const handleCreate = async (payload) => {
-    if (!payload?.name?.trim() || !payload?.roomIds?.length) return null;
     try {
-      const result = await api.post("/api/schedules/streamers", {
-        ...payload,
-        name: payload.name.trim(),
-      });
-      setStreamers((prev) => [...prev, result.data]);
-      setEditingStreamerId(streamerId(result.data));
-      setRoomFilter("");
-      setRosterFilter("hired");
+      const result = await creation.submit(payload);
+      setStreamers(result.streamers);
+      setEditingStreamerId(streamerId(result.streamer));
+      setProductFilter("");
+      setRosterFilter(result.streamer.isActive ? "hired" : "archived");
       setStageFilter("");
       setQuery("");
-      setFeedback({ message: `已新增主播“${result.data.name}”`, mode: "success" });
-      return result.data;
+      setFeedback({ message: `已核对主播“${result.streamer.name}”的当前档案`, mode: "success" });
+      return result.streamer;
     } catch (err) {
       const recovery = streamerRecovery(err);
       if (recovery.code !== "STREAMER_ROOM_IN_USE") {
@@ -312,61 +337,14 @@ export function StreamersView() {
     }
   };
 
-  const handleArchive = async (streamer) => {
-    try {
-      const result = await api.post(`/api/schedules/streamers/${streamer.id}/archive`, {
-        expectedRevision: streamer.revision,
-      });
-      const affectedEntries = Array.isArray(result.data?.affectedEntries)
-        ? result.data.affectedEntries
-        : [];
-      setStreamers((prev) =>
-        prev.map((item) => (item.id === streamer.id ? result.data.streamer : item))
-      );
-      setFeedback({
-        mode: "success",
-        message: affectedEntries.length
-          ? `已归档“${streamer.name}”；${affectedEntries.length} 条未来排班已标记为“主播已归档”，等待恢复或重新排班。`
-          : `已归档“${streamer.name}”，不会再进入新排班候选。`,
-      });
-      return true;
-    } catch (err) {
-      setFeedback(streamerRecovery(err));
-      return false;
-    }
+  const handleLifecycle = async (body) => {
+    const result = await lifecycle.submit(body);
+    setStreamers(previous => previous.map(row => Number(row.id) === Number(result.streamer.id) ? result.streamer : row));
+    setFeedback({ mode: "success", message: "生命周期操作已核对，已读取当前档案；历史与未来排班保留。" });
+    return result.streamer;
   };
-
-  const handleArchivePreview = async (streamer) => {
-    try {
-      const result = await api.get(
-        `/api/schedules/streamers/${streamer.id}/archive-preview`
-      );
-      return result.data;
-    } catch (err) {
-      const recovery = streamerRecovery(err);
-      setFeedback(recovery);
-      throw new Error(recovery.message);
-    }
-  };
-
-  const handleRestore = async (streamer) => {
-    try {
-      const result = await api.post(`/api/schedules/streamers/${streamer.id}/restore`, {
-        expectedRevision: streamer.revision,
-      });
-      setStreamers((prev) =>
-        prev.map((item) => (item.id === streamer.id ? result.data.streamer : item))
-      );
-      setFeedback({
-        mode: "success",
-        message: `已恢复“${streamer.name}”到录用池；历史排班保持不变。`,
-      });
-      return true;
-    } catch (err) {
-      setFeedback(streamerRecovery(err));
-      return false;
-    }
-  };
+  const handleLifecycleDetail = streamer => readLifecycleDetail(api, streamer.id);
+  const handleArchivePreview = body => previewLifecycleEnd(api, body);
 
   const handleRecoveryRefresh = async () => {
     const result = await load({ preserveFeedback: true });
@@ -394,6 +372,15 @@ export function StreamersView() {
 
   return (
     <Layout pendingMessages={pendingMessages}>
+    {!creation.ready ? (
+      <section role="status" className="mb-3 rounded-lg border border-ed-warning/35 bg-ed-warning-soft px-4 py-3 text-sm text-ed-ink">
+        <p>{creation.error || "正在核对创建请求所属员工，新增操作暂不可用。"}</p>
+        {creation.error ? <div className="mt-2 flex flex-wrap gap-3">
+          <button type="button" onClick={() => creation.refresh()} className="min-h-11 rounded-md border border-ed-border px-3">重试核对创建请求</button>
+          <a href="/login?returnPath=%2Fstreamers" className="inline-flex min-h-11 items-center underline">登录与退出</a>
+        </div> : null}
+      </section>
+    ) : null}
     <div className="mx-auto max-w-screen-2xl space-y-4 xl:h-[calc(100dvh-2.5rem)] xl:space-y-0 xl:overflow-hidden xl:rounded-[0.75rem] xl:border xl:border-ed-border xl:bg-ed-surface">
         <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between xl:hidden">
           <div>
@@ -402,7 +389,7 @@ export function StreamersView() {
             </p>
             <h1 className="mt-1 text-2xl font-bold text-ed-ink">主播管理</h1>
             <p className="mt-1 text-sm text-ed-ink-soft">
-              维护主播录用状态、合作阶段、可排班直播间和试播记录；归档主播不会进入排班候选。
+              维护主播录用状态、合作阶段、归属品和试播记录；归档主播不会进入排班候选。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -420,7 +407,7 @@ export function StreamersView() {
               type="button"
               onClick={() => guardDraftNavigation(() => setEditingStreamerId("new"))}
               aria-expanded={isCreatingStreamer}
-              disabled={!hasLoaded || dataMayBeStale}
+              disabled={!hasLoaded || dataMayBeStale || !creation.ready}
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-ed-primary px-3 text-sm font-semibold text-ed-surface shadow-sm transition hover:opacity-90"
             >
               <Plus className="h-4 w-4" />
@@ -429,12 +416,20 @@ export function StreamersView() {
           </div>
         </header>
 
+        {lifecycle.pending && (!editingStreamer || Number(editingStreamer.id) !== lifecycle.pending.body.streamerId) ? (
+          <section role="alert" className="break-all border border-ed-warning/35 bg-ed-warning-soft p-3 text-sm">
+            <p>主播 #{lifecycle.pending.body.streamerId} 的生命周期请求尚未核清；当前列表无法定位原档案，不能改绑其他主播。</p>
+            <p>请求编号：{lifecycle.pending.requestId}</p>
+            <button type="button" disabled={!lifecycle.ready || Boolean(createPending)} className="min-h-11 underline" onClick={() => handleLifecycle(lifecycle.pending.body).catch(error => setFeedback(streamerRecovery(error)))}>核对原生命周期请求</button>
+          </section>
+        ) : null}
+
         <div className="grid gap-4 xl:h-full xl:grid-cols-[12rem_minmax(0,1fr)_21rem] xl:gap-0">
           <aside className="space-y-4 xl:h-full xl:space-y-0 xl:overflow-y-auto xl:border-r xl:border-ed-border xl:p-4">
           <section className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none">
           <div className="space-y-4">
             <label className="relative block xl:hidden">
-              <span className="sr-only">搜索主播、直播间、录用状态或备注</span>
+              <span className="sr-only">搜索主播、经营品、录用状态或备注</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ed-muted" />
               <input
                 type="search"
@@ -442,7 +437,7 @@ export function StreamersView() {
                   onChange={(event) =>
                     guardDraftNavigation(() => setQuery(event.target.value))
                   }
-                placeholder="搜索主播、直播间、状态或备注"
+                placeholder="搜索主播、经营品、状态或备注"
                 className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface pl-9 pr-3 text-sm text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
               />
             </label>
@@ -469,20 +464,26 @@ export function StreamersView() {
                   ariaLabel="按合作阶段筛选"
                 />
               </FilterGroup>
-              <FilterGroup label="直播间" verticalAtWide>
+              {restoredContext.has("room") && !restoredContext.has("productId") ? (
+                <p role="status" className="text-xs text-ed-warning">直播间筛选不再使用，请按经营品重新选择。</p>
+              ) : null}
+              <FilterGroup label="经营品" verticalAtWide>
                 <FilterButton
-                  active={!roomFilter}
-                      onClick={() => guardDraftNavigation(() => setRoomFilter(""))}
+                  active={!productFilter}
+                      onClick={() => guardDraftNavigation(() => setProductFilter(""))}
                   label="全部"
                 />
-                {rooms.map((room) => (
+                {productFilter && !products.some(product => String(product.id) === productFilter) ? (
+                  <p role="status" className="text-xs text-ed-warning">筛选品 #{productFilter} 不在当前字典中；范围已保留，请重新选择或清除筛选。</p>
+                ) : null}
+                {products.map((product) => (
                   <FilterButton
-                    key={room.slotIndex}
-                    active={roomFilter === room.name}
+                    key={product.id}
+                    active={productFilter === String(product.id)}
                         onClick={() =>
-                          guardDraftNavigation(() => setRoomFilter(room.name))
+                          guardDraftNavigation(() => setProductFilter(String(product.id)))
                         }
-                    label={room.name}
+                    label={product.name}
                   />
                 ))}
               </FilterGroup>
@@ -521,7 +522,7 @@ export function StreamersView() {
           <div className="xl:border-b xl:border-ed-border xl:p-4">
           <div className="hidden xl:flex items-center gap-2">
             <label className="relative min-w-0 flex-1">
-              <span className="sr-only">搜索主播、直播间、录用状态或备注</span>
+              <span className="sr-only">搜索主播、经营品、录用状态或备注</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ed-muted" />
               <input
                 type="search"
@@ -529,7 +530,7 @@ export function StreamersView() {
                 onChange={(event) =>
                   guardDraftNavigation(() => setQuery(event.target.value))
                 }
-                placeholder="搜索主播、直播间或备注"
+                placeholder="搜索主播、经营品或备注"
                 className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface pl-9 pr-3 text-sm text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
               />
             </label>
@@ -548,7 +549,7 @@ export function StreamersView() {
               onClick={() => guardDraftNavigation(() => setEditingStreamerId("new"))}
               aria-label="新增主播"
               aria-expanded={isCreatingStreamer}
-              disabled={!hasLoaded || dataMayBeStale}
+              disabled={!hasLoaded || dataMayBeStale || !creation.ready}
               className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-ed-primary text-ed-surface shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:bg-ed-muted"
             >
               <Plus className="h-4 w-4" />
@@ -621,11 +622,11 @@ export function StreamersView() {
             <div className="rounded-lg border border-dashed border-ed-border bg-ed-surface p-8 text-center text-sm">
               <strong className="mb-1 block text-ed-ink">还没有主播档案</strong>
               <span className="block text-ed-muted">
-                新建第一位主播后，即可维护合作阶段和可排班直播间。
+                新建第一位主播后，即可维护合作阶段和归属品。
               </span>
               <button
                 type="button"
-                  disabled={dataMayBeStale}
+                  disabled={dataMayBeStale || !creation.ready}
                   onClick={() =>
                     guardDraftNavigation(() => setEditingStreamerId("new"))
                     }
@@ -653,7 +654,7 @@ export function StreamersView() {
               ) : (
                 <StreamerSelectionList
                   streamers={sortedStreamers}
-                  rooms={rooms}
+                  products={products}
                   selectedId={editingStreamerId}
                   workbench
                   onSelect={(streamer) =>
@@ -663,23 +664,30 @@ export function StreamersView() {
               )}
           </div>
             </section>
-            <section className="hidden xl:min-h-0 xl:border-l xl:border-ed-border xl:block">
+            <section className="xl:min-h-0 xl:border-l xl:border-ed-border">
               {editingStreamer || isCreatingStreamer ? (
                 <StreamerEditDrawer
+                  key={creation.ownerKey + ":" + lifecycle.ownerKey}
                   streamer={editingStreamer}
-                  rooms={rooms}
+                  products={products}
+                  createPending={createPending}
+                  createBlocked={!creation.ready}
+                  onRetryCreation={creation.refresh}
+                  creationError={creation.error}
                   onClose={() => setEditingStreamerId(null)}
                   isNew={isCreatingStreamer}
                   onCreate={handleCreate}
                   onUpdate={handleUpdate}
                   onDelete={handleDelete}
-                  onArchive={handleArchive}
+                  onLifecycle={handleLifecycle}
+                  onLifecycleDetail={handleLifecycleDetail}
                   onArchivePreview={handleArchivePreview}
-                  onRestore={handleRestore}
+                  lifecycle={lifecycle}
+                  onLifecycleEditingChange={setLifecycleEditing}
                   onResolveRoomInUse={handleResolveRoomInUse}
                   onRefresh={handleRecoveryRefresh}
                   fallbackFocusRef={rosterHeadingRef}
-                  embedded
+                  embedded={isWideScreen}
                   detailHref={editingStreamer ? detailHref(editingStreamer) : ""}
                   onDirtyChange={setDraftIsDirty}
                   saveRequest={saveRequest}
@@ -695,29 +703,6 @@ export function StreamersView() {
             </section>
             </div>
       </div>
-          {!isWideScreen && (editingStreamer || isCreatingStreamer) ? (
-        <StreamerEditDrawer
-          streamer={editingStreamer}
-          rooms={rooms}
-          onClose={() => setEditingStreamerId(null)}
-          isNew={isCreatingStreamer}
-          onCreate={handleCreate}
-          onUpdate={handleUpdate}
-          onDelete={handleDelete}
-          onArchive={handleArchive}
-          onArchivePreview={handleArchivePreview}
-          onRestore={handleRestore}
-          onResolveRoomInUse={handleResolveRoomInUse}
-              onRefresh={handleRecoveryRefresh}
-              fallbackFocusRef={rosterHeadingRef}
-              detailHref={editingStreamer ? detailHref(editingStreamer) : ""}
-              onDirtyChange={setDraftIsDirty}
-              saveRequest={saveRequest}
-              discardRequest={discardRequest}
-              onSaveComplete={completePendingNavigation}
-              writesBlocked={dataMayBeStale}
-            />
-          ) : null}
           {navigationPromptOpen ? (
             <div className="fixed inset-0 z-[60] flex items-end bg-ed-ink/30 p-4 sm:items-center sm:justify-center">
               <section

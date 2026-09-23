@@ -14,6 +14,13 @@
 
 ## 2. 成熟组件
 
+### 主播历史更正（2026-09-24，本地，未部署）
+
+- `streamers/components/StreamerHistoryCorrection.jsx` 是原 `StreamerEditDrawer` 内的展示组件，不含网络、认证或保存逻辑，不另建表单。
+- `history-correction.js` 生成稳定段 ID 的最小 patch、前后差异和显式逐字段核对；值与基准版本成对固定，不自动调整相邻日期。
+- 继续复用现有 lifecycle writer、员工恢复检查、请求备份与回执后读回。未知结果仅展示不可变原请求，不从当前值伪造保存前值。
+- 现有字段行无法表达合作段/阶段两层差异，因此只在本模块增加薄展示层；不把人事规则提为通用全局编辑框架。
+
 ### `DataSheetDomainTabs`
 
 路径：`frontend/dashboard/src/sheets/DataSheetDomainTabs.jsx`

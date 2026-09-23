@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { api } from "@/api";
 import { inputToMinute, minuteLabel, shanghaiDate } from "@/lib/date";
 import { scheduleRecovery } from "@/lib/api-recovery";
-import { filterStreamersForRoom } from "@/lib/streamers";
+import { filterScheduleStreamers, scheduleSelectionState } from "@/schedule/productEligibility";
 import {
   ShiftAccountSection,
   ShiftDateRoomSection,
@@ -214,6 +214,7 @@ export function ShiftEditor({
   const [leavePromptOpen, setLeavePromptOpen] = useState(false);
   const [conflictReview, setConflictReview] = useState(null);
   const initialDraftRef = useRef(null);
+  const initialPlacementRef = useRef(null);
   const isNew = !form.id;
   const isCorrection = !isNew && Boolean(form.isLocked);
 
@@ -233,11 +234,12 @@ export function ShiftEditor({
           roomName: activeRoom,
         };
       setForm(nextForm);
+      initialPlacementRef.current = nextForm;
       initialDraftRef.current = draftFingerprint(nextForm);
       setLeavePromptOpen(false);
       setConflictReview(null);
     }
-  }, [isOpen, shift, activeRoom, selectedDate, rooms]);
+  }, [isOpen, shift?.id, activeRoom, selectedDate]);
 
   useEffect(() => {
     if (!isOpen || !shift?.id || !shift?.isLocked) {
@@ -310,7 +312,8 @@ export function ShiftEditor({
   };
 
   const handleRoomChange = (value) => {
-    const eligibleStreamers = filterStreamersForRoom(streamers, value);
+    const selectedRoom = rooms.find(room => room.name === value);
+    const eligibleStreamers = filterScheduleStreamers(streamers, selectedRoom);
     setForm((prev) => {
       const selectedStreamer = eligibleStreamers.find(
         (streamer) => Number(streamer.id) === Number(prev.streamerId)
@@ -318,6 +321,7 @@ export function ShiftEditor({
       return {
         ...prev,
         roomName: value,
+        roomId: selectedRoom?.slotIndex ?? null,
         hostNames: selectedStreamer ? [selectedStreamer.name] : [],
         streamerId: selectedStreamer ? selectedStreamer.id : null,
         hostNameSnapshot: selectedStreamer ? selectedStreamer.name : "",
@@ -345,6 +349,10 @@ export function ShiftEditor({
     const firstError = Object.values(nextErrors).find(Boolean);
     if (firstError) {
       setError(firstError);
+      return;
+    }
+    if (selection.error) {
+      setError(selection.error);
       return;
     }
     if (timeConflictError) {
@@ -406,7 +414,10 @@ export function ShiftEditor({
     }
   };
 
-  const activeStreamers = filterStreamersForRoom(streamers, form.roomName);
+  const selection = scheduleSelectionState({
+    form, initial: initialPlacementRef.current, rooms, streamers,
+  });
+  const activeStreamers = selection.candidates;
   const endDayValue = Number(form.endMinute) >= 1440 ? "next" : "same";
   const activeRoomAccountOptions = accountOptionsForRoom(
     rooms,
@@ -443,6 +454,7 @@ export function ShiftEditor({
     (field) => !conflictReview?.resolved?.[field.key]
   ).length;
   const hasValidationError =
+    Boolean(selection.error) ||
     Object.values(validationErrors).some(Boolean) ||
     Boolean(timeConflictError) ||
     conflictReview?.status === "needs_refresh" ||
@@ -650,8 +662,11 @@ export function ShiftEditor({
 
           <ShiftStreamerSection
             activeStreamers={activeStreamers}
-            selectedHostNames={form.hostNames}
-            validationError={validationErrors.hostNames}
+            selectedStreamerId={form.streamerId}
+            retainedLabel={selection.retainedLabel}
+            unchangedPlacement={selection.unchanged}
+            roomHasProduct={Boolean(selection.room?.productId)}
+            validationError={selection.error || validationErrors.hostNames}
             onSelectHost={selectHost}
           />
 
