@@ -2,7 +2,8 @@ const { AuthError, normalizeIdentity, assertActiveMember } = require('../domain/
 
 const API = 'https://open.feishu.cn/open-apis/';
 const AUTHORIZE = 'https://accounts.feishu.cn/open-apis/authen/v1/authorize';
-const TOKEN = 'https://accounts.feishu.cn/oauth/v3/token';
+// v3 returned 20049 for valid S256 grants in production; use Feishu's v2 endpoint without retrying one-use codes.
+const TOKEN = 'https://open.feishu.cn/open-apis/authen/v2/oauth/token';
 const MAX_BYTES = 1024 * 1024;
 const opaque = value => typeof value === 'string' && value.length > 0 && value.length <= 8192 && !/[\s\x00-\x1f\x7f]/.test(value);
 const unavailable = () => new AuthError('EMPLOYEE_PROVIDER_UNAVAILABLE', 503);
@@ -107,7 +108,8 @@ function createFeishuAuthClient({ appId, appSecret, tenantKey, publicBaseUrl, al
         method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' },
         body: JSON.stringify({ grant_type: 'authorization_code', client_id: appId, client_secret: appSecret, code, redirect_uri: callback, code_verifier: verifier }),
       }, 'exchange');
-      if (!opaque(token.access_token) || token.token_type !== 'Bearer' || !Number.isSafeInteger(token.expires_in) || token.expires_in <= 0) throw unavailable();
+      if (!opaque(token.access_token) || (token.token_type !== undefined && token.token_type !== 'Bearer') ||
+          !Number.isSafeInteger(token.expires_in) || token.expires_in <= 0) throw unavailable();
       const info = await request(API + 'authen/v1/user_info', { method: 'GET', headers: { Authorization: `Bearer ${token.access_token}` } }, 'identity');
       const identity = normalizeIdentity(info.data, { appId, tenantKey });
       const status = await verifyMember(identity.openId);

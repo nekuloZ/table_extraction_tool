@@ -38,7 +38,7 @@ test('actual client/domain chain returns verified identity but no tokens', async
   const { client, requests } = fixture([token(), identity, appToken(), member], { now: () => 1000000 });
   const args = exchange();
   assert.deepEqual(await client.authenticate(args), { identity: { appId: 'cli_test', tenantKey: 'company', openId: 'ou_1', name: '员工' }, verifiedAt: 1000000 });
-  assert.equal(requests[0].url, 'https://accounts.feishu.cn/oauth/v3/token');
+  assert.equal(requests[0].url, 'https://open.feishu.cn/open-apis/authen/v2/oauth/token');
   assert.equal(requests[0].headers['Content-Type'], 'application/json; charset=utf-8');
   const body = JSON.parse(requests[0].body);
   assert.equal(body.code_verifier, args.verifier);
@@ -110,11 +110,18 @@ test('timeouts and oversized responses are bounded and sanitized', async () => {
 });
 
 test('malformed token responses stop before identity lookup', async () => {
-  for (const patch of [{ access_token: '' }, { access_token: 'header\ninjection' }, { expires_in: 0 }, { expires_in: '3600' }, { token_type: undefined }, { token_type: 'unknown' }]) {
+  for (const patch of [{ access_token: '' }, { access_token: 'header\ninjection' }, { expires_in: 0 }, { expires_in: '3600' }, { token_type: 'unknown' }]) {
     const { client, requests } = fixture([{ ...token(), ...patch }]);
     await assert.rejects(client.authenticate(exchange()), errorCode('EMPLOYEE_PROVIDER_UNAVAILABLE', 503));
     assert.equal(requests.length, 1);
   }
+});
+test('v2 token response without token_type is accepted only after member verification', async () => {
+  const { client, requests } = fixture([{ ...token(), token_type: undefined }, identity, appToken(), member]);
+  const result = await client.authenticate(exchange());
+  assert.equal(result.identity.openId, 'ou_1');
+  assert.equal(requests.length, 4);
+  assert.equal(requests[0].url, 'https://open.feishu.cn/open-apis/authen/v2/oauth/token');
 });
 test('expired code is rejected on HTTP 400; unknown/provider configuration codes do not imply resignation', async () => {
   const rejected = fixture([Response.json({ code: 20004 }, { status: 400 })]);
