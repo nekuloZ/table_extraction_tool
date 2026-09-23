@@ -24,13 +24,16 @@ function assertFresh(verifiedAt, now) {
   }
 }
 
-function createEmployeeAuthService({ repository, client, appId, tenantKey, now = Date.now } = {}) {
+function createEmployeeAuthService({ repository, client, appId, tenantKey, now = Date.now, logAuthEvent = () => {} } = {}) {
   if (![appId, tenantKey].every(v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v)) ||
       typeof now !== 'function' || !['saveAuthorization', 'consumeAuthorization', 'createSession', 'getSession', 'recordMemberVerification', 'revokeUser', 'revokeSession'].every(key => typeof repository?.[key] === 'function') ||
       !['authorizationUrl', 'authenticate', 'verifyMember'].every(key => typeof client?.[key] === 'function')) {
     throw new AuthError('EMPLOYEE_AUTH_NOT_CONFIGURED', 503);
   }
   const scope = { appId, tenantKey };
+  const audit = event => {
+    try { logAuthEvent(event); } catch { /* Observability must never affect login. */ }
+  };
   const pendingChecks = new Map();
   function checkedNow() {
     const value = now();
@@ -76,10 +79,20 @@ function createEmployeeAuthService({ repository, client, appId, tenantKey, now =
       try { stateDigest = digestCredential(state); bindingDigest = digestCredential(bindingToken); }
       catch { throw new AuthError('EMPLOYEE_AUTHORIZATION_REJECTED', 401); }
       const tx = await storage(() => repository.consumeAuthorization({ ...scope, stateDigest, bindingDigest, now: checkedNow() }));
-      if (!tx || providerError) throw new AuthError('EMPLOYEE_AUTHORIZATION_REJECTED', 401);
+      if (!tx) {
+        audit({ stage: 'authorization_transaction_unmatched' });
+        throw new AuthError('EMPLOYEE_AUTHORIZATION_REJECTED', 401);
+      }
+      if (providerError) {
+        audit({ stage: 'authorization_provider_rejected' });
+        throw new AuthError('EMPLOYEE_AUTHORIZATION_REJECTED', 401);
+      }
       let result;
       try { result = await client.authenticate({ code, verifier: tx.verifier }); }
       catch (error) {
+        if (error instanceof AuthError && error.code === 'EMPLOYEE_AUTHORIZATION_REJECTED') {
+          audit({ stage: 'authorization_exchange_rejected' });
+        }
         if (error instanceof AuthError) throw error;
         throw new AuthError('EMPLOYEE_PROVIDER_UNAVAILABLE', 503);
       }

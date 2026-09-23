@@ -28,7 +28,8 @@ test('HTTP auth requires explicit origin and plaintext opt-in', () => {
   assert.doesNotThrow(() => setup({ publicBaseUrl: 'http://127.0.0.1:27890', allowHttp: true }));
 });
 test('authorization start sets host-only scoped HttpOnly cookie and fixed redirect', async () => {
-  const f = setup();
+  const events = [];
+  const f = setup({ logAuthEvent: event => events.push(event) });
   const r = await request(f.app).get('/api/auth/feishu/start?returnPath=%2Fcompetitors').set('Host', 'evil.test').set('X-Forwarded-Proto', 'http').expect(302);
   assert.equal(f.calls[0][1].returnPath, '/competitors');
   assert.match(r.headers.location, /^https:\/\/accounts\.feishu\.cn\//);
@@ -38,9 +39,11 @@ test('authorization start sets host-only scoped HttpOnly cookie and fixed redire
   assert.equal(r.text, '');
   assert.equal(r.headers['cache-control'], 'no-store');
   assert.equal(r.headers['referrer-policy'], 'no-referrer');
+  assert.deepEqual(events, [{ stage: 'authorization_started' }]);
 });
 test('callback passes browser binding, clears it and sends session only in cookie', async () => {
-  const f = setup();
+  const events = [];
+  const f = setup({ logAuthEvent: event => events.push(event) });
   const r = await request(f.app).get(`/api/auth/feishu/callback?state=${state}&code=fixture-code`).set('Cookie', `wb_employee_oauth=${binding}`).expect(303);
   assert.deepEqual(f.calls[0][1], { state, code: 'fixture-code', providerError: undefined, bindingToken: binding });
   assert.equal(r.headers.location, '/competitors?tab=benchmark');
@@ -51,6 +54,7 @@ test('callback passes browser binding, clears it and sends session only in cooki
   assert.match(session, /Path=\/;.*HttpOnly; Secure; SameSite=Lax/);
   assert.ok(session.includes(`Expires=${new Date(expiresAt).toUTCString()}`));
   assert.doesNotMatch(session, /Domain=/i);
+  assert.deepEqual(events, [{ stage: 'callback_received' }, { stage: 'session_created' }]);
 });
 test('duplicate parameters, duplicate cookies and malformed credentials rejected before service', async () => {
   for (const suffix of [`state=${state}&state=${state}&code=c`, `state=${state}&code=c&code=d`, `state=${state}&code=c&error=denied`, `state=${state}&code[]=c`, `state=${state}`]) {
@@ -135,13 +139,20 @@ test('HEAD never writes OAuth transactions; unsupported auth paths do not fall i
   assert.equal(f.calls.length, 0);
 });
 test('HTML callback failures redirect to a fixed-code login page without credentials', async () => {
-  const f = setup();
-  f.service.finishAuthorization = async () => { throw new AuthError('EMPLOYEE_IDENTITY_REJECTED', 403); };
+  const events = [];
+  const f = setup({ logAuthEvent: event => events.push(event) });
+  f.service.finishAuthorization = async () => { throw new AuthError('EMPLOYEE_AUTHORIZATION_REJECTED', 401); };
   const r = await request(f.app).get(`/api/auth/feishu/callback?state=${state}&code=private-code`).set('Cookie', `wb_employee_oauth=${binding}`).set('Accept', 'text/html').expect(303);
-  assert.equal(r.headers.location, '/login?error=EMPLOYEE_IDENTITY_REJECTED');
+  assert.equal(r.headers.location, '/login?error=EMPLOYEE_AUTHORIZATION_REJECTED');
   assert.equal(r.text, ''); assert.equal(r.headers['set-cookie'], undefined);
   assert.equal(r.headers['referrer-policy'], 'no-referrer');
-  await request(f.app).get(`/api/auth/feishu/callback?state=${state}&code=private-code`).set('Cookie', `wb_employee_oauth=${binding}`).set('Accept', 'application/json').expect(403);
+  assert.deepEqual(events, [{ stage: 'callback_received' }, { stage: 'callback_rejected', code: 'EMPLOYEE_AUTHORIZATION_REJECTED' }]);
+  assert.doesNotMatch(JSON.stringify(events), new RegExp(`${state}|${binding}|private-code`));
+  await request(f.app).get(`/api/auth/feishu/callback?state=${state}&code=private-code`).set('Cookie', `wb_employee_oauth=${binding}`).set('Accept', 'application/json').expect(401);
+  assert.deepEqual(events, [
+    { stage: 'callback_received' }, { stage: 'callback_rejected', code: 'EMPLOYEE_AUTHORIZATION_REJECTED' },
+    { stage: 'callback_received' }, { stage: 'callback_rejected', code: 'EMPLOYEE_AUTHORIZATION_REJECTED' },
+  ]);
 });
 test('authorization endpoints are rate limited with sanitized non-cacheable response', async () => {
   const f = setup();

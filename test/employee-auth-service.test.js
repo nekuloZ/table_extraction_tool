@@ -5,7 +5,7 @@ const { AuthError, SESSION_MS, MEMBER_FRESH_MS, digestCredential } = require('..
 const identity = { appId: 'cli_test', tenantKey: 'company', openId: 'ou_1', name: '员工' };
 const errorCode = code => e => e instanceof AuthError && e.code === code;
 
-function setup() {
+function setup({ logAuthEvent = () => {} } = {}) {
   let time = 1800000000000, calls = 0, checks = 0;
   const transactions = new Map(), sessions = new Map();
   let revision = '1', verifiedAt = time;
@@ -36,7 +36,7 @@ function setup() {
     async authenticate() { calls++; return { identity, verifiedAt: time }; },
     async verifyMember() { checks++; return { verifiedAt: time }; },
   };
-  const service = createEmployeeAuthService({ repository: repo, client: provider, appId: identity.appId, tenantKey: identity.tenantKey, now: () => time });
+  const service = createEmployeeAuthService({ repository: repo, client: provider, appId: identity.appId, tenantKey: identity.tenantKey, now: () => time, logAuthEvent });
   return { service, repo, provider, transactions, sessions, setTime: v => { time = v; }, get time() { return time; }, get calls() { return calls; }, get checks() { return checks; } };
 }
 async function login(f) {
@@ -63,22 +63,35 @@ test('browser bound authorization is hashed, consumed once and produces a new se
   assert.equal(f.calls, 1);
 });
 test('wrong browser binding does not consume a valid authorization', async () => {
-  const f = setup(), start = await f.service.startAuthorization();
+  const events = [];
+  const f = setup({ logAuthEvent: event => events.push(event) }), start = await f.service.startAuthorization();
   const state = new URL(start.url).searchParams.get('state');
   const other = await f.service.startAuthorization();
   await assert.rejects(f.service.finishAuthorization({ state, bindingToken: other.bindingToken, code: 'code' }));
+  assert.deepEqual(events, [{ stage: 'authorization_transaction_unmatched' }]);
   await f.service.finishAuthorization({ state, bindingToken: start.bindingToken, code: 'code' });
   assert.equal(f.calls, 1);
 });
 test('provider cancellation consumes transaction; authorization timeout is exact', async () => {
-  const f = setup(), start = await f.service.startAuthorization();
+  const events = [];
+  const f = setup({ logAuthEvent: event => events.push(event) }), start = await f.service.startAuthorization();
   const args = { state: new URL(start.url).searchParams.get('state'), bindingToken: start.bindingToken, code: 'code' };
   await assert.rejects(f.service.finishAuthorization({ ...args, providerError: 'access_denied' }), errorCode('EMPLOYEE_AUTHORIZATION_REJECTED'));
+  assert.deepEqual(events, [{ stage: 'authorization_provider_rejected' }]);
   await assert.rejects(f.service.finishAuthorization(args));
   const fresh = await f.service.startAuthorization();
   f.setTime(fresh.expiresAt);
   await assert.rejects(f.service.finishAuthorization({ state: new URL(fresh.url).searchParams.get('state'), bindingToken: fresh.bindingToken, code: 'code' }));
   assert.equal(f.calls, 0);
+});
+test('provider code exchange rejection is observable without logging credentials', async () => {
+  const events = [];
+  const f = setup({ logAuthEvent: event => events.push(event) });
+  f.provider.authenticate = async () => { throw new AuthError('EMPLOYEE_AUTHORIZATION_REJECTED', 401); };
+  const start = await f.service.startAuthorization();
+  await assert.rejects(f.service.finishAuthorization({ state: new URL(start.url).searchParams.get('state'), bindingToken: start.bindingToken, code: 'private-code' }), errorCode('EMPLOYEE_AUTHORIZATION_REJECTED'));
+  assert.deepEqual(events, [{ stage: 'authorization_exchange_rejected' }]);
+  assert.doesNotMatch(JSON.stringify(events), /private-code|authorization_url|binding/);
 });
 test('external, encoded and control-character return paths are rejected', async () => {
   const f = setup();

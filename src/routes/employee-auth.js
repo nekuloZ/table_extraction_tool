@@ -11,12 +11,15 @@ function scalar(query, key, { required = false, max = 8192 } = {}) {
   }
   return value;
 }
-function createEmployeeAuthRouter({ service, publicBaseUrl, allowHttp = false } = {}) {
+function createEmployeeAuthRouter({ service, publicBaseUrl, allowHttp = false, logAuthEvent = () => {} } = {}) {
   const base = authOrigin(publicBaseUrl, allowHttp);
   if (!['startAuthorization', 'finishAuthorization', 'readSession', 'logout'].every(key => typeof service?.[key] === 'function')) {
     throw new AuthError('EMPLOYEE_AUTH_NOT_CONFIGURED', 503);
   }
   const router = express.Router();
+  const audit = event => {
+    try { logAuthEvent(event); } catch { /* Observability must never affect login. */ }
+  };
   const options = { httpOnly: true, sameSite: 'lax', secure: base.protocol === 'https:', path: '/' };
   const bindingOptions = { ...options, path: '/api/auth/feishu' };
   router.use((req, res, next) => {
@@ -31,10 +34,12 @@ function createEmployeeAuthRouter({ service, publicBaseUrl, allowHttp = false } 
   router.get('/feishu/start', authorizationLimiter, async (req, res) => {
     const result = await service.startAuthorization({ returnPath: scalar(req.query, 'returnPath', { max: 2048 }) });
     res.cookie(BINDING_COOKIE, result.bindingToken, { ...bindingOptions, expires: new Date(result.expiresAt) });
+    audit({ stage: 'authorization_started' });
     // No redirect HTML body containing state. Callback URI comes from configured client, not request Host.
     res.status(302).location(result.url).end();
   });
   router.get('/feishu/callback', authorizationLimiter, async (req, res) => {
+    audit({ stage: 'callback_received' });
     const state = scalar(req.query, 'state', { required: true, max: 43 });
     const code = scalar(req.query, 'code');
     const providerError = scalar(req.query, 'error', { max: 256 });
@@ -43,6 +48,7 @@ function createEmployeeAuthRouter({ service, publicBaseUrl, allowHttp = false } 
     res.clearCookie(BINDING_COOKIE, bindingOptions);
     // Expires is absolute; do not use res.cookie(maxAge), which computes a fresh expiry from response time.
     res.cookie(SESSION_COOKIE, result.token, { ...options, expires: new Date(result.expiresAt) });
+    audit({ stage: 'session_created' });
     res.status(303).location(result.returnPath).end();
   });
   router.get('/me', async (req, res) => {
@@ -64,6 +70,9 @@ function createEmployeeAuthRouter({ service, publicBaseUrl, allowHttp = false } 
   });
   router.use((error, req, res, next) => {
     const { code, status, message } = publicAuthError(error);
+    if (req.path === '/feishu/callback') {
+      audit({ stage: 'callback_rejected', code });
+    }
     if (req.path === '/feishu/callback' && req.get('Accept')?.includes('text/html')) {
       // Clear sensitive callback query from the next navigation; never forward provider text.
       return res.status(303).location('/login?' + new URLSearchParams({ error: code })).end();
