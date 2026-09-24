@@ -24,7 +24,7 @@ test('saved screenshot OCR executes actual React component, hook and HTTP transp
     window.unmount=()=>flushSync(()=>root.unmount());root.render(<Harness/>);
   `},bundle:true,write:false,outfile:'ocr.js',format:'iife',jsx:'automatic',alias:{'@':path.join(frontend,'src')},
     define:{'process.env.NODE_ENV':'"production"','import.meta.env.VITE_API_BASE':'""','import.meta.env.VITE_DEMO_MODE':'false'}});
-  const browser=await puppeteer.launch({executablePath:process.env.PROFILE_TEST_BROWSER||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+  const browser=await puppeteer.launch({executablePath:process.env.PROFILE_TEST_BROWSER||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--no-sandbox']});
   const servers=[];
   const click=(page,text)=>page.evaluate(text=>{const el=[...document.querySelectorAll('button')].find(el=>el.textContent===text);if(!el)throw new Error(text+' missing');el.click()},text);
   async function fixture(options={}) {

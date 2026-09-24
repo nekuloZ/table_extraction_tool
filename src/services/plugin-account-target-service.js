@@ -1,5 +1,6 @@
 const {
   assertCaptureFreshness,
+  assertPageSessionForCandidate,
   candidatesForAccount,
   candidatesForCapture,
   normalizeCaptureId,
@@ -469,8 +470,19 @@ function createPluginAccountTargetService({
           sheetId: scheduledTarget.sheetId,
         })
         : null;
+      const pageSession = input.capture?.sourceMetadata?.pageSession ||
+        input.captureEnvelope?.sourceMetadata?.pageSession || null;
+      const timingCandidates = candidatesForCapture({ accountId, capturedAt: persistedCapturedAt, sheets: rows });
+      const candidateToVerify = scheduledTarget
+        ? exactScheduledCandidate
+        : timingCandidates.length === 1 ? timingCandidates[0] : null;
+      if (candidateToVerify) {
+        assertPageSessionForCandidate(pageSession, candidateToVerify, {
+          required: context.connection?.primaryBinding === false,
+        });
+      }
       return formatDecision(persisted.capture, {
-        timingCandidates: candidatesForCapture({ accountId, capturedAt: persistedCapturedAt, sheets: rows }),
+        timingCandidates,
         availableCandidates: candidatesForAccount({ accountId, sheets: rows }),
         exactScheduledCandidate,
       }, rollout, scheduledTarget);
@@ -589,6 +601,9 @@ function createPluginAccountTargetService({
       if (!candidate || candidate.revision !== payload.revision || candidate.matchBasis !== payload.matchBasis) {
         throw targetError("PLUGIN_TARGET_STALE", "插件目标已变化，请重新匹配");
       }
+      assertPageSessionForCandidate(input?.sourceMetadata?.pageSession, candidate, {
+        required: context.connection?.primaryBinding === false,
+      });
       const submission = inputVersioningService.normalizeSubmission({ ...input, sheetType: "live", sourceType: "plugin_auto" });
       if (submission.payloadHash !== text(read(capture, "payload_hash"))) {
         throw targetError("PLUGIN_CAPTURE_INVALID", "上传内容与已保留的采集证据不一致");

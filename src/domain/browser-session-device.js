@@ -43,8 +43,9 @@ function browserSessionCredentialMatches(credential, hash) {
   return timingSafeEqual(Buffer.from(actual), Buffer.from(expected));
 }
 
-function decideConnectionLease({ existing = null, deviceId, now = new Date(), ttlMs }) {
+function decideConnectionLease({ existing = null, deviceId, containerId = "", now = new Date(), ttlMs }) {
   const currentDeviceId = requireText(deviceId, "设备 ID");
+  const currentContainerId = normalizeText(containerId);
   const duration = Number(ttlMs);
   if (!Number.isFinite(duration) || duration <= 0) {
     throw deviceError("租约时长不正确");
@@ -54,7 +55,9 @@ function decideConnectionLease({ existing = null, deviceId, now = new Date(), tt
 
   const activeUntil = new Date(existing.expiresAt || existing.expires_at || "");
   const existingDeviceId = normalizeText(existing.deviceId || existing.device_id);
-  if (existingDeviceId === currentDeviceId) {
+  const existingContainerId = normalizeText(existing.containerId || existing.container_id);
+  if (existingDeviceId === currentDeviceId &&
+      (!currentContainerId || existingContainerId === currentContainerId)) {
     return { status: "renew", expiresAt };
   }
   if (Number.isFinite(activeUntil.getTime()) && activeUntil.getTime() > now.getTime()) {

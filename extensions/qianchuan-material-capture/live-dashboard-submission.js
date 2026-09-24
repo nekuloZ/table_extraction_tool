@@ -409,6 +409,32 @@
     return parseShanghaiDateTime(session.liveEndTime)?.toISOString() || "";
   }
 
+  function assertSnapshotSessionForSheet(snapshot = {}, sheet = {}) {
+    const target = scheduleFromDataSheet(sheet);
+    const targetStart = scheduleEntryStartAt(target);
+    const targetEnd = scheduleEntryEndAt(target);
+    const session = snapshot.session || {};
+    const liveRoomId = normalizeText(snapshot.context?.liveRoomId);
+    const sessionStart = parseShanghaiDateTime(session.liveStartTime);
+    const sessionEnd = parseShanghaiDateTime(session.liveEndTime);
+    const status = normalizeText(session.status);
+    if (!targetStart || !targetEnd || !liveRoomId || !sessionStart ||
+        !["live", "ended"].includes(status) ||
+        (status === "ended" && !sessionEnd)) {
+      const error = new Error("当前页面缺少可核对的场次信息，已停止自动上传；请手动核对页面和数据单。");
+      error.code = "PAGE_SESSION_UNVERIFIED";
+      throw error;
+    }
+    if (sessionStart.getTime() >= targetEnd.getTime() ||
+        (sessionEnd && sessionEnd.getTime() <= targetStart.getTime())) {
+      const error = new Error("打开的是其他或已过时的直播场次，未上传到当前数据单。");
+      error.code = "PAGE_SESSION_STALE";
+      throw error;
+    }
+    return { liveRoomId, liveStartTime: session.liveStartTime,
+      liveEndTime: session.liveEndTime || "", status };
+  }
+
   function hasSessionEnded(session = {}) {
     return Boolean(sessionEndedAt(session));
   }
@@ -494,6 +520,7 @@
     scheduleLookupDates,
     scheduleFromDataSheet,
     sessionEndedAt,
+    assertSnapshotSessionForSheet,
     matchingSchedules,
     scheduleEntryEndAt,
     scheduleEntryStartAt,

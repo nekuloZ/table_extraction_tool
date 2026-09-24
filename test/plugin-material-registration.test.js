@@ -41,7 +41,7 @@ test('actual popup registers and updates stable scope through scheduler storage 
   });
   const browser = await puppeteer.launch({
     executablePath: process.env.PROFILE_TEST_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium'].find(fs.existsSync),
-    headless: true, args: ['--disable-background-networking'],
+    headless: true, args: ['--disable-background-networking', '--no-sandbox'],
   });
   try {
     for (const width of [1440, 390]) {

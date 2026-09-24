@@ -799,6 +799,43 @@ test("直播大屏自动提交 controller 持久化每个账号的延迟策略",
   );
 });
 
+test("手动释放后的自动采集暂停只作用于当前账号会话，并可恢复", async () => {
+  const local = {};
+  const executors = ["container-a", "container-b"].map((containerId) => ({
+    id: `dashboard-${containerId}`,
+    profileId: "compass_live_dashboard",
+    roomName: "直播间 A",
+    accountName: "账号 A",
+    accountId: 41,
+    connectionId: 9,
+    containerId,
+  }));
+  const controller = LiveDashboardAutoSubmissionController.create({
+    chrome: { storage: { local: {
+      async get(keys) { return Object.fromEntries(keys.map((key) => [key, local[key]])); },
+      async set(values) { Object.assign(local, values); },
+    } } },
+    LiveDashboardSubmission,
+    autoFollowProfileIds: new Set(["compass_live_dashboard"]),
+    autoUploadPoliciesKey: "policies",
+    autoUploadSchemaVersion: 1,
+    autoUploadRecordsKey: "records",
+    autoUploadRecordsSchemaVersion: 2,
+    submissionsKey: "submissions",
+    submissionAttemptsKey: "attempts",
+    getCaptureLabExecutors: async () => executors,
+    listRecentDataSheetsForScope: async () => ({ sheets: [] }),
+    getLiveDashboardBridgeStates: async () => ({}),
+    findLiveDashboardState: () => null,
+    captureExecutorQueueState: () => ({}),
+  });
+  await controller.setLiveDashboardCapturePaused(executors[0], true);
+  assert.equal((await controller.getLiveDashboardSubmissionStatus({ executorInstanceId: executors[0].id })).autoUpload.policy.paused, true);
+  assert.notEqual((await controller.getLiveDashboardSubmissionStatus({ executorInstanceId: executors[1].id })).autoUpload.policy.paused, true);
+  await controller.setLiveDashboardCapturePaused(executors[0], false);
+  assert.notEqual((await controller.getLiveDashboardSubmissionStatus({ executorInstanceId: executors[0].id })).autoUpload.policy.paused, true);
+});
+
 test("直播大屏目标解析网络错误时保留完整采集并等待重试，不回退到旧上传链路", async () => {
   const local = {};
   const requests = [];

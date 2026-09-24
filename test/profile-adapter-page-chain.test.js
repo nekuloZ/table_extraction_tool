@@ -16,7 +16,7 @@ for (const targetKind of ['creator', 'enterprise']) {
   test(targetKind + ' actual page messages pair metadata and run original paginated table capture', async () => {
     const browser = await puppeteer.launch({
       executablePath: process.env.PROFILE_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe',
-      headless: true, args: ['--disable-background-networking'],
+      headless: true, args: ['--disable-background-networking', '--no-sandbox'],
     });
     try {
       const page = await browser.newPage();

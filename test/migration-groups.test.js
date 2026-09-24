@@ -20,6 +20,7 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
     "browser_sessions",
     "account_target_connections",
     "connection_identity",
+    "multi_session_capture",
     "competitors",
     "collaboration",
     "quick_replies",
@@ -90,6 +91,8 @@ test("迁移分组按业务域命名并展平成稳定执行序列", () => {
   assert.match(joinedSql, /account_target_smoke_at TIMESTAMPTZ/i);
   assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS browser_session_connection_aliases/i);
   assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS browser_session_connection_leases_v2/i);
+  assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS browser_session_connection_bindings/i);
+  assert.match(joinedSql, /ADD COLUMN IF NOT EXISTS container_id TEXT/i);
   assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS account_target_cutover_mappings/i);
   assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS plugin_capture_contexts/i);
   assert.match(joinedSql, /CREATE TABLE IF NOT EXISTS plugin_capture_events/i);

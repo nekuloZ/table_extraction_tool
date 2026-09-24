@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 
 const {
+  assertPageSessionForCandidate,
   candidatesForAccount,
   targetDecision,
 } = require("../src/domain/plugin-account-target");
@@ -25,6 +26,20 @@ function sheet(input = {}) {
     ...input,
   };
 }
+
+test("旧直播链接的场次不允许写进今日数据单，缺少场次证明也不能替第二会话放行", () => {
+  const candidate = candidatesForAccount({ accountId: 41, sheets: [sheet()] })[0];
+  assert.throws(() => assertPageSessionForCandidate({
+    liveRoomId: "old-room", liveStartTime: "2026/08/31 18:00:00",
+    liveEndTime: "2026/08/31 19:00:00", status: "ended",
+  }, candidate, { required: true }), (error) => error.code === "PAGE_SESSION_STALE");
+  assert.throws(() => assertPageSessionForCandidate(null, candidate, { required: true }),
+    (error) => error.code === "PAGE_SESSION_UNVERIFIED");
+  assert.doesNotThrow(() => assertPageSessionForCandidate({
+    liveRoomId: "today-room", liveStartTime: "2026/09/01 18:01:00",
+    status: "live",
+  }, candidate, { required: true }));
+});
 
 test("插件目标只按确认账号和采集时刻命中唯一直播数据单", () => {
   const result = targetDecision({

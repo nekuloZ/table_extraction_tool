@@ -32,8 +32,8 @@
 ## 3. 核心规则
 
 - 容器模式只能是 `shared` 或 `isolated`；来源类型只能是 `compass`、`qianchuan`、`shop`、`buyin`。
-- 连接唯一表示“来源 + 直播间 + 账号 + 容器”。运行页面必须是对应来源的 HTTPS 合法地址。
-- 新电脑先处于待授权状态；有效连接租约不能被另一台设备静默覆盖。
+- 规范连接唯一表示“来源 + 已确认全局账号”；罗盘/千川的每个会话绑定单独保存运行 URL，且必须是对应来源的 HTTPS 合法地址。旧直播间与账号名仅作兼容快照。
+- 新电脑先处于待授权状态；同一连接的有效采集租约不能被另一台设备或同设备的另一个会话静默覆盖。
 - 浏览器插件保留本机 `deviceCredential`，服务端仅以授权和哈希关系做校验；凭据不回显到运营页面或普通 API 响应。
 - 同行采集的独立容器由采集终端负责退役和本机 Profile 删除。Native Host 不维护第二份退役队列，避免断网恢复时双写。
 - 结构化导入在写入数据单前校验连接归属；连接身份与数据单直播间、账号不匹配时必须拒绝。
@@ -66,6 +66,7 @@
 | GET / POST / DELETE | `/api/browser-sessions/connections` | 查看、认领或删除数据来源连接 |
 | POST | `/api/browser-sessions/connections/reserve` | 创建一次性连接预留 |
 | POST | `/api/browser-sessions/connections/lease` | 申请或续租连接 |
+| POST | `/api/browser-sessions/connections/lease/release` | 持有者手动释放通道，保留会话绑定 |
 | POST | `/api/browser-sessions/connections/page` | 由当前归属容器更新运行页面 |
 | POST | `/api/browser-sessions/connection-identity-migrations/preview` | 只读预览旧连接迁移到全局账号的候选和阻塞项 |
 | POST | `/api/browser-sessions/connection-identity-migrations/apply` | 按用户确认的账号 ID 收口旧连接，等待目标电脑重新绑定 |

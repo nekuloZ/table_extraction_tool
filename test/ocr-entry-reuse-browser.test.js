@@ -66,7 +66,7 @@ test('history and upload share one real OCR workspace', {timeout:120000}, async 
     return res.json({data:{sheet:{id:Number(req.path.split('/')[3]),revision:3}}});
   });
   const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s))});
-  const browser=await puppeteer.launch({executablePath:process.env.PROFILE_TEST_BROWSER||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+  const browser=await puppeteer.launch({executablePath:process.env.PROFILE_TEST_BROWSER||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--no-sandbox']});
   const click=(page,text)=>page.evaluate(text=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text);if(!b)throw new Error(text+' missing');b.click()},text);
   const posts=()=>rows.filter(r=>r.method==='POST');
   const open=async(domain='live')=>{

@@ -4,7 +4,8 @@ const collectorPaths = new Set([
   ...[
     'register', 'heartbeat', 'terminal-containers/project', 'binding-catalog',
     'upload-attempts', 'connections', 'connections/owned', 'connections/reserve',
-    'connections/reservations/cancel', 'connections/lease', 'connections/page',
+    'connections/reservations/cancel', 'connections/lease',
+    'connections/lease/release', 'connections/page',
     'connections/unbind',
   ].map(path => '/api/browser-sessions/' + path),
   '/api/capture/executors',

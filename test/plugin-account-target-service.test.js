@@ -49,6 +49,20 @@ test("自动预定目标仍拒绝超出日期窗口的历史单", async () => {
   }), { code: "PLUGIN_TARGET_STALE" });
 });
 
+test("第二会话缺少或带着过期页面场次时不能解析今日自动目标", async () => {
+  const base = { captureId: CAPTURE_ID,
+    captureContext: { installationId: "install-a", connectionId: 9 },
+    capturedAt: "2026-09-01T10:15:00.000Z" };
+  const { service: missing } = createService({ secondaryBinding: true });
+  await assert.rejects(missing.resolve({ ...base, capture: captureEnvelope() }),
+    { code: "PAGE_SESSION_UNVERIFIED" });
+  const { service: stale } = createService({ secondaryBinding: true });
+  await assert.rejects(stale.resolve({ ...base, capture: captureEnvelope({
+    sourceMetadata: { pageSession: { liveRoomId: "old-room", status: "ended",
+      liveStartTime: "2026/08/31 18:00:00", liveEndTime: "2026/08/31 19:00:00" } },
+  }) }), { code: "PAGE_SESSION_STALE" });
+});
+
 test("人工指定历史单仍拒绝其他账号、已删除及未开播目标", async () => {
   for (const row of [null, { ...historicalManualSheet, account_id: 99 },
     { ...historicalManualSheet, status: "not_started" }]) {
@@ -86,6 +100,7 @@ function createService({
   candidates = null,
   nowValue = null,
   scheduledTargetRow = undefined,
+  secondaryBinding = false,
 } = {}) {
   const smoke = [];
   const now = nowValue || new Date("2026-09-01T10:20:00.000Z");
@@ -116,7 +131,7 @@ function createService({
       contextCalls.push({ input, options });
       return {
         installation: { id: "install-a" },
-        connection: { connectionId: 9, accountId: 41 },
+        connection: { connectionId: 9, accountId: 41, primaryBinding: !secondaryBinding },
         device: { id: "workstation-a" },
         rollout: { enabled },
       };

@@ -261,7 +261,7 @@ test("有效租约阻止另一台已授权设备提交同一连接", async () =>
   };
   await assert.rejects(
     () => service.acquireConnectionLease(secondDevice),
-    (error) => error.status === 409 && /另一台已授权电脑/.test(error.message)
+    (error) => error.status === 409 && error.code === "CAPTURE_CHANNEL_OCCUPIED"
   );
   await assert.rejects(
     () => service.assertCompassSubmission({

@@ -16,7 +16,7 @@ test('packaged scripts initialize and advertise capabilities at the manifest ver
     ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium']
       .find(file => fs.existsSync(file));
   assert.ok(executablePath, 'Set PROFILE_TEST_BROWSER for this required gate');
-  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking'] });
+  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking', '--no-sandbox'] });
   try {
     const page = await browser.newPage();
     await page.setRequestInterception(true);

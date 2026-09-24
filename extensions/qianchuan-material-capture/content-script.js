@@ -1736,6 +1736,12 @@ function ensureLiveDashboardDrawer() {
     autoUploadLatest: app.querySelector("#liveDashboardAutoUploadLatest"),
     autoUploadRetry: app.querySelector("#liveDashboardAutoUploadRetry"),
   });
+  refs.channelRelease = document.createElement("button");
+  refs.channelRelease.type = "button";
+  refs.channelRelease.className = "compact-button";
+  refs.channelRelease.textContent = "释放采集通道";
+  refs.channelRelease.hidden = true;
+  refs.openSession.after(refs.channelRelease);
   // 连接身份已升级为“平台 + 全局账号”。保留隐藏 roomName 仅给旧服务端别名兼容，
   // 不让运营在此选择直播间，实际目标由账号和排班时段在服务端判定。
   refs.sourceRoom?.closest("label")?.remove();
@@ -1802,6 +1808,27 @@ function ensureLiveDashboardDrawer() {
   });
   refs.openSession.addEventListener("click", () => openLiveDashboardSourceSession());
   refs.drawerUnbind.addEventListener("click", () => unbindLiveDashboardSource({ trigger: refs.drawerUnbind }));
+  refs.channelRelease.addEventListener("click", async () => {
+    const source = selectedLiveDashboardDataSource();
+    if (!source?.id) return;
+    const paused = Boolean(liveDashboardBindingState.submission?.autoUpload?.policy?.paused);
+    refs.channelRelease.disabled = true;
+    try {
+      const response = await sendRuntimeMessage({
+        type: paused ? "BROWSER_SESSION_CAPTURE_CHANNEL_RESUME" : "BROWSER_SESSION_CAPTURE_CHANNEL_RELEASE",
+        payload: { sourceId: source.id },
+      });
+      if (Array.isArray(response.data?.sources)) liveDashboardBindingState.sources = response.data.sources;
+      await loadLiveDashboardBinding();
+      refs.sync.textContent = paused
+        ? "已恢复自动采集；下次任务到期时重新申请通道。"
+        : "已释放采集通道并暂停本会话自动采集；保存的链接仍保留。";
+    } catch (error) {
+      refs.sync.textContent = error.message || "释放采集通道失败";
+    } finally {
+      refs.channelRelease.disabled = false;
+    }
+  });
   refs.dataSheet.addEventListener("change", () => {
     liveDashboardBindingState.selectedManualDataSheetId = String(refs.dataSheet.value || "");
     liveDashboardSubmissionMessage(selectedLiveDashboardManualDataSheet());
@@ -2012,11 +2039,8 @@ function isCurrentLiveDashboardExecutor(executor = {}) {
   const expectedSourceType = liveDashboardPageSourceType();
   if (!expectedSourceType || executor.profileId !== liveDashboardProfileIdForSource({ sourceType: expectedSourceType })) return false;
   const source = liveDashboardBindingState.sources.find(
-    (item) => item.sourceType === expectedSourceType && (
-      Number(executor.accountId) > 0 && Number(item.accountId) > 0
-        ? Number(executor.accountId) === Number(item.accountId)
-        : item.roomName === executor.roomName && item.accountName === executor.accountName
-    )
+    (item) => item.sourceType === expectedSourceType &&
+      liveDashboardExecutorMatchesSource(executor, item)
   );
   return liveDashboardPageMatchesSource(source || { sourceType: expectedSourceType }, executor);
 }
@@ -2029,9 +2053,7 @@ function currentLiveDashboardDataSource() {
     liveDashboardBindingState.sources.find(
       (source) =>
         source.sourceType === sourceType &&
-        (Number(executor.accountId) > 0 && Number(source.accountId) > 0
-          ? Number(executor.accountId) === Number(source.accountId)
-          : source.roomName === executor.roomName && source.accountName === executor.accountName)
+        liveDashboardExecutorMatchesSource(executor, source)
     ) || null
   );
 }
@@ -2237,18 +2259,20 @@ function selectedLiveDashboardDataSource() {
   );
 }
 
+function liveDashboardExecutorMatchesSource(executor = {}, source = {}) {
+  return executor.profileId === liveDashboardProfileIdForSource(source) &&
+    (!source.sessionContainerId ||
+      String(executor.containerId || "") === String(source.sessionContainerId)) &&
+    (!Number(source.connectionId) || Number(executor.connectionId) === Number(source.connectionId)) &&
+    (Number(executor.accountId) > 0 && Number(source.accountId) > 0
+      ? Number(executor.accountId) === Number(source.accountId)
+      : executor.roomName === source.roomName && executor.accountName === source.accountName);
+}
+
 function liveDashboardExecutorForSource(source = {}) {
   if (!source?.sourceType) return null;
-  const profileId = liveDashboardProfileIdForSource(source);
-  return (
-    liveDashboardBindingState.executors.find(
-      (executor) =>
-        executor.profileId === profileId &&
-        (Number(executor.accountId) > 0 && Number(source.accountId) > 0
-          ? Number(executor.accountId) === Number(source.accountId)
-          : executor.roomName === source.roomName && executor.accountName === source.accountName)
-    ) || null
-  );
+  return liveDashboardBindingState.executors.find((executor) =>
+    liveDashboardExecutorMatchesSource(executor, source)) || null;
 }
 
 function liveDashboardRebindConnectionId() {
@@ -2570,13 +2594,15 @@ function renderLiveDashboardAutoUpload() {
   const policy = autoUpload.policy || { delayMinutes: 1 };
   const current = autoUpload.current || null;
   const [label, tone] = liveDashboardAutoUploadStatusPresentation(current?.status || autoUpload.status);
-  refs.autoUploadBadge.textContent = label;
+  refs.autoUploadBadge.textContent = policy.paused ? "已暂停" : label;
   refs.autoUploadBadge.className = `auto-upload-badge${tone ? ` ${tone}` : ""}`;
   refs.autoUploadDelay.value = String(Math.max(0, Math.min(15, Number(policy.delayMinutes) || 0)));
   const isSubmitting = ["submitting", "preparing_snapshot"].includes(String(current?.status || ""));
   const canManage = Boolean(executor?.id && connected && !isSubmitting);
   refs.autoUploadDelay.disabled = !canManage;
-  refs.autoUploadTarget.textContent = !source
+  refs.autoUploadTarget.textContent = policy.paused
+    ? "本会话自动采集已暂停，点击“恢复自动采集”后才会重新申请通道。"
+    : !source
     ? "添加并连接数据源后，才能管理该账号的自动上传。"
     : !connected
       ? "请在该数据连接所属的页面中打开抽屉，自动状态才会刷新。"
@@ -2875,6 +2901,7 @@ function renderLiveDashboardBinding() {
   const rebindRequired = Boolean(liveDashboardBindingState.rebindRequiredSourceId);
   const unbound = selected?.bindingStatus === "unbound";
   const isCurrentSession = isCurrentLiveDashboardConnection(selected);
+  refs.channelRelease.hidden = true;
   refs.browserSession.textContent = liveDashboardCurrentBrowserSessionMeta();
   const connected = isSelectedLiveDashboardPageConnected(selected);
   const currentPageType = liveDashboardPageSourceType();
@@ -2933,6 +2960,21 @@ function renderLiveDashboardBinding() {
   refs.connectionMeta.textContent = liveDashboardConnectionMeta(selected);
   refs.status.textContent = state.label;
   refs.status.className = "status " + (state.tone === "live" ? "good" : "");
+  const captureChannel = selected.captureChannel;
+  const capturePaused = Boolean(liveDashboardBindingState.submission?.autoUpload?.policy?.paused);
+  if (isCurrentSession && capturePaused) {
+    refs.channelRelease.hidden = false;
+    refs.channelRelease.textContent = "恢复自动采集";
+  } else {
+    refs.channelRelease.textContent = "释放采集通道";
+  }
+  if (captureChannel?.status === "occupied") {
+    refs.status.textContent = "采集通道被占用";
+    refs.status.className = "status bad";
+    refs.sync.textContent = `${captureChannel.occupiedBy || "其他会话"}正在采集，约至 ${captureChannel.expiresAt || "稍后"}；本会话链接已保存，不会自动上传。`;
+  } else if (captureChannel?.status === "active") {
+    refs.channelRelease.hidden = !isCurrentSession;
+  }
   refs.openSession.textContent = "打开会话";
   refs.openSession.hidden = unbound || isCurrentSession || !selected.sessionContainerId;
   refs.reconnect.hidden = !samePlatform || (!unbound && !isCurrentSession);
@@ -2995,15 +3037,16 @@ function liveDashboardBindingWizardScopeMatches(scope = {}) {
 
 function liveDashboardBindingWizardSource(scope = {}) {
   const connectionId = Number(scope.connectionId);
+  const containerId = String(scope.containerId || liveDashboardBindingWizard.containerId || "").trim();
   const sourceType = String(scope.sourceType || "").trim();
   const accountId = Number(scope.accountId) || Number(
     liveDashboardBindingState.accounts.find(
       (account) => account.displayName === String(scope.accountName || "").trim()
     )?.id
   );
-  const sources = Array.isArray(liveDashboardBindingState.sources)
-    ? liveDashboardBindingState.sources
-    : [];
+  const sources = (Array.isArray(liveDashboardBindingState.sources)
+    ? liveDashboardBindingState.sources : []).filter((source) =>
+      !containerId || source.sessionContainerId === containerId);
   if (Number.isSafeInteger(connectionId) && connectionId > 0) {
     return sources.find((source) => Number(source.connectionId) === connectionId) || null;
   }
@@ -3670,10 +3713,8 @@ async function loadLiveDashboardBinding() {
       ? sources.find(
           (source) =>
             source.sourceType === sourceType &&
-            (Number(source.accountId) > 0 && Number(currentExecutor.accountId) > 0
-              ? Number(source.accountId) === Number(currentExecutor.accountId)
-              : source.roomName === currentExecutor.roomName &&
-                source.accountName === currentExecutor.accountName)
+            source.sessionContainerId === currentSessionId &&
+            liveDashboardExecutorMatchesSource(currentExecutor, source)
         ) || null
       : sources.find(
           (source) =>
@@ -3693,14 +3734,7 @@ async function loadLiveDashboardBinding() {
         : currentSource?.id || sources.find((source) => source.sourceType === sourceType)?.id || sources[0]?.id || "";
     const selectedSource = sources.find((source) => source.id === nextSelectedSourceId) || null;
     let selectedExecutor = selectedSource
-      ? executors.find(
-          (executor) =>
-            executor.profileId === liveDashboardProfileIdForSource(selectedSource) &&
-            (Number(executor.accountId) > 0 && Number(selectedSource.accountId) > 0
-              ? Number(executor.accountId) === Number(selectedSource.accountId)
-              : executor.roomName === selectedSource.roomName &&
-                executor.accountName === selectedSource.accountName)
-        ) || null
+      ? executors.find((executor) => liveDashboardExecutorMatchesSource(executor, selectedSource)) || null
       : null;
     // 旧执行器曾只保存“直播间 + 账号名”。排班房间改名后会失去匹配；
     // 在已连接的当前页面补齐规范 accountId，后续都按账号而非旧名称工作。
@@ -3721,6 +3755,8 @@ async function loadLiveDashboardBinding() {
           roomName: selectedSource.roomName,
           accountName: selectedSource.accountName,
           accountId: Number(selectedSource.accountId) || null,
+          connectionId: Number(selectedSource.connectionId) || null,
+          containerId: String(selectedSource.sessionContainerId || ""),
           tabs: [selectedSource.sourceType === "qianchuan" ? "qianchuan_dashboard_structured" : "live_dashboard_structured"],
           followMode: "auto",
           scheduleMode: "half_hourly",
@@ -3730,14 +3766,8 @@ async function loadLiveDashboardBinding() {
       if (Array.isArray(repaired?.data?.executors)) {
         executors = repaired.data.executors;
         currentExecutor = executors.find(isCurrentLiveDashboardExecutor) || currentExecutor;
-        selectedExecutor = executors.find(
-          (executor) =>
-            executor.profileId === liveDashboardProfileIdForSource(selectedSource) &&
-            (Number(executor.accountId) > 0 && Number(selectedSource.accountId) > 0
-              ? Number(executor.accountId) === Number(selectedSource.accountId)
-              : executor.roomName === selectedSource.roomName &&
-                executor.accountName === selectedSource.accountName)
-        ) || null;
+        selectedExecutor = executors.find((executor) =>
+          liveDashboardExecutorMatchesSource(executor, selectedSource)) || null;
       }
     }
     const [submissionResponse, dataSheetResponse] = await Promise.all([
@@ -3867,6 +3897,8 @@ async function saveLiveDashboardSourceConfig() {
           roomName,
           accountName,
           accountId: Number(savedSource.accountId) || accountId || null,
+          connectionId: Number(savedSource.connectionId) || null,
+          containerId: String(savedSource.sessionContainerId || ""),
           tabs: [sourceType === "qianchuan" ? "qianchuan_dashboard_structured" : "live_dashboard_structured"],
           followMode: "auto",
           scheduleMode: "half_hourly",
@@ -3935,6 +3967,8 @@ async function reconnectLiveDashboardBinding() {
           roomName: source.roomName,
           accountName: source.accountName,
           accountId: Number(source.accountId) || null,
+          connectionId: Number(source.connectionId) || null,
+          containerId: String(source.sessionContainerId || ""),
           tabs: [source.sourceType === "qianchuan" ? "qianchuan_dashboard_structured" : "live_dashboard_structured"],
           followMode: "auto",
           scheduleMode: "half_hourly",

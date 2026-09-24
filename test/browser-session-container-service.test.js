@@ -214,6 +214,71 @@ test("服务拒绝不同容器抢占同一个数据连接", async () => {
   );
 });
 
+test("已绑定账号可为第二会话准备绑定，取消准备不会解绑原会话", async () => {
+  const repository = createMemoryRepository();
+  const canonical = {
+    connection_id: 81, source_type: "compass", room_name: "水泵直播间",
+    account_name: "水泵号", account_id: 7,
+    container_id: "container-first", owner_device_id: "install-first",
+  };
+  repository.reserveConnection = async () => ({ status: "shared_reserved", connection: canonical });
+  repository.cancelConnectionReservation = async () => ({ status: "bound", connection: canonical });
+  const service = createBrowserSessionContainerService({ repository });
+  await register(service, "second", { deviceCredential: "second-secret" });
+  const scope = {
+    sourceType: "compass", roomName: "水泵直播间", accountName: "水泵号", accountId: 7,
+    installationId: "install-second", deviceCredential: "second-secret",
+  };
+  const reserved = await service.reserveConnection(scope);
+  assert.equal(reserved.connectionId, 81);
+  assert.equal(reserved.bindingStatus, "unbound");
+  assert.equal(reserved.containerId, "");
+  assert.ok(reserved.reservationToken);
+  const cancelled = await service.cancelConnectionReservation({
+    ...scope, reservationToken: reserved.reservationToken,
+  });
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(canonical.container_id, "container-first");
+});
+
+test("非多会话来源的规范连接仍走原有归属、页面和解绑路径", async () => {
+  const repository = createMemoryRepository();
+  let updated = false;
+  let unbound = false;
+  repository.getConnectionBinding = async () => { throw new Error("shop must not read capture bindings"); };
+  repository.updateConnectionBindingPage = async () => { throw new Error("shop must not write capture bindings"); };
+  repository.unbindConnectionBinding = async () => { throw new Error("shop must not unbind capture bindings"); };
+  repository.updateConnectionPage = async (input) => {
+    updated = true;
+    return { ...(await repository.getConnection(input)), page_url: input.pageUrl };
+  };
+  repository.unbindOwnedConnection = async ({ connectionId }) => {
+    unbound = true;
+    return { ...(await repository.getConnectionById(connectionId)), container_id: null, owner_device_id: null };
+  };
+  const service = createBrowserSessionContainerService({ repository });
+  await register(service, "shop", { deviceCredential: "shop-secret" });
+  const saved = {
+    connection_id: 82, source_type: "shop", room_name: "水泵直播间",
+    account_name: "水泵号", account_id: 7,
+    container_id: "container-shop", owner_device_id: "install-shop",
+  };
+  repository.getConnectionById = async () => saved;
+  repository.getConnection = async () => saved;
+  const scope = {
+    installationId: "install-shop", deviceCredential: "shop-secret",
+    containerId: "container-shop", sourceType: "shop",
+    roomName: "水泵直播间", accountName: "水泵号", accountId: 7,
+  };
+  const page = await service.updateConnectionPage({ ...scope, connectionId: saved.connection_id,
+    pageUrl: "https://fxg.jinritemai.com/" });
+  assert.equal(updated, true);
+  assert.equal(page.pageUrl, "https://fxg.jinritemai.com/");
+  const result = await service.unbindConnection({ ...scope, connectionId: saved.connection_id });
+  assert.equal(unbound, true);
+  assert.equal(result.bindingStatus, "unbound");
+});
+
 test("终端可独立投影容器并以本机凭据读取，不创建插件安装实例", async () => {
   const repository = createMemoryRepository();
   const service = createBrowserSessionContainerService({ repository });

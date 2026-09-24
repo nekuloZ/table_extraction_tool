@@ -2571,6 +2571,48 @@ const ACCOUNT_TARGET_CONNECTION_MIGRATIONS = [
   `,
 ];
 
+// A canonical account connection may be saved in more than one authorized
+// browser container. Binding is not a capture lease: only one binding may
+// hold the existing connection-level lease at a time.
+const MULTI_SESSION_CAPTURE_MIGRATIONS = [
+  `ALTER TABLE browser_session_connections
+     ADD COLUMN IF NOT EXISTS capture_bindings_backfilled_at TIMESTAMPTZ`,
+  `CREATE TABLE IF NOT EXISTS browser_session_connection_bindings (
+     connection_id BIGINT NOT NULL REFERENCES browser_session_connections(connection_id) ON DELETE RESTRICT,
+     container_id TEXT NOT NULL REFERENCES browser_session_containers(id) ON DELETE RESTRICT,
+     device_id TEXT NOT NULL REFERENCES browser_session_devices(id) ON DELETE RESTRICT,
+     source_type TEXT NOT NULL CHECK (source_type IN ('compass', 'qianchuan')),
+     page_url TEXT NOT NULL DEFAULT '',
+     page_updated_at TIMESTAMPTZ,
+     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+     PRIMARY KEY (connection_id, container_id)
+   )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS browser_session_connection_bindings_compass_container_uidx
+     ON browser_session_connection_bindings(container_id) WHERE source_type = 'compass'`,
+  `CREATE INDEX IF NOT EXISTS browser_session_connection_bindings_device_idx
+     ON browser_session_connection_bindings(device_id, updated_at DESC)`,
+  `INSERT INTO browser_session_connection_bindings
+     (connection_id, container_id, device_id, source_type, page_url, page_updated_at)
+     SELECT connection_id, container_id, owner_device_id, source_type,
+            COALESCE(page_url, ''), page_updated_at
+     FROM browser_session_connections
+     WHERE capture_bindings_backfilled_at IS NULL
+       AND container_id IS NOT NULL AND owner_device_id IS NOT NULL
+       AND source_type IN ('compass', 'qianchuan')
+     ON CONFLICT (connection_id, container_id) DO NOTHING`,
+  `UPDATE browser_session_connections
+     SET capture_bindings_backfilled_at = NOW()
+     WHERE capture_bindings_backfilled_at IS NULL`,
+  `ALTER TABLE browser_session_connection_leases_v2
+     ADD COLUMN IF NOT EXISTS container_id TEXT`,
+  `UPDATE browser_session_connection_leases_v2 AS lease
+     SET container_id = connection.container_id
+     FROM browser_session_connections AS connection
+     WHERE lease.connection_id = connection.connection_id
+       AND lease.container_id IS NULL`,
+];
+
 // 数据连接迁移中心：连接身份只认“平台 + 全局账号”。旧连接保留为隐藏
 // 审计 tombstone，绝不删除 Chrome 容器、历史采集上下文或已上传数据。
 const CONNECTION_IDENTITY_MIGRATIONS = [
@@ -5419,6 +5461,7 @@ const MIGRATION_GROUPS = [
   { name: "browser_sessions", migrations: BROWSER_SESSION_MIGRATIONS },
   { name: "account_target_connections", migrations: ACCOUNT_TARGET_CONNECTION_MIGRATIONS },
   { name: "connection_identity", migrations: CONNECTION_IDENTITY_MIGRATIONS },
+  { name: "multi_session_capture", migrations: MULTI_SESSION_CAPTURE_MIGRATIONS },
   { name: "competitors", migrations: COMPETITOR_MIGRATIONS },
   { name: "collaboration", migrations: COLLABORATION_MIGRATIONS },
   { name: "quick_replies", migrations: QUICK_REPLY_MIGRATIONS },

@@ -174,21 +174,26 @@
       const executorInCurrentTab = profileExecutors.find(
         (executor) => Number(executor.runtimeTarget?.tabId) === tabId
       );
+      const pageMatches = profileExecutors.filter(
+        (executor) => liveDashboardExecutorMatchesPage(executor, pageUrl)
+      );
       let boundExecutor =
         (executorInCurrentTab && liveDashboardExecutorMatchesPage(executorInCurrentTab, pageUrl)
           ? executorInCurrentTab
           : null) ||
-        profileExecutors.find((executor) => liveDashboardExecutorMatchesPage(executor, pageUrl));
+        (pageMatches.length === 1 ? pageMatches[0] : null);
       if (boundExecutor) {
         boundExecutor = await syncLiveDashboardExecutorRuntimeTarget(boundExecutor, sender, pageUrl);
       }
       if (!boundExecutor) {
         return {
           matched: false,
-          matchStatus: "page_unmatched",
+          matchStatus: pageMatches.length > 1 ? "page_ambiguous" : "page_unmatched",
           tabId: sender.tab?.id || null,
           lastUploadStatus: "not_attempted",
-          lastUploadError: "当前页面未匹配任何已连接的数据源，未保存或上传本页字段。",
+          lastUploadError: pageMatches.length > 1
+            ? "同一链接匹配多个账号会话，请先在当前会话明确连接此页，未保存或上传字段。"
+            : "当前页面未匹配任何已连接的数据源，未保存或上传本页字段。",
         };
       }
       const scopedInput = {

@@ -104,7 +104,7 @@ test("未匹配当前页面的数据连接不会展示、缓存或上传字段",
   assert.match(contentScript, /当前页面不属于所选数据连接，未读取字段/);
   assert.match(contentScript, /未读取也不展示字段/);
   assert.match(contentScript, /sameDashboardPageUrl/);
-  assert.match(bridgeSources, /matchStatus: "page_unmatched"/);
+  assert.match(bridgeSources, /matchStatus: pageMatches\.length > 1 \? "page_ambiguous" : "page_unmatched"/);
   assert.match(bridgeSources, /未保存或上传本页字段/);
 });
 

@@ -15,7 +15,7 @@ const expected = require('../extensions/qianchuan-material-capture/sheet-submiss
 test('real popup and drawer render shared states at wide/narrow widths; all injection lists reload', { timeout: 60000 }, async () => {
   const executablePath = process.env.PROFILE_TEST_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium'].find(fs.existsSync);
   assert.ok(executablePath, 'Browser required for presentation acceptance');
-  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking'] });
+  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking', '--no-sandbox'] });
   const errors = [];
   const output = path.join(__dirname, '../.runtime/sheet-status-browser');
   fs.mkdirSync(output, { recursive: true });

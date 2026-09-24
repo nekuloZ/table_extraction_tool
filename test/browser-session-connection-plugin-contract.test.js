@@ -65,7 +65,7 @@ test("迁移后的旧连接只允许显式确认重新绑定，且规范 ID 优�
   assert.match(connectionSources, /confirmed: true/);
   assert.match(background, /LIVE_DASHBOARD_CONNECTION_REBIND/);
   assert.doesNotMatch(background, /BROWSER_SESSION_CONNECTION_MIGRATE/);
-  assert.match(background, /liveDashboardSourceId\(\{ sourceType, roomName, accountName, connectionId \}\)/);
+  assert.match(background, /liveDashboardSourceId\(\{ sourceType, roomName, accountName,\s+connectionId,/);
   assert.match(contentScript, /rebindRequiredSourceId/);
   assert.match(contentScript, /LIVE_DASHBOARD_SELECTED_SOURCE_STORAGE_KEY/);
   assert.match(contentScript, /persistLiveDashboardSelectedSource/);

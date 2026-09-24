@@ -20,7 +20,7 @@ test("actual account cell recovers from expired avatar after save on desktop and
     define: { "process.env.NODE_ENV": '"production"' },
   });
   const executablePath = process.env.PROFILE_TEST_BROWSER || ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/usr/bin/chromium"].find(fs.existsSync);
-  const browser = await puppeteer.launch({ executablePath, headless: true, args: ["--disable-background-networking"] });
+  const browser = await puppeteer.launch({ executablePath, headless: true, args: ["--disable-background-networking", "--no-sandbox"] });
   try {
     for (const width of [1440, 390]) {
       const page = await browser.newPage();

@@ -1100,7 +1100,12 @@ function normalizeLiveDashboardSourceTags(value) {
 
 function liveDashboardSourceId(input = {}) {
   const connectionId = BrowserSessionContext.normalizeOptionalConnectionId(input.connectionId);
-  if (connectionId) return `connection:${connectionId}`;
+  if (connectionId) {
+    const containerId = String(input.containerId || input.sessionContainerId || "").trim();
+    return input.primaryBinding === false && containerId
+      ? `connection:${connectionId}:container:${encodeURIComponent(containerId)}`
+      : `connection:${connectionId}`;
+  }
   return [
     String(input.sourceType || "").trim(),
     String(input.roomName || "").trim(),
@@ -1124,12 +1129,15 @@ function normalizeLiveDashboardDataSource(input = {}) {
     ? input.container
     : {};
   return {
-    id: String(input.id || liveDashboardSourceId({ sourceType, roomName, accountName, connectionId })),
+    id: String(input.id || liveDashboardSourceId({ sourceType, roomName, accountName,
+      connectionId, containerId: input.containerId || container.id, primaryBinding: input.primaryBinding })),
     sourceType,
     ...(connectionId ? { connectionId } : {}),
     ...(accountId ? { accountId } : {}),
     tags: normalizeLiveDashboardSourceTags(input.tags),
     bindingStatus: input.bindingStatus === "unbound" || !(input.sessionContainerId || input.containerId || container.id) ? "unbound" : "bound",
+    primaryBinding: input.primaryBinding !== false,
+    captureChannel: input.captureChannel || null,
     roomName,
     accountName,
     ...(accountDisplayName ? { accountDisplayName } : {}),
@@ -1207,6 +1215,44 @@ async function cancelLiveDashboardConnectionReservation(input = {}) {
 
 async function unbindLiveDashboardConnection(input = {}) {
   return liveDashboardConnectionController.unbindLiveDashboardConnection(input);
+}
+
+async function releaseLiveDashboardCaptureChannel(input = {}) {
+  const executor = await captureChannelExecutorForCurrentSession(input);
+  const submission = await liveDashboardAutoSubmissionController.getLiveDashboardSubmissionStatus({
+    executorInstanceId: executor.id,
+  });
+  if (["submitting", "preparing_snapshot"].includes(String(submission.status || ""))) {
+    throw new Error("当前数据单正在上传，请等待本次任务结束后释放采集通道");
+  }
+  await liveDashboardAutoSubmissionController.setLiveDashboardCapturePaused(executor, true);
+  try {
+    return await liveDashboardConnectionController.releaseLiveDashboardCaptureChannel(input);
+  } catch (error) {
+    await liveDashboardAutoSubmissionController.setLiveDashboardCapturePaused(executor, false);
+    throw error;
+  }
+}
+
+async function captureChannelExecutorForCurrentSession(input = {}) {
+  const source = (await getLiveDashboardConnectionSources())
+    .find((item) => item.id === String(input.sourceId || "") && item.bindingStatus === "bound");
+  const context = await registerBrowserSessionInstallation();
+  if (!source || String(source.sessionContainerId) !== String(context.containerId)) {
+    throw new Error("只能在当前已绑定的账号会话中管理采集通道");
+  }
+  const executor = (await getCaptureLabExecutors()).find((item) =>
+    Number(item.connectionId) === Number(source.connectionId) &&
+    String(item.containerId || "") === String(source.sessionContainerId)
+  );
+  if (!executor) throw new Error("当前会话采集执行器不存在，请重新连接当前页");
+  return executor;
+}
+
+async function resumeLiveDashboardCaptureChannel(input = {}) {
+  const executor = await captureChannelExecutorForCurrentSession(input);
+  await liveDashboardAutoSubmissionController.setLiveDashboardCapturePaused(executor, false);
+  return { status: "resumed", sources: await getLiveDashboardConnectionSources() };
 }
 
 async function deleteLiveDashboardConnection(input = {}) {
@@ -1778,6 +1824,12 @@ backgroundMessageDispatcher.registerMany({
   ),
   BROWSER_SESSION_CONNECTION_UNBIND: dispatchData((payload) =>
     unbindLiveDashboardConnection(payload)
+  ),
+  BROWSER_SESSION_CAPTURE_CHANNEL_RELEASE: dispatchData((payload) =>
+    releaseLiveDashboardCaptureChannel(payload)
+  ),
+  BROWSER_SESSION_CAPTURE_CHANNEL_RESUME: dispatchData((payload) =>
+    resumeLiveDashboardCaptureChannel(payload)
   ),
   BROWSER_SESSION_CONNECTION_DELETE: dispatchData((payload) =>
     deleteLiveDashboardConnection(payload)

@@ -6,6 +6,73 @@ const {
 } = require("../src/db/repositories/browser-session-container-repository");
 const { createFakePool } = require("../test-support/fake-pool.cjs");
 
+test("已绑定的规范账号预留第二会话时不改动原绑定", async () => {
+  const canonical = { connection_id: 81, source_type: "compass", account_id: 7,
+    container_id: "first", owner_device_id: "first-device" };
+  const fake = createFakePool((sql) => {
+    if (["BEGIN", "COMMIT"].includes(sql)) return { rows: [] };
+    if (sql.includes("FROM browser_session_connections") && sql.includes("account_id = $2")) {
+      return { rows: [canonical] };
+    }
+    throw new Error(`unexpected SQL: ${sql}`);
+  });
+  const result = await createBrowserSessionContainerRepository(fake.pool).reserveConnection({
+    sourceType: "compass", roomName: "水泵直播间", accountName: "水泵号", accountId: 7,
+    deviceId: "second-device", reservationToken: "request-token",
+  });
+  assert.equal(result.status, "shared_reserved");
+  assert.equal(fake.calls.some(({ statement }) => /^(UPDATE|INSERT) /.test(statement)), false);
+});
+
+test("已解绑的会话不能通过租约竞争重新占用采集通道", async () => {
+  const fake = createFakePool((sql) => {
+    if (["BEGIN", "COMMIT"].includes(sql)) return { rows: [] };
+    if (sql.includes("FROM browser_session_connections")) {
+      return { rows: [{ source_type: "compass", container_id: "first", owner_device_id: "first-device" }] };
+    }
+    if (sql.includes("FROM browser_session_connection_bindings")) return { rows: [] };
+    throw new Error(`unexpected SQL: ${sql}`);
+  });
+  const result = await createBrowserSessionContainerRepository(fake.pool).acquireCanonicalConnectionLease({
+    connectionId: 81, deviceId: "second-device", containerId: "second",
+    now: new Date("2026-09-24T03:00:00Z"), ttlMs: 120000,
+  });
+  assert.equal(result.status, "binding_missing");
+  assert.equal(fake.calls.some(({ statement }) => /INSERT INTO browser_session_connection_leases_v2/.test(statement)), false);
+});
+
+test("抖店和百应的规范连接沿用原归属校验，不要求多会话绑定行", async () => {
+  const fake = createFakePool((sql) => {
+    if (["BEGIN", "COMMIT"].includes(sql)) return { rows: [] };
+    if (sql.includes("FROM browser_session_connections")) {
+      return { rows: [{ source_type: "shop", container_id: "shop-container", owner_device_id: "shop-device" }] };
+    }
+    if (sql.includes("FROM browser_session_connection_leases_v2")) return { rows: [] };
+    if (sql.includes("INSERT INTO browser_session_connection_leases_v2")) {
+      return { rows: [{ device_id: "shop-device", container_id: "shop-container", expires_at: new Date("2026-09-24T03:02:00Z") }] };
+    }
+    throw new Error(`unexpected SQL: ${sql}`);
+  });
+  const result = await createBrowserSessionContainerRepository(fake.pool).acquireCanonicalConnectionLease({
+    connectionId: 82, deviceId: "shop-device", containerId: "shop-container",
+    now: new Date("2026-09-24T03:00:00Z"), ttlMs: 120000,
+  });
+  assert.equal(result.status, "acquire");
+  assert.equal(fake.calls.some(({ statement }) => statement.includes("FROM browser_session_connection_bindings")), false);
+});
+
+test("设备连接列表仍包含非多会话来源的已绑定连接", async () => {
+  const queries = [];
+  const repository = createBrowserSessionContainerRepository({
+    async query(sql) {
+      queries.push(String(sql));
+      return { rows: [] };
+    },
+  });
+  await repository.listConnectionBindingsByDevice("shop-device");
+  assert.match(queries[1], /connection\.source_type NOT IN \('compass', 'qianchuan'\)/);
+});
+
 test("连接身份对账只统计未收口的全局账号身份", async () => {
   const calls = [];
   const repository = createBrowserSessionContainerRepository({
@@ -137,14 +204,18 @@ test("认领未占用连接时写入当前容器", async () => {
       return {
         rows: [
           {
+            connection_id: 81,
             source_type: "compass",
             room_name: "水泵直播间",
             account_name: "大号",
             container_id: "container-compass-big",
+            owner_device_id: "device-compass-big",
           },
         ],
       };
     }
+    if (statement.startsWith("INSERT INTO browser_session_connection_bindings")) return { rows: [{ connection_id: 81 }] };
+    if (statement.startsWith("INSERT INTO browser_session_connection_aliases")) return { rows: [] };
     throw new Error(`unexpected sql: ${statement}`);
   });
   const repository = createBrowserSessionContainerRepository(fake.pool);
@@ -195,6 +266,7 @@ test("带当前预留围栏的认领原子消费预留并清除围栏", async ()
     if (statement.startsWith("SELECT * FROM browser_session_connections")) {
       return {
         rows: [{
+          connection_id: 82,
           source_type: "compass",
           room_name: "水泵直播间",
           account_name: "大号",
@@ -218,6 +290,7 @@ test("带当前预留围栏的认领原子消费预留并清除围栏", async ()
       ]);
       return {
         rows: [{
+          connection_id: 82,
           source_type: "compass",
           room_name: "水泵直播间",
           account_name: "大号",
@@ -227,6 +300,8 @@ test("带当前预留围栏的认领原子消费预留并清除围栏", async ()
         }],
       };
     }
+    if (statement.startsWith("INSERT INTO browser_session_connection_bindings")) return { rows: [{ connection_id: 82 }] };
+    if (statement.startsWith("INSERT INTO browser_session_connection_aliases")) return { rows: [] };
     throw new Error(`unexpected sql: ${statement}`);
   });
   const repository = createBrowserSessionContainerRepository(fake.pool);
@@ -334,6 +409,10 @@ test("带策略的认领在同一事务内锁定容器、读取全量连接并�
           container_id: "container-compass-big",
         }],
       };
+    }
+    if (statement.includes("FROM browser_session_connection_bindings AS binding")) {
+      assert.deepEqual(params, ["container-compass-big"]);
+      return { rows: [] };
     }
     if (statement.startsWith("INSERT") || statement.startsWith("UPDATE")) {
       throw new Error("policy conflict must not write a connection");

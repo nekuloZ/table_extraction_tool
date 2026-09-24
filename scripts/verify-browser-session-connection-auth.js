@@ -38,7 +38,7 @@ async function main() {
     const post = (suffix, body) => request(app).post(base + suffix).send(body);
     async function snapshot() {
       const result = {};
-      for (const table of ["browser_session_connections", "browser_session_connection_aliases",
+      for (const table of ["browser_session_connections", "browser_session_connection_bindings", "browser_session_connection_aliases",
         "browser_session_connection_leases", "browser_session_connection_leases_v2"]) {
         result[table] = (await pool.query("SELECT * FROM " + table + " ORDER BY 1,2")).rows;
       }
@@ -132,14 +132,16 @@ async function main() {
       let afterConcurrentChange, scopedUnbindCalls = 0;
       const racingRepository = { ...repository,
         async unbindConnection() { assert.fail("unsafe legacy unbind must not be called"); },
-        async unbindOwnedConnection(input) {
+        async unbindConnectionBinding(input) {
           scopedUnbindCalls += 1;
           assert.deepEqual(input, { connectionId, deviceId: workstation.id, containerId: context.containerId });
           // Real competing ownership change after service read, before actual repository write.
           await pool.query("UPDATE browser_session_connections SET owner_device_id=$2 WHERE connection_id=$1",
             [connectionId, other.id]);
+          await pool.query("UPDATE browser_session_connection_bindings SET device_id=$2 WHERE connection_id=$1 AND container_id=$3",
+            [connectionId, other.id, context.containerId]);
           afterConcurrentChange = await snapshot();
-          return repository.unbindOwnedConnection(input);
+          return repository.unbindConnectionBinding(input);
         },
       };
       const racingService = createBrowserSessionContainerService({ repository: racingRepository });
@@ -147,10 +149,12 @@ async function main() {
       assert.equal(scopedUnbindCalls, 1);
       assert.deepEqual(await snapshot(), afterConcurrentChange,
         "failed legacy unbind changed leases after losing ownership");
-      ok(sourceType + ": legacy unbind ownership race returns 409 without deleting either lease or changing the competing owner");
+      ok(sourceType + ": binding unbind ownership race returns 409 without deleting either lease or changing the competing owner");
       // Restore this isolated fixture's owner so the ordinary success path can run.
       await pool.query("UPDATE browser_session_connections SET owner_device_id=$2 WHERE connection_id=$1",
         [connectionId, workstation.id]);
+      await pool.query("UPDATE browser_session_connection_bindings SET device_id=$2 WHERE connection_id=$1 AND container_id=$3",
+        [connectionId, workstation.id, context.containerId]);
       await post("/unbind", scope).expect(200);
       assert.equal(await repository.getConnectionLeaseV2({ connectionId }), null);
       assert.equal(await repository.getConnectionLease(source), null);
@@ -161,7 +165,7 @@ async function main() {
       assert.equal(legacyUnbound.page_updated_at, null);
       assert.equal(legacyUnbound.reservation_token, null);
       assert.equal(legacyUnbound.reservation_state, "cancelled");
-      await post("/page", { ...scope, pageUrl: pageUrls[sourceType] }).expect(409);
+      await post("/page", { ...scope, pageUrl: pageUrls[sourceType] }).expect(404);
       await post("", scope).expect(409);
       ok(sourceType + ": legacy plugin unbind clears both leases and ownership/page state, and fences stale contexts");
       // Explicit new reservation is required before exercising the unchanged workstation path.
@@ -176,7 +180,7 @@ async function main() {
       assert.equal(cleanups.length, 1);
       assert.equal(await repository.getConnectionLeaseV2({ connectionId }), null);
       assert.equal(await repository.getConnectionLease(source), null);
-      await post("/page", { ...scope, pageUrl: pageUrls[sourceType] }).expect(409);
+      await post("/page", { ...scope, pageUrl: pageUrls[sourceType] }).expect(404);
       await post("", scope).expect(409); // cancelled reservation cannot be silently reused.
       ok(sourceType + ": existing workstation unbind retains ownership checks, clears both lease generations and fences stale contexts");
     }

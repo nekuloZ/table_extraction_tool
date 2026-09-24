@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { compareVersionParts } = require('../scripts/browser-session-agent');
 
-function fixture({ installed = '0.2.71', bundled = '0.2.72', fail = '' } = {}) {
+function fixture({ installed = '0.2.72', bundled = '0.2.73', fail = '' } = {}) {
   const calls = []; let options;
   const runtime = {
     start: async () => { calls.push('start'); },
@@ -49,7 +49,7 @@ test('actual terminal entry synchronizes scripts and extension before starting c
   assert.equal(h.calls.at(-1), 'poll');
 });
 test('newer installed plugin blocks script downgrade before any write or runtime', async () => {
-  const h = fixture({ installed: '0.2.73' });
+  const h = fixture({ installed: '0.2.74' });
   const result = await h.startRuntime();
   assert.equal(result.lastError.code, 'COLLECTOR_AGENT_VERSION_MISMATCH');
   assert.deepEqual(h.calls, []);
@@ -64,7 +64,7 @@ for (const fail of ['sync', 'install']) test(fail + ' failure stops runtime; exp
   assert.deepEqual(h.calls.slice(-4), ['sync', 'install', 'create', 'start']);
 });
 test('matching plugin does not request unnecessary extension reload', async () => {
-  const h = fixture({ bundled: '0.2.71' });
+  const h = fixture({ bundled: '0.2.72' });
   await h.startRuntime();
   assert.equal(h.options().refreshExtensionBeforeNextCollectionRun, false);
 });

@@ -58,7 +58,7 @@ test('screenshot backup React workflow', { timeout: 180000 }, async t => {
   });
   const executablePath = process.env.PROFILE_TEST_BROWSER || ['C:/Program Files/Google/Chrome/Application/chrome.exe', '/usr/bin/chromium'].find(fs.existsSync);
   assert.ok(executablePath, 'A browser is required');
-  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking'] });
+  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking', '--no-sandbox'] });
   const pages = [];
   const servers = [];
   async function fixture(options = {}) {

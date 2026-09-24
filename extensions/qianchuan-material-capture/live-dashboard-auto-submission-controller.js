@@ -62,6 +62,13 @@ function liveDashboardAutoUploadScope(executor = {}) {
   });
 }
 
+function capturePauseKey(executor = {}) {
+  const connectionId = Number(executor.connectionId);
+  const containerId = String(executor.containerId || "").trim();
+  return connectionId > 0 && containerId
+    ? `capture-pause:${connectionId}:${encodeURIComponent(containerId)}` : "";
+}
+
 async function getLiveDashboardAutoUploadPolicy(executor = {}) {
   const scope = liveDashboardAutoUploadScope(executor);
   const scopeKey = LiveDashboardSubmission.autoUploadScopeKey(scope);
@@ -70,14 +77,36 @@ async function getLiveDashboardAutoUploadPolicy(executor = {}) {
   const value = stored?.schemaVersion === autoUploadSchemaVersion
     ? stored?.policies?.[scopeKey]
     : null;
+  const pauseKey = capturePauseKey(executor);
+  const paused = Boolean(pauseKey && stored?.schemaVersion === autoUploadSchemaVersion &&
+    stored?.policies?.[pauseKey]?.paused);
   const isValid = LiveDashboardSubmission.isValidAutoUploadDelayMinutes(value?.delayMinutes);
   return {
     scope,
     scopeKey,
     delayMinutes: LiveDashboardSubmission.normalizeAutoUploadDelayMinutes(value?.delayMinutes),
+    paused,
     source: isValid ? "saved" : "default",
     updatedAt: isValid ? String(value?.updatedAt || "") : "",
   };
+}
+
+async function setLiveDashboardCapturePaused(executor = {}, paused = true) {
+  const pauseKey = capturePauseKey(executor);
+  if (!pauseKey || !autoFollowProfileIds.has(executor.profileId)) {
+    throw autoUploadError("auto_upload_unbound", "当前会话没有已绑定的数据大屏账号");
+  }
+  const existing = await chrome.storage.local.get([autoUploadPoliciesKey]);
+  const stored = existing[autoUploadPoliciesKey];
+  const policies = stored?.schemaVersion === autoUploadSchemaVersion &&
+    stored?.policies && typeof stored.policies === "object" ? stored.policies : {};
+  await chrome.storage.local.set({
+    [autoUploadPoliciesKey]: {
+      schemaVersion: autoUploadSchemaVersion,
+      policies: { ...policies, [pauseKey]: { paused: Boolean(paused), updatedAt: new Date().toISOString() } },
+    },
+  });
+  return { paused: Boolean(paused) };
 }
 
 async function saveLiveDashboardAutoUploadPolicy(input = {}) {
@@ -377,14 +406,34 @@ async function liveDashboardSourceForExecutor(executor = {}) {
   const sourceType = liveDashboardSourceTypeForProfile(executor.profileId);
   const accountId = Number(executor.accountId);
   const sources = await getLiveDashboardDataSources();
-  const source = (Number.isSafeInteger(accountId) && accountId > 0
-    ? sources.find((item) => item.sourceType === sourceType && Number(item.accountId) === accountId)
-    : null) || sources.find(
+  const currentSession = typeof registerBrowserSessionInstallation === "function"
+    ? await registerBrowserSessionInstallation()
+    : null;
+  const currentContainerId = String(currentSession?.containerId || "").trim();
+  const containerId = String(executor.containerId || currentContainerId).trim();
+  const connectionId = Number(executor.connectionId);
+  if (currentContainerId && containerId !== currentContainerId) {
+    throw new Error("自动采集执行器不属于当前浏览器会话，请在对应账号会话中重新连接页面");
+  }
+  if (!currentContainerId && sources.length > 1) {
+    throw new Error("无法确认多个账号会话中的当前会话，未选择数据连接");
+  }
+  const inCurrentSession = currentContainerId
+    ? sources.filter((item) => item.sessionContainerId === currentContainerId)
+    : sources;
+  const hasConnectionId = Number.isSafeInteger(connectionId) && connectionId > 0;
+  const hasAccountId = Number.isSafeInteger(accountId) && accountId > 0;
+  const source = (hasConnectionId
+    ? inCurrentSession.find((item) => item.sourceType === sourceType &&
+      Number(item.connectionId) === connectionId)
+    : null) || (!hasConnectionId && hasAccountId
+    ? inCurrentSession.find((item) => item.sourceType === sourceType && Number(item.accountId) === accountId)
+    : null) || (!hasConnectionId && !hasAccountId ? inCurrentSession.find(
       (item) =>
         item.sourceType === sourceType &&
         item.roomName === scope.roomName &&
         item.accountName === scope.accountName
-    );
+    ) : null);
   if (!source) {
     throw new Error(
       sourceType === "qianchuan"
@@ -702,6 +751,7 @@ async function submitLiveDashboardSchedule({
   if (!isManual && !targetSheet?.id) {
     throw autoUploadError("auto_upload_target_unavailable", "当前没有可自动上传的实际数据单");
   }
+  let captureSessionProof = null;
   const key = !isManual
     ? LiveDashboardSubmission.autoSubmissionKey({
       executorInstanceId: executor.id,
@@ -766,6 +816,15 @@ async function submitLiveDashboardSchedule({
     updatedAt: submittedAt,
   });
   try {
+    failureNode = "validate_page_session";
+    if (!isManual && !isQianchuan) {
+      const persistedProof = uploadRequest?.body?.sourceMetadata?.pageSession ||
+        reusableCapture?.captureEnvelope?.sourceMetadata?.pageSession;
+      const proofSnapshot = uploadRequest || reusableCapture
+        ? { context: { liveRoomId: persistedProof?.liveRoomId }, session: persistedProof || {} }
+        : snapshot;
+      captureSessionProof = LiveDashboardSubmission.assertSnapshotSessionForSheet(proofSnapshot, targetSheet);
+    }
     failureNode = "resolve_connection";
     const source = await liveDashboardSourceForExecutor(executor);
     failureNode = "claim_connection";
@@ -825,6 +884,7 @@ async function submitLiveDashboardSchedule({
           captureId,
           captureConnectionId: Number(captureContext.connectionId) || null,
           captureContext: evidenceCaptureContext,
+          ...(captureSessionProof ? { pageSession: captureSessionProof } : {}),
         };
         captureEnvelope = {
           inputSchemaVersion: "live-v1",
@@ -1047,7 +1107,8 @@ async function submitLiveDashboardSchedule({
     await saveSubmission({
       status: "failed",
       retryBlocked: Boolean(error.retryBlocked || failureNode === "validate_retry_request" ||
-        error.code === "capture_retry_rebind_required" || (Number(error.status) >= 400 && Number(error.status) < 500)),
+        error.code === "capture_retry_rebind_required" || String(error.code || "").startsWith("PAGE_SESSION_") ||
+        (Number(error.status) >= 400 && Number(error.status) < 500)),
       scheduleEntryId: Number(schedule.id),
       triggerType,
       scheduledEndAt: scheduledEndAt?.toISOString() || "",
@@ -1107,6 +1168,7 @@ async function getLiveDashboardAutoUploadStatusForExecutor(executor, { now = new
     delayMinutes: policy.delayMinutes,
     now,
   });
+  if (policy.paused) return { ...plan, status: "paused", policy: { ...plan.policy, paused: true } };
   const record = plan.current?.record;
   if (record?.retryBlocked || (record?.phase || record?.status) === "pending") {
     const status = record.retryBlocked ? "attention" : "pending";
@@ -1284,6 +1346,7 @@ async function runScheduledLiveDashboardSubmissions() {
       getLiveDashboardAutoUploadRecords(),
       getLiveDashboardSubmissionAttempts(),
     ]);
+    if (policy.paused) continue;
     const autoUpload = LiveDashboardSubmission.planAutoUpload({
       executor,
       sheets: dataSheetResult.sheets.filter((sheet) => {
@@ -1423,6 +1486,7 @@ async function restoreLiveDashboardFinalizeAlarm() {
     return {
       getLiveDashboardSubmissionStatus,
       saveLiveDashboardAutoUploadPolicy,
+      setLiveDashboardCapturePaused,
       retryLiveDashboardAutoUpload,
       safelyRecordUploadAttempt: safelyRecordBrowserSessionUploadAttempt,
       submitCurrentLiveDashboard,

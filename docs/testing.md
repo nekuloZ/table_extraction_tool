@@ -44,6 +44,10 @@ node --test test\plugin-account-target.test.js test\plugin-account-target-servic
 
 覆盖实际数据单签发、续播分段、提交幂等，以及千川子数据单缺少 `scheduleEntryId` 时的手动提交和自动上传。账号目标相关修改还必须覆盖 `business_date` 的字符串值和 PostgreSQL 驱动返回的 JavaScript `Date`：两者都必须命中相同候选，且返回给插件的 `businessDate` 必须为 `YYYY-MM-DD`。发布前还要校验 `manifest.json` 与 `BROWSER_EXTENSION_VERSION` 版本一致。
 
+多会话绑定另须核对：同一账号两个已授权会话均能保存各自 URL；只保存绑定不占通道；活跃租约连同同电脑其他会话都不能抢占；持有者释放后其定时任务不重新抢占，另一个会话可接管，明确恢复后才重新申请；解绑一个会话不影响另一个；旧页面场次、场次证据缺失不得自动写入今日数据单。自动测试、插件产物核对和两位运营在实际会话中的验收分别记录，不能互相替代。
+
+隔离数据库回归：`node scripts/run-postgres-gate.js scripts/verify-multi-session-capture.js`，并重跑 `scripts/verify-browser-session-connection-auth.js`。两者都只允许项目脚本生成的无数据卷本机 PostgreSQL 或显式 `POSTGRES_GATE_URL` gate，不连接生产库。
+
 ### 千川素材
 
 ```powershell

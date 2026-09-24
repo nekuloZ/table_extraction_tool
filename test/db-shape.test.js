@@ -172,6 +172,7 @@ test("迁移定义按 schema 域分组并保持公开执行序列", () => {
     "browser_sessions",
     "account_target_connections",
     "connection_identity",
+    "multi_session_capture",
     "competitors",
     "collaboration",
     "quick_replies",

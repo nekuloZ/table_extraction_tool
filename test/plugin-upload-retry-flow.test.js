@@ -29,6 +29,8 @@ function harness(profileId='qianchuan_dashboard', options={}){
  getCaptureLabExecutors:async()=>[executor],listRecentDataSheetsForScope:async()=>({sheets}),
  getLiveDashboardBridgeStates:async()=>({}),captureExecutorQueueState:()=>({}),
  findLiveDashboardState:()=>({lastSeenAt:new Date().toISOString(),snapshot:{capturedAt:new Date().toISOString(),
+ context:{liveRoomId:'fixture-live-room'},
+ session:{liveStartTime:'2026/09/18 11:01:00',liveEndTime:'2026/09/18 12:00:00',status:'ended'},
  metrics:profileId==='qianchuan_dashboard'?{qianchuanSpend:{value}}:{liveRevenue:{value}},completeness:{readyForStructuredImport:true}}}),
  getLiveDashboardDataSources:async()=>[{sourceType,accountId:41}],liveDashboardSourceTypeForProfile:()=>sourceType,
  claimLiveDashboardConnection:async()=>({captureContext}),classifyBrowserSessionError:()=> 'unknown',

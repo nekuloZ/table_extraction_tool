@@ -1,4 +1,5 @@
 const { decideConnectionLease } = require("../../domain/browser-session-device");
+const { usesSharedCaptureBinding } = require("../../domain/browser-session-container");
 const { withTransaction } = require("./transaction");
 
 function createBrowserSessionContainerRepository(pool) {
@@ -52,7 +53,25 @@ function createBrowserSessionContainerRepository(pool) {
       `,
       [containerId]
     );
-    return result.rows;
+    const bindings = await client.query(`
+      SELECT connection.*, binding.container_id AS binding_container_id,
+             binding.device_id AS binding_device_id
+      FROM browser_session_connection_bindings AS binding
+      JOIN browser_session_connections AS connection
+        ON connection.connection_id = binding.connection_id
+      WHERE binding.container_id = $1
+      ORDER BY connection.source_type, connection.connection_id
+      FOR UPDATE OF binding, connection
+    `, [containerId]);
+    const rows = new Map(result.rows.map((row) => [Number(row.connection_id), row]));
+    for (const row of bindings.rows) {
+      rows.set(Number(row.connection_id), {
+        ...row,
+        container_id: row.binding_container_id,
+        owner_device_id: row.binding_device_id,
+      });
+    }
+    return [...rows.values()];
   }
 
   // A legacy plugin still identifies a connection by source/room/account. Keep
@@ -89,6 +108,22 @@ function createBrowserSessionContainerRepository(pool) {
   }
 
   async function claimedWithAlias(client, alias, connection) {
+    if (usesSharedCaptureBinding(connection?.source_type)) {
+      if (!connection?.connection_id || !connection?.container_id || !connection?.owner_device_id) {
+        throw new Error("采集连接缺少可登记的会话归属");
+      }
+      const binding = await client.query(`
+        INSERT INTO browser_session_connection_bindings
+          (connection_id, container_id, device_id, source_type, page_url, page_updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (connection_id, container_id) DO UPDATE
+          SET updated_at = NOW()
+          WHERE browser_session_connection_bindings.device_id = EXCLUDED.device_id
+        RETURNING connection_id
+      `, [connection.connection_id, connection.container_id, connection.owner_device_id,
+        connection.source_type, String(connection.page_url || ""), connection.page_updated_at || null]);
+      if (!binding.rows[0]) throw new Error("采集连接与现有会话绑定冲突");
+    }
     await upsertConnectionAlias(client, { ...alias, connection });
     return { status: "claimed", connection };
   }
@@ -662,6 +697,79 @@ function createBrowserSessionContainerRepository(pool) {
       return result.rows[0] || null;
     },
 
+    async getConnectionBinding({ connectionId, containerId, deviceId = "" }) {
+      const result = await pool.query(`
+        SELECT connection.*, connection.container_id AS canonical_container_id,
+               binding.container_id AS binding_container_id,
+               binding.device_id AS binding_device_id,
+               binding.page_url AS binding_page_url,
+               binding.page_updated_at AS binding_page_updated_at,
+               container.label AS container_label, container.mode AS container_mode,
+               account.display_name AS account_display_name
+        FROM browser_session_connection_bindings AS binding
+        JOIN browser_session_connections AS connection
+          ON connection.connection_id = binding.connection_id
+        JOIN browser_session_containers AS container ON container.id = binding.container_id
+        LEFT JOIN live_accounts AS account ON account.id = connection.account_id
+        WHERE binding.connection_id = $1 AND binding.container_id = $2
+          AND (NULLIF($3, '') IS NULL OR binding.device_id = $3)
+        LIMIT 1
+      `, [connectionId, containerId, deviceId]);
+      const row = result.rows[0];
+      return row ? {
+        ...row,
+        container_id: row.binding_container_id,
+        owner_device_id: row.binding_device_id,
+        page_url: row.binding_page_url,
+        page_updated_at: row.binding_page_updated_at,
+      } : null;
+    },
+
+    async listConnectionBindingsByDevice(deviceId) {
+      const bound = await pool.query(`
+        SELECT connection.*, connection.container_id AS canonical_container_id,
+               binding.container_id AS binding_container_id,
+               binding.device_id AS binding_device_id,
+               binding.page_url AS binding_page_url,
+               binding.page_updated_at AS binding_page_updated_at,
+               lease.device_id AS lease_device_id,
+               lease.container_id AS lease_container_id,
+               lease.expires_at AS lease_expires_at,
+               lease_device.label AS lease_device_label,
+               lease_container.label AS lease_container_label,
+               container.label AS container_label, container.mode AS container_mode,
+               account.display_name AS account_display_name
+        FROM browser_session_connection_bindings AS binding
+        JOIN browser_session_connections AS connection
+          ON connection.connection_id = binding.connection_id
+        JOIN browser_session_containers AS container ON container.id = binding.container_id
+        LEFT JOIN live_accounts AS account ON account.id = connection.account_id
+        LEFT JOIN browser_session_connection_leases_v2 AS lease
+          ON lease.connection_id = connection.connection_id
+        LEFT JOIN browser_session_devices AS lease_device ON lease_device.id = lease.device_id
+        LEFT JOIN browser_session_containers AS lease_container ON lease_container.id = lease.container_id
+        WHERE binding.device_id = $1
+          AND COALESCE(connection.lifecycle_state, 'active') = 'active'
+        ORDER BY binding.updated_at DESC, connection.connection_id
+      `, [deviceId]);
+      const boundRows = bound.rows.map((row) => ({
+        ...row,
+        container_id: row.binding_container_id,
+        owner_device_id: row.binding_device_id,
+        page_url: row.binding_page_url,
+        page_updated_at: row.binding_page_updated_at,
+      }));
+      const pending = await pool.query(`
+        SELECT connection.*
+        FROM browser_session_connections AS connection
+        WHERE connection.owner_device_id = $1
+          AND (connection.container_id IS NULL OR connection.source_type NOT IN ('compass', 'qianchuan'))
+          AND COALESCE(connection.lifecycle_state, 'active') = 'active'
+        ORDER BY connection.updated_at DESC
+      `, [deviceId]);
+      return [...boundRows, ...pending.rows];
+    },
+
     async getAccountTargetRollout() {
       const result = await pool.query(
         `
@@ -851,6 +959,10 @@ function createBrowserSessionContainerRepository(pool) {
           `SELECT COUNT(*)::int AS count FROM browser_session_connection_aliases WHERE connection_id = $1`,
           [connectionId]
         );
+        const bindings = await client.query(
+          `SELECT COUNT(*)::int AS count FROM browser_session_connection_bindings WHERE connection_id = $1`,
+          [connectionId]
+        );
         const accountId = Number(connection.account_id);
         const usage = Number.isSafeInteger(accountId) && accountId > 0
           ? await client.query(
@@ -863,13 +975,14 @@ function createBrowserSessionContainerRepository(pool) {
           )
           : { rows: [{ schedule_count: 0, sheet_count: 0 }] };
         const aliasCount = Number(aliases.rows[0]?.count) || 0;
+        const bindingCount = Number(bindings.rows[0]?.count) || 0;
         const scheduleCount = Number(usage.rows[0]?.schedule_count) || 0;
         const sheetCount = Number(usage.rows[0]?.sheet_count) || 0;
-        if (aliasCount || scheduleCount || sheetCount) {
+        if (aliasCount || bindingCount || scheduleCount || sheetCount) {
           return {
             status: "blocked",
             connection,
-            usage: { aliasCount, scheduleCount, sheetCount },
+            usage: { aliasCount, bindingCount, scheduleCount, sheetCount },
           };
         }
         const deleted = await client.query(
@@ -1242,7 +1355,11 @@ function createBrowserSessionContainerRepository(pool) {
           );
           const canonical = canonicalResult.rows[0] || null;
           if (canonical?.container_id) {
-            return { status: "conflict", reason: "already_bound", connection: canonical };
+            // A second session may prepare a binding without changing the active
+            // canonical owner. Claim still requires an authorized paired container.
+            return sourceType === "compass" || sourceType === "qianchuan"
+              ? { status: "shared_reserved", connection: canonical }
+              : { status: "conflict", reason: "already_bound", connection: canonical };
           }
           if (canonical?.owner_device_id && canonical.owner_device_id !== deviceId) {
             return { status: "conflict", reason: "owned_by_another_device", connection: canonical };
@@ -1432,6 +1549,61 @@ function createBrowserSessionContainerRepository(pool) {
       });
     },
 
+    async claimSharedAccountConnectionWithBindingPolicy({
+      sourceType, roomName, accountName, accountId, containerId, deviceId,
+      reservationToken = "", validateBinding,
+    }) {
+      return withTransaction(pool, async (client) => {
+        const containers = await lockSessionContainers(client, [containerId]);
+        const container = containers.get(String(containerId));
+        if (!container) return { status: "container_missing", connection: null };
+        const existingConnections = await listContainerConnectionsForUpdate(client, containerId);
+        const decision = validateBinding({ container, existingConnections });
+        if (!decision?.ok) {
+          return { status: "policy_conflict", policyCode: decision?.code, connection: null };
+        }
+        const assignedResult = await client.query(`
+          SELECT * FROM browser_session_connections
+          WHERE source_type = $1 AND account_id = $2 FOR UPDATE
+        `, [sourceType, accountId]);
+        const assigned = assignedResult.rows[0] || null;
+        if (assigned && connectionLifecycle(assigned) !== "active") {
+          return { status: "rebind_required", connection: assigned };
+        }
+        if (assigned?.container_id && assigned.container_id !== containerId) {
+          const inserted = await client.query(`
+            INSERT INTO browser_session_connection_bindings
+              (connection_id, container_id, device_id, source_type)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (connection_id, container_id) DO UPDATE
+              SET updated_at = NOW()
+              WHERE browser_session_connection_bindings.device_id = EXCLUDED.device_id
+            RETURNING *
+          `, [assigned.connection_id, containerId, deviceId, sourceType]);
+          if (!inserted.rows[0]) return { status: "conflict", connection: assigned };
+          await upsertConnectionAlias(client, {
+            sourceType, roomName, accountName, connection: assigned,
+          });
+          return {
+            status: "claimed",
+            connection: {
+              ...assigned,
+              canonical_container_id: assigned.container_id,
+              container_id: containerId,
+              owner_device_id: deviceId,
+              page_url: inserted.rows[0].page_url,
+              page_updated_at: inserted.rows[0].page_updated_at,
+            },
+          };
+        }
+        const claimed = await claimConnectionInTransaction(client, {
+          sourceType, roomName, accountName, accountId,
+          containerId, deviceId, reservationToken,
+        });
+        return claimed;
+      });
+    },
+
     async getConnectionLease({ sourceType, roomName, accountName }) {
       const result = await pool.query(
         `
@@ -1450,9 +1622,11 @@ function createBrowserSessionContainerRepository(pool) {
     async getConnectionLeaseV2({ connectionId }) {
       const result = await pool.query(
         `
-          SELECT *
-          FROM browser_session_connection_leases_v2
-          WHERE connection_id = $1
+          SELECT lease.*, device.label AS device_label, container.label AS container_label
+          FROM browser_session_connection_leases_v2 AS lease
+          LEFT JOIN browser_session_devices AS device ON device.id = lease.device_id
+          LEFT JOIN browser_session_containers AS container ON container.id = lease.container_id
+          WHERE lease.connection_id = $1
           LIMIT 1
         `,
         [connectionId]
@@ -1502,8 +1676,25 @@ function createBrowserSessionContainerRepository(pool) {
       });
     },
 
-    async acquireCanonicalConnectionLease({ connectionId, deviceId, now, ttlMs }) {
+    async acquireCanonicalConnectionLease({ connectionId, deviceId, containerId, now, ttlMs }) {
       return withTransaction(pool, async (client) => {
+        const connectionResult = await client.query(`
+          SELECT source_type, container_id, owner_device_id
+          FROM browser_session_connections
+          WHERE connection_id = $1 FOR UPDATE
+        `, [connectionId]);
+        const connection = connectionResult.rows[0];
+        if (!connection) return { status: "binding_missing", lease: null };
+        if (usesSharedCaptureBinding(connection.source_type)) {
+          const binding = await client.query(`
+            SELECT connection_id FROM browser_session_connection_bindings
+            WHERE connection_id = $1 AND device_id = $2 AND container_id = $3
+            FOR UPDATE
+          `, [connectionId, deviceId, containerId]);
+          if (!binding.rows[0]) return { status: "binding_missing", lease: null };
+        } else if (connection.container_id !== containerId || connection.owner_device_id !== deviceId) {
+          return { status: "binding_missing", lease: null };
+        }
         const existingResult = await client.query(
           `
             SELECT *
@@ -1516,29 +1707,42 @@ function createBrowserSessionContainerRepository(pool) {
         const decision = decideConnectionLease({
           existing: existingResult.rows[0] || null,
           deviceId,
+          containerId,
           now,
           ttlMs,
         });
         if (decision.status === "conflict") {
-          return { status: "conflict", expiresAt: decision.expiresAt };
+          return { status: "conflict", expiresAt: decision.expiresAt,
+            ownerDeviceId: existingResult.rows[0]?.device_id || "",
+            ownerContainerId: existingResult.rows[0]?.container_id || "" };
         }
         const result = await client.query(
           `
             INSERT INTO browser_session_connection_leases_v2 (
-              connection_id, device_id, expires_at
+              connection_id, device_id, container_id, expires_at
             )
-            VALUES ($1, $2, $3)
+            VALUES ($1, $2, $3, $4)
             ON CONFLICT (connection_id)
             DO UPDATE SET
               device_id = EXCLUDED.device_id,
+              container_id = EXCLUDED.container_id,
               expires_at = EXCLUDED.expires_at,
               updated_at = NOW()
             RETURNING *
           `,
-          [connectionId, deviceId, decision.expiresAt]
+          [connectionId, deviceId, containerId, decision.expiresAt]
         );
         return { status: decision.status, lease: result.rows[0] || null };
       });
+    },
+
+    async releaseCanonicalConnectionLease({ connectionId, deviceId, containerId }) {
+      const result = await pool.query(`
+        DELETE FROM browser_session_connection_leases_v2
+        WHERE connection_id = $1 AND device_id = $2 AND container_id = $3
+        RETURNING connection_id
+      `, [connectionId, deviceId, containerId]);
+      return Boolean(result.rows[0]);
     },
 
     async updateConnectionPage({
@@ -1566,6 +1770,102 @@ function createBrowserSessionContainerRepository(pool) {
           [sourceType, roomName, accountName, containerId, pageUrl, deviceId]
         );
         return result.rows[0] || null;
+      });
+    },
+
+    async updateConnectionBindingPage({ connectionId, containerId, deviceId, pageUrl }) {
+      return withTransaction(pool, async (client) => {
+        await client.query(`
+          SELECT connection_id FROM browser_session_connections
+          WHERE connection_id = $1 FOR UPDATE
+        `, [connectionId]);
+        const updated = await client.query(`
+          UPDATE browser_session_connection_bindings
+          SET page_url = $4, page_updated_at = NOW(), updated_at = NOW()
+          WHERE connection_id = $1 AND container_id = $2 AND device_id = $3
+          RETURNING *
+        `, [connectionId, containerId, deviceId, pageUrl]);
+        const binding = updated.rows[0];
+        if (!binding) return null;
+        await client.query(`
+          UPDATE browser_session_connections
+          SET page_url = $3, page_updated_at = NOW(), updated_at = NOW()
+          WHERE connection_id = $1 AND container_id = $2
+        `, [connectionId, containerId, pageUrl]);
+        const connection = await client.query(`
+          SELECT connection.*, container.label AS container_label,
+                 container.mode AS container_mode,
+                 account.display_name AS account_display_name
+          FROM browser_session_connections AS connection
+          JOIN browser_session_containers AS container ON container.id = $2
+          LEFT JOIN live_accounts AS account ON account.id = connection.account_id
+          WHERE connection.connection_id = $1
+        `, [connectionId, containerId]);
+        return connection.rows[0] ? {
+          ...connection.rows[0],
+          canonical_container_id: connection.rows[0].container_id,
+          container_id: containerId,
+          owner_device_id: deviceId,
+          page_url: binding.page_url,
+          page_updated_at: binding.page_updated_at,
+        } : null;
+      });
+    },
+
+    async unbindConnectionBinding({ connectionId, containerId, deviceId }) {
+      return withTransaction(pool, async (client) => {
+        const locked = await client.query(`
+          SELECT * FROM browser_session_connections
+          WHERE connection_id = $1 FOR UPDATE
+        `, [connectionId]);
+        if (!locked.rows[0]) return null;
+        const removed = await client.query(`
+          DELETE FROM browser_session_connection_bindings
+          WHERE connection_id = $1 AND container_id = $2 AND device_id = $3
+          RETURNING *
+        `, [connectionId, containerId, deviceId]);
+        if (!removed.rows[0]) return null;
+        await client.query(`
+          DELETE FROM browser_session_connection_leases_v2
+          WHERE connection_id = $1 AND container_id = $2 AND device_id = $3
+        `, [connectionId, containerId, deviceId]);
+        // Remove only this device's obsolete natural-key lease. The canonical
+        // lease above remains fenced by the exact container binding.
+        await client.query(`
+          DELETE FROM browser_session_connection_leases AS lease
+          USING browser_session_connections AS connection
+          WHERE connection.connection_id = $1 AND lease.device_id = $2
+            AND lease.source_type = connection.source_type
+            AND lease.room_name = connection.room_name
+            AND lease.account_name = connection.account_name
+        `, [connectionId, deviceId]);
+        const replacement = await client.query(`
+          SELECT * FROM browser_session_connection_bindings
+          WHERE connection_id = $1 ORDER BY created_at, container_id LIMIT 1
+        `, [connectionId]);
+        const next = replacement.rows[0] || null;
+        const connection = await client.query(`
+          UPDATE browser_session_connections
+          SET container_id = $2, owner_device_id = $3,
+              page_url = $4, page_updated_at = $5,
+              reservation_token = NULL,
+              reservation_state = CASE WHEN $2::text IS NULL THEN 'cancelled' ELSE 'none' END,
+              updated_at = NOW()
+          WHERE connection_id = $1 AND container_id = $6
+          RETURNING *
+        `, [connectionId, next?.container_id || null, next?.device_id || null,
+          next?.page_url || "", next?.page_updated_at || null, containerId]);
+        if (connection.rows[0]) return {
+          ...connection.rows[0], canonical_container_id: connection.rows[0].container_id,
+          container_id: null, owner_device_id: null, page_url: "", page_updated_at: null,
+        };
+        const canonical = await client.query(`
+          SELECT * FROM browser_session_connections WHERE connection_id = $1
+        `, [connectionId]);
+        return canonical.rows[0] ? {
+          ...canonical.rows[0], canonical_container_id: canonical.rows[0].container_id,
+          container_id: null, owner_device_id: null, page_url: "", page_updated_at: null,
+        } : null;
       });
     },
 

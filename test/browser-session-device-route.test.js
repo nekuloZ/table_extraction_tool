@@ -21,6 +21,10 @@ test("浏览器会话 API 支持运营授权设备并为连接续租", async () 
           calls.push(["lease", input]);
           return { status: "renew", expiresAt: "2026-07-11T03:02:00.000Z" };
         },
+        async releaseConnectionLease(input) {
+          calls.push(["release", input]);
+          return { status: "released" };
+        },
       },
     }),
   });
@@ -42,7 +46,13 @@ test("浏览器会话 API 支持运营授权设备并为连接续租", async () 
     .send(context)
     .expect(200)
     .expect(({ body }) => assert.equal(body.data.status, "renew"));
+  await request(app)
+    .post("/api/browser-sessions/connections/lease/release")
+    .send(context)
+    .expect(200)
+    .expect(({ body }) => assert.equal(body.data.status, "released"));
 
   assert.deepEqual(calls[0], ["authorize", { deviceId: "installation-a" }]);
   assert.deepEqual(calls[1], ["lease", context]);
+  assert.deepEqual(calls[2], ["release", context]);
 });

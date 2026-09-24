@@ -26,6 +26,7 @@ function createAliasRepository({ legacyOnly = false, deleteStatus = "blocked" } 
   const activeLease = {
     connection_id: connection.connection_id,
     device_id: "device-one",
+    container_id: "container-one",
     expires_at: "2099-09-01T00:00:00.000Z",
   };
   const calls = [];

@@ -124,6 +124,7 @@ function normalizeCaptureLabExecutor(input = {}) {
   const accountName = String(input.accountName || "").trim();
   const accountId = Number(input.accountId);
   const connectionId = Number(input.connectionId);
+  const containerId = String(input.containerId || "").trim();
   const fallbackName = String(input.pageTitle || profile.label || "采集执行器").trim();
   return {
     id: input.id || createCaptureLabExecutorId(),
@@ -147,6 +148,7 @@ function normalizeCaptureLabExecutor(input = {}) {
     accountName,
     ...(Number.isSafeInteger(accountId) && accountId > 0 ? { accountId } : {}),
     ...(Number.isSafeInteger(connectionId) && connectionId > 0 ? { connectionId } : {}),
+    ...(containerId ? { containerId } : {}),
     createdAt: input.createdAt || new Date().toISOString(),
     updatedAt: input.updatedAt || new Date().toISOString(),
     nextRunAt: input.nextRunAt || null,
@@ -161,6 +163,9 @@ function sameCaptureLabExecutorTarget(left = {}, right = {}) {
   const profile = captureProfile(left.profileId);
   if (profile.id !== captureProfile(right.profileId).id) return false;
   if (isAutoFollowProfile(profile.id)) {
+    const leftContainer = String(left.containerId || "").trim();
+    const rightContainer = String(right.containerId || "").trim();
+    if (leftContainer && rightContainer && leftContainer !== rightContainer) return false;
     const leftAccountId = Number(left.accountId);
     const rightAccountId = Number(right.accountId);
     return (
@@ -418,12 +423,15 @@ async function upsertCaptureLabExecutor(
     : null;
   const roomName = String(input.roomName || existingById?.roomName || "").trim();
   const accountName = String(input.accountName || existingById?.accountName || "").trim();
-  const matchesCurrentTarget = (executor) =>
-    captureLabExecutorMatchesPage(executor, profile, pageUrl) ||
-    (isAutoFollowProfile(profile.id) &&
-      executor.profileId === profile.id &&
-      executor.roomName === roomName &&
-      executor.accountName === accountName);
+  const matchesCurrentTarget = (executor) => isAutoFollowProfile(profile.id)
+    ? sameCaptureLabExecutorTarget(executor, {
+      profileId: profile.id,
+      roomName,
+      accountName,
+      accountId: input.accountId,
+      containerId: input.containerId,
+    })
+    : captureLabExecutorMatchesPage(executor, profile, pageUrl);
   const existingIndex = input.instanceId
     ? executors.findIndex((executor) => executor.id === input.instanceId)
     : executors.findIndex(matchesCurrentTarget);
@@ -466,6 +474,7 @@ async function upsertCaptureLabExecutor(
     roomName,
     accountName,
     accountId: Number(input.accountId) || Number(existing?.accountId) || null,
+    containerId: String(input.containerId || existing?.containerId || "").trim(),
     connectionId: Number(input.connectionId) ||
       (!input.accountId || Number(input.accountId) === Number(existing?.accountId)
         ? Number(existing?.connectionId) || null : null),

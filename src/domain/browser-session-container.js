@@ -1,5 +1,10 @@
 const CONTAINER_MODES = new Set(["shared", "isolated"]);
 const SOURCE_TYPES = new Set(["compass", "qianchuan", "shop", "buyin"]);
+const SHARED_CAPTURE_BINDING_SOURCE_TYPES = new Set(["compass", "qianchuan"]);
+
+function usesSharedCaptureBinding(sourceType) {
+  return SHARED_CAPTURE_BINDING_SOURCE_TYPES.has(String(sourceType || ""));
+}
 const RUNTIME_PAGE_RULES = {
   compass: {
     host: "compass.jinritemai.com",
@@ -121,6 +126,7 @@ module.exports = {
   CONTAINER_MODES,
   RUNTIME_PAGE_RULES,
   SOURCE_TYPES,
+  usesSharedCaptureBinding,
   connectionScopeMatchesSheet,
   normalizeConnection,
   normalizeConnectionScope,

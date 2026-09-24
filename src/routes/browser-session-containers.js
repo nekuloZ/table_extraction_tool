@@ -203,6 +203,14 @@ function createBrowserSessionContainersRouter({ service }) {
     }
   });
 
+  router.post("/connections/lease/release", async (req, res, next) => {
+    try {
+      res.json({ data: await service.releaseConnectionLease(req.body || {}) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.post("/connections/page", async (req, res, next) => {
     try {
       const data = await service.updateConnectionPage(req.body || {});

@@ -5,7 +5,7 @@ const path = require('node:path');
 const puppeteer = require('puppeteer-core');
 test('real supplied profile card: pair name and avatar, exclude unrelated titles and LV badge', async () => {
   const executablePath = process.env.PROFILE_TEST_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium'].find(fs.existsSync);
-  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking'] });
+  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking', '--no-sandbox'] });
   try {
     const page = await browser.newPage();
     await page.setRequestInterception(true);

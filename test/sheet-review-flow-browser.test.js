@@ -37,7 +37,7 @@ test('sheet review candidate workflow in real React', { timeout: 90000 }, async 
   });
   const executablePath = process.env.PROFILE_TEST_BROWSER || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium'].find(fs.existsSync);
   assert.ok(executablePath, 'A browser is required');
-  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking'] });
+  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking', '--no-sandbox'] });
   async function fixture(apiBase, options = {}) {
     const page = await browser.newPage();
     const requests = [];

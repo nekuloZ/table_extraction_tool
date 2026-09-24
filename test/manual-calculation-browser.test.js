@@ -29,7 +29,7 @@ test('shared manual form preserves decimal typing and submits numeric values', {
   const executablePath = process.env.PROFILE_TEST_BROWSER ||
     ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium'].find(fs.existsSync);
   assert.ok(executablePath, 'A browser is required');
-  const browser = await puppeteer.launch({ executablePath, headless: true });
+  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--no-sandbox'] });
   try {
     for (const width of [1440, 390]) {
       const page = await browser.newPage();

@@ -51,6 +51,7 @@ test("身份迁移预览返回候选账号、阻塞状态和缺失连接", async
       lifecycleState: "active",
       availableRoomNames: [],
       containerId: "container-old",
+      primaryBinding: true,
       ownerDeviceId: "device-old",
       bindingStatus: "bound",
       pageUrl: "https://compass.jinritemai.com/screen/live/talent?live_room_id=12",

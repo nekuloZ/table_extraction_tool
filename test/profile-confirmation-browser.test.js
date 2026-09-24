@@ -14,7 +14,7 @@ test('actual content scripts are repeatable and recover in a fresh isolated docu
   const dir = path.join(__dirname, '../extensions/qianchuan-material-capture');
   const background = fs.readFileSync(path.join(dir, 'background.js'), 'utf8');
   const files = JSON.parse(background.match(/const CONTENT_SCRIPT_FILES = (\[[^\n]+\]);/)[1]);
-  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking'] });
+  const browser = await puppeteer.launch({ executablePath, headless: true, args: ['--disable-background-networking', '--no-sandbox'] });
   try {
     const page = await browser.newPage();
     await page.setRequestInterception(true);

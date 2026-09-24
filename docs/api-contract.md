@@ -143,12 +143,13 @@
 | GET | `/api/browser-sessions/devices` | 运营侧查看电脑状态，并返回该电脑下的浏览器实例诊断信息 |
 | POST | `/api/browser-sessions/devices/:deviceId/authorize` | 运营侧授权待处理电脑；路径保留 `deviceId` 兼容名 |
 | POST | `/api/browser-sessions/devices/:deviceId/revoke` | 撤销电脑，全部浏览器实例后续不能续租或提交 |
-| POST | `/api/browser-sessions/connections` | 已授权电脑认领连接；携带确认 `accountId` 时按 `sourceType + accountId` 复用账号级连接，`roomName + accountName` 只保留旧客户端兼容范围 |
-| POST | `/api/browser-sessions/connections/owned` | 插件携带 `installationId + deviceCredential`，只读取当前已授权电脑拥有的连接 |
-| POST | `/api/browser-sessions/connections/lease` | 已授权电脑申请或续租连接，默认两分钟；活跃租约不可被另一电脑静默覆盖 |
+| POST | `/api/browser-sessions/connections` | 已授权电脑认领连接；罗盘/千川客户端传 `allowSharedBinding: true`，按 `sourceType + accountId` 复用账号级连接，同时新增当前容器绑定；`roomName + accountName` 仅作旧客户端兼容 |
+| POST | `/api/browser-sessions/connections/owned` | 插件携带 `installationId + deviceCredential`，只读取当前已授权电脑的会话绑定，包含各自 URL 与采集通道状态 |
+| POST | `/api/browser-sessions/connections/lease` | 已授权且已绑定的设备和会话申请或续租账号采集通道，默认两分钟；同电脑的另一个会话也不能续租或覆盖活跃租约 |
+| POST | `/api/browser-sessions/connections/lease/release` | 仅当前租约持有的设备和会话可手动释放，解除占用不删除绑定 |
 | GET | `/api/browser-sessions/connections` | 运营管理端列出当前连接、所属电脑/容器和已确认的运行 URL；默认隐藏已收口旧连接，传 `includeSuperseded=true` 仅供迁移审计读取；插件禁止使用此全局接口 |
 | GET | `/api/browser-sessions/connections/identity-audit` | 只读返回连接稳定 ID 回填、唯一性与就绪状态；仅用于迁移 Validate，不包含连接或登录态数据 |
-| POST | `/api/browser-sessions/connections/page` | 由当前归属容器更新该连接的运行 URL；地址按来源严格校验 |
+| POST | `/api/browser-sessions/connections/page` | 由当前已绑定容器更新该会话的运行 URL；地址按来源严格校验，不覆盖其他会话 URL |
 | POST | `/api/browser-sessions/connection-identity-migrations/preview` | 按旧连接 ID 返回候选全局账号、迁移 revision、活跃租约和待处理采集阻塞状态；优先返回旧直播间和账号名称的精确候选，名称已变更时回退到全部已确认全局账号，均只供人工确认 |
 | POST | `/api/browser-sessions/connection-identity-migrations/apply` | 以 `sourceConnectionId + targetAccountId + operationId + previewRevision` 执行幂等账号身份迁移；不移动浏览器容器 |
 | POST | `/api/browser-sessions/connections/:connectionId/rebind` | 目标电脑插件在当前页面明确确认后重新绑定账号连接；成功后收口旧运行关联，但不退出或删除旧 Chrome 会话 |

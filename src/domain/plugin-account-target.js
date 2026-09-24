@@ -119,6 +119,34 @@ function serializeCandidate(sheet = {}) {
   };
 }
 
+function parsePageSessionTime(value) {
+  const match = String(value || "").trim().match(
+    /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?$/
+  );
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second = "00"] = match;
+  const parsed = new Date(`${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}T${hour.padStart(2, "0")}:${minute}:${second}+08:00`);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
+}
+
+function assertPageSessionForCandidate(pageSession, candidate, { required = false } = {}) {
+  if (!pageSession && !required) return;
+  const start = parsePageSessionTime(pageSession?.liveStartTime);
+  const end = parsePageSessionTime(pageSession?.liveEndTime);
+  const status = String(pageSession?.status || "");
+  const targetStart = new Date(candidate?.startsAt || "");
+  const targetEnd = new Date(candidate?.endsAt || "");
+  if (!String(pageSession?.liveRoomId || "").trim() || !start ||
+      !["live", "ended"].includes(status) || (status === "ended" && !end) ||
+      !Number.isFinite(targetStart.getTime()) || !Number.isFinite(targetEnd.getTime())) {
+    throw targetError("PAGE_SESSION_UNVERIFIED", "页面场次信息不足，不能自动写入数据单");
+  }
+  if (start.getTime() >= targetEnd.getTime() ||
+      (end && end.getTime() <= targetStart.getTime())) {
+    throw targetError("PAGE_SESSION_STALE", "页面场次与目标数据单时段不重叠，已停止自动写入");
+  }
+}
+
 function sortCandidates(left, right) {
   return new Date(left.startsAt).getTime() - new Date(right.startsAt).getTime() ||
     left.segmentNo - right.segmentNo ||
@@ -162,6 +190,7 @@ module.exports = {
   candidatesForAccount,
   candidatesForCapture,
   assertCaptureFreshness,
+  assertPageSessionForCandidate,
   normalizeCaptureId,
   normalizeCapturedAt,
   normalizePositiveInteger,

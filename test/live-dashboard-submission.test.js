@@ -5,6 +5,22 @@ const submission = require("../extensions/qianchuan-material-capture/live-dashbo
 
 const scope = { roomName: "水泵直播间", accountName: "大号" };
 
+test("自动采集先校验页面场次，过期链接和缺少场次证据均不上传", () => {
+  const sheet = { businessDate: "2026-09-24", startMinute: 9 * 60,
+    endMinute: 12 * 60, roomName: "水泵直播间", accountName: "大号" };
+  assert.throws(() => submission.assertSnapshotSessionForSheet({
+    context: { liveRoomId: "old-room" },
+    session: { liveStartTime: "2026/09/23 09:00:00",
+      liveEndTime: "2026/09/23 11:00:00", status: "ended" },
+  }, sheet), (error) => error.code === "PAGE_SESSION_STALE");
+  assert.throws(() => submission.assertSnapshotSessionForSheet({ context: {}, session: {} }, sheet),
+    (error) => error.code === "PAGE_SESSION_UNVERIFIED");
+  assert.equal(submission.assertSnapshotSessionForSheet({
+    context: { liveRoomId: "today-room" },
+    session: { liveStartTime: "2026/09/24 09:02:00", status: "live" },
+  }, sheet).liveRoomId, "today-room");
+});
+
 test("跨零点查询排班时使用上海业务日期的昨天和今天", () => {
   assert.deepEqual(submission.scheduleLookupDates("2026-07-17"), [
     "2026-07-16",

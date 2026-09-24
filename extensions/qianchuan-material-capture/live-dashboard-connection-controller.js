@@ -30,6 +30,8 @@
         accountName: connection.accountName,
         accountDisplayName: connection.accountDisplayName,
         containerId: connection.containerId,
+        primaryBinding: connection.primaryBinding,
+        captureChannel: connection.captureChannel,
         bindingStatus: connection.bindingStatus,
         container: connection.container,
         pageUrl: connection.pageUrl,
@@ -53,7 +55,7 @@
       if (/等待运营授权/.test(message)) return "device_pending";
       if (/已被撤销/.test(message)) return "device_revoked";
       if (/没有有效采集租约/.test(message)) return "lease_missing";
-      if (/正由另一台已授权设备采集/.test(message)) return "lease_conflict";
+      if (/采集通道已被其他会话占用|正由另一台已授权设备采集/.test(message)) return "lease_conflict";
       if (/该数据连接已归属另一个浏览器容器|当前浏览器容器不属于此数据连接|当前浏览器容器不属于此连接/.test(message)) {
         return "container_mismatch";
       }
@@ -68,7 +70,7 @@
         device_pending: "当前设备等待运营授权，请联系运营在「设备授权」页面授权。",
         device_revoked: "当前设备已被运营撤销，无法继续提交数据。",
         lease_missing: "当前设备没有有效采集租约，请在目标页面点击「连接当前页」后重试。",
-        lease_conflict: "该连接正被另一台已授权设备采集，请等待对方租约过期或联系运营协调连接。",
+        lease_conflict: "该账号采集通道已被其他会话占用；请等待对方释放或租约过期。当前绑定仍会保留。",
         container_mismatch: "当前浏览器容器不属于此连接，请打开已分配浏览器。",
         rebind_required: "该连接已在工作台完成账号迁移，请确认平台和全局账号后重新绑定当前页。",
         workbench_api_unavailable: "工作台尚未部署浏览器会话代理接口，请更新工作台后重试。",
@@ -107,7 +109,7 @@
       return getLiveDashboardConnectionSources();
     }
 
-    async function claimLiveDashboardConnection(source = {}) {
+    async function claimLiveDashboardConnection(source = {}, { acquireLease = true } = {}) {
       const context = await registerBrowserSessionInstallation();
       const boundSource = BrowserSessionContext.attachCurrentContainer(source, context);
       const captureContext = BrowserSessionContext.buildCaptureContext(boundSource, context, {
@@ -118,16 +120,19 @@
           method: "POST",
           body: {
             ...captureContext,
+            allowSharedBinding: true,
             ...(String(source.reservationToken || "").trim()
               ? { reservationToken: String(source.reservationToken).trim() }
               : {}),
             ...(source.reservationRequired === true ? { reservationRequired: true } : {}),
           },
         });
-        const lease = await requestBrowserSessionJson("/api/browser-sessions/connections/lease", {
-          method: "POST",
-          body: captureContext,
-        });
+        const lease = acquireLease
+          ? await requestBrowserSessionJson("/api/browser-sessions/connections/lease", {
+            method: "POST",
+            body: captureContext,
+          })
+          : null;
         const confirmedCaptureContext = {
           ...captureContext,
           // 账号级连接可被多个直播间引用。会话租约保持连接的规范旧范围，
@@ -277,6 +282,27 @@
       };
     }
 
+    async function releaseLiveDashboardCaptureChannel(input = {}) {
+      const sourceId = String(input.sourceId || "").trim();
+      const sources = await getLiveDashboardConnectionSources();
+      const source = sources.find((item) => item.id === sourceId);
+      if (!source || source.bindingStatus !== "bound") {
+        throw new Error("当前账号会话没有已保存的数据连接");
+      }
+      const context = await registerBrowserSessionInstallation();
+      if (String(source.sessionContainerId) !== String(context.containerId)) {
+        throw new Error("只能在占用采集通道的账号会话中释放");
+      }
+      const captureContext = BrowserSessionContext.buildCaptureContext(source, context, {
+        includeDeviceCredential: true,
+      });
+      const result = await requestBrowserSessionJson("/api/browser-sessions/connections/lease/release", {
+        method: "POST",
+        body: captureContext,
+      });
+      return { ...result, sources: await getLiveDashboardConnectionSources() };
+    }
+
     async function deleteLiveDashboardConnection() {
       throw new Error("删除连接请登录工作台操作；插件仅支持解除绑定");
     }
@@ -366,7 +392,7 @@
       if (!Number.isSafeInteger(Number(draftSource.accountId)) || Number(draftSource.accountId) <= 0 || !draftSource.accountName) {
         throw new Error("请选择已确认的全局账号后再保存来源。");
       }
-      const claimed = await claimLiveDashboardConnection(draftSource);
+      const claimed = await claimLiveDashboardConnection(draftSource, { acquireLease: false });
       let connection = claimed.connection;
       if (isLiveDashboardRuntimePage(draftSource.sourceType, input.pageUrl)) {
         connection = (await syncLiveDashboardConnectionPage(claimed.source, input.pageUrl)).connection;
@@ -388,6 +414,7 @@
       liveDashboardSourceFromConnection,
       openLiveDashboardConnection,
       requestBrowserSessionJson,
+      releaseLiveDashboardCaptureChannel,
       rebindLiveDashboardConnection,
       reserveLiveDashboardConnection,
       saveLiveDashboardDataSource,

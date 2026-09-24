@@ -65,7 +65,7 @@ test('live data realtime: two viewers, reconnect, failed reads and draft protect
     res.type('html').send('<!doctype html><meta charset="utf-8"><div id="root"></div>');
   });
   const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
-  const browser=await puppeteer.launch({executablePath:process.env.PROFILE_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--disable-background-timer-throttling','--disable-renderer-backgrounding']});
+  const browser=await puppeteer.launch({executablePath:process.env.PROFILE_TEST_BROWSER || 'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true,args:['--disable-background-timer-throttling','--disable-renderer-backgrounding','--no-sandbox']});
   const pages=[];
   const publish=()=>hub.publish({topics:['live-data'],resourceType:'live_data_sheet',resourceId:11,operation:'input_adopted'});
   const value=page=>page.$eval('#value',el=>el.textContent);
