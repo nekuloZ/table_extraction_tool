@@ -97,6 +97,7 @@ let liveDashboardSessionRefreshTimer = null;
 let liveDashboardStatusRefreshTimer = null;
 let liveDashboardAutoUploadRefreshTimer = null;
 let liveDashboardBindingRequestVersion = 0;
+let liveDashboardBindingCompletion = null;
 let liveDashboardSelectedSourceRestored = false;
 let liveDashboardBindingState = {
   rooms: [],
@@ -3653,6 +3654,8 @@ async function loadLiveDashboardBinding() {
   await restoreLiveDashboardSelectedSource();
   const requestVersion = ++liveDashboardBindingRequestVersion;
   const selectedSourceId = liveDashboardBindingState.selectedSourceId;
+  let finishBinding;
+  liveDashboardBindingCompletion = new Promise((resolve) => { finishBinding = resolve; });
   try {
     const [response, sourceResponse, scheduleResponse, launcherResponse] = await Promise.all([
       sendRuntimeMessage({ type: "EXECUTOR_STATUS" }),
@@ -3790,6 +3793,8 @@ async function loadLiveDashboardBinding() {
       ...liveDashboardBindingState,
       error: error.message || "无法读取数据连接状态",
     };
+  } finally {
+    finishBinding(liveDashboardBindingState);
   }
   renderLiveDashboardBinding();
   setLiveDashboardAutoUploadRefresh(
@@ -4047,6 +4052,21 @@ function scheduleLiveDashboardStateSync() {
 }
 
 async function prepareLiveDashboardFinalSnapshot(options = {}) {
+  // The content script can be ready before its asynchronous binding load finishes.
+  const pageUrl = location.href;
+  await loadLiveDashboardBinding();
+  let completion;
+  let binding;
+  do {
+    completion = liveDashboardBindingCompletion;
+    binding = await completion;
+  } while (completion !== liveDashboardBindingCompletion);
+  if (location.href !== pageUrl) {
+    throw new Error("读取期间页面已切换 [snapshot_page_changed]");
+  }
+  if (binding.error) {
+    throw new Error("数据连接状态读取失败，请稍后重试 [snapshot_binding_unavailable]");
+  }
   return liveDashboardPageAdapter.prepareLiveDashboardFinalSnapshot(options);
 }
 function setupLiveDashboardStateSync() {

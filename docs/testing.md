@@ -40,6 +40,7 @@ node --test test\qianchuan-sheet-detail-model.test.js test\frontend-contract.tes
 ```powershell
 node --test test\live-dashboard-submission.test.js test\live-dashboard-plugin-contract.test.js
 node --test test\plugin-account-target.test.js test\plugin-account-target-service.test.js
+node --test test\live-dashboard-final-snapshot-readiness.test.js
 ```
 
 覆盖实际数据单签发、续播分段、提交幂等，以及千川子数据单缺少 `scheduleEntryId` 时的手动提交和自动上传。账号目标相关修改还必须覆盖 `business_date` 的字符串值和 PostgreSQL 驱动返回的 JavaScript `Date`：两者都必须命中相同候选，且返回给插件的 `businessDate` 必须为 `YYYY-MM-DD`。发布前还要校验 `manifest.json` 与 `BROWSER_EXTENSION_VERSION` 版本一致。
