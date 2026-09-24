@@ -16,8 +16,16 @@ function updatePatch(patch, key, value) {
   }
   return {
     ...patch,
-    [key]: Number.isFinite(Number(value)) ? Number(value) : value,
+    [key]: value,
   };
+}
+
+function numericPatch(patch) {
+  const entries = Object.entries(patch);
+  if (!entries.length || entries.some(([, value]) =>
+    !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value))
+  )) return null;
+  return Object.fromEntries(entries.map(([key, value]) => [key, Number(value)]));
 }
 
 function selectedKeysFor(fields, initialFieldKeys) {
@@ -43,6 +51,7 @@ export function ManualCalculationFlow({
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const basePatch = useMemo(() => numericPatch(patch), [patch]);
   const inputFields = useMemo(
     () => (fields || []).filter((field) => field.acceptsInput),
     [fields]
@@ -83,11 +92,11 @@ export function ManualCalculationFlow({
   };
 
   const submit = async () => {
-    if (disabled || submitting || !reason.trim() || !Object.keys(patch).length) return;
+    if (disabled || submitting || !reason.trim() || !basePatch) return;
     setSubmitting(true);
     setError(null);
     try {
-      await onSubmit({ basePatch: patch, reason: reason.trim() });
+      await onSubmit({ basePatch, reason: reason.trim() });
       close();
     } catch (nextError) {
       setError(nextError?.message || "人工修正保存失败");
@@ -189,7 +198,7 @@ export function ManualCalculationFlow({
       </label>
       <div className="mt-3 flex justify-end gap-2">
         <button type="button" onClick={close} className="h-8 rounded-md border border-ed-border bg-ed-surface px-2.5 text-xs font-semibold text-ed-ink">取消</button>
-        <button type="button" disabled={disabled || submitting || !reason.trim() || !Object.keys(patch).length} onClick={() => void submit()} className="inline-flex h-8 items-center gap-1 rounded-md bg-ed-primary px-2.5 text-xs font-semibold text-ed-surface disabled:opacity-50">
+        <button type="button" disabled={disabled || submitting || !reason.trim() || !basePatch} onClick={() => void submit()} className="inline-flex h-8 items-center gap-1 rounded-md bg-ed-primary px-2.5 text-xs font-semibold text-ed-surface disabled:opacity-50">
           {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}保存并采用修正
         </button>
       </div>
