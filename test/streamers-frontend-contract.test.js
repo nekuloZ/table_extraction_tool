@@ -214,12 +214,13 @@ test("主播合作阶段只提供三种基础阶段", () => {
   assert.doesNotMatch(streamerUi, /function StatusSelect/);
 });
 
-test("主播管理宽屏使用范围、清单、配置三栏，暂不提供批量操作", () => {
-  assert.match(view, /xl:grid-cols/);
+test("主播管理使用人事清单与只读工作区，编辑复用原抽屉", () => {
+  assert.match(view, /streamer-hr-grid/);
   assert.match(view, /max-w-screen-2xl/);
   assert.doesNotMatch(view, /max-w-7xl/);
   assert.match(view, /StreamerSelectionList/);
-  assert.match(view, /isWideScreen/);
+  assert.match(view, /editorOpen/);
+  assert.match(view, /StreamerHrDetail/);
   assert.match(view, /embedded/);
   assert.doesNotMatch(view, /ViewModeToggle/);
   assert.match(rosterList, /StreamerSelectionList/);
@@ -236,14 +237,16 @@ test("主播管理宽屏使用范围、清单、配置三栏，暂不提供批�
   assert.doesNotMatch(streamerUi, /type="checkbox"|启用主播|已停用/);
 });
 
-test("宽屏嵌入档案面板与三栏工作台共用可用视口高度", () => {
-  assert.match(view, /xl:h-\[calc\(100dvh-2\.5rem\)\]/);
-  assert.match(view, /xl:grid-cols-\[12rem_minmax\(0,1fr\)_21rem\]/);
-  assert.match(view, /xl:min-h-0 xl:flex-1 xl:overflow-y-auto/);
+test("人事工作区宽屏分栏、窄屏分步浏览，编辑保留原键盘行为", () => {
+  const css = fs.readFileSync(path.join(path.dirname(viewFile), "../streamers/hr-workspace.css"), "utf8");
+  assert.match(css, /grid-template-columns/);
+  assert.match(css, /streamer-hr-open/);
+  assert.match(view, /mobileDetailOpen/);
+  assert.match(view, /embedded=\{false\}/);
   assert.match(view, /workbench/);
   assert.match(controls, /verticalAtWide/);
   assert.match(controls, /xl:flex-col xl:items-start/);
-  assert.match(view, /<FilterGroup label="管理视角" verticalAtWide>/);
+  assert.match(view, /<FilterGroup label="管理视角">/);
   assert.match(rosterList, /主播<\/span>/);
   assert.match(rosterList, /归属品<\/span>/);
   assert.match(rosterList, /xl:grid-cols-\[minmax\(9rem,1fr\)_5rem_minmax\(9rem,1fr\)_7rem_0\.75rem\]/);
@@ -345,9 +348,11 @@ test("主播详情返回恢复工作台范围、选中项和滚动位置", () =>
   assert.match(view, /returnTo/);
   assert.match(view, /scrollY/);
   assert.match(view, /restoredScrollY/);
-  assert.match(editDrawer, /查看历史详情/);
+  assert.match(editDrawer, /查看工作量/);
   assert.match(detailView, /returnTo/);
-  assert.match(detailView, /focusStreamerId/);
+  const sharedDetail = fs.readFileSync(path.join(path.dirname(viewFile), "../streamers/components/StreamerHrDetail.jsx"), "utf8");
+  assert.match(detailView, /StreamerHrDetail/);
+  assert.match(sharedDetail, /focusStreamerId/);
   assert.match(streamerComparison, /navigate\(returnTo\)/);
 });
 

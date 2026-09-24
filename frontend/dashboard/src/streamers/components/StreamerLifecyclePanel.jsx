@@ -1,10 +1,10 @@
 import {Link} from 'react-router-dom';
 import {SourceLink} from './StreamerWorkloadPanel';
 const stageName={trialing:'试播',part_time:'兼职',full_time:'全职'};
-export function StreamerLifecyclePanel({detail,manageHref,onPeriodRange}) {
+export function StreamerLifecyclePanel({detail,manageHref,onPeriodRange,onManage}) {
   return <section className="min-w-0 space-y-3" aria-labelledby="streamer-history-title">
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="streamer-history-title" className="font-semibold">合作历程</h2>
-      <Link className="inline-flex min-h-11 items-center text-sm text-ed-primary underline" to={manageHref}>管理档案与生命周期</Link></div>
+      {onManage ? <button type="button" className="inline-flex min-h-11 items-center text-sm text-ed-primary underline" onClick={onManage}>管理档案与生命周期</button> : <Link className="inline-flex min-h-11 items-center text-sm text-ed-primary underline" to={manageHref}>管理档案与生命周期</Link>}</div>
     <p className="text-xs text-ed-muted">当前合作阶段仅为档案标签，不用它推断历史。已核实阶段可选作工作量日期范围；未知日期需先核对。</p>
     {detail.historyIssues.length>0&&<div className="rounded-md border border-ed-warning/40 bg-ed-warning-soft p-3 text-sm text-ed-warning">
       <p className="font-medium">合作资料待核对（不阻止实际工作量统计）</p>

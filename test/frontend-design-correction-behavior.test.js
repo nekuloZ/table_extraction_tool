@@ -71,7 +71,7 @@ test("主播 desktop/mobile 视图偏好使用独立 key 且 storage 失败可�
   );
 });
 
-test("主播首屏移除 KPI 行，计数进入筛选且宽屏进入三栏工作台", () => {
+test("主播首屏仅人事筛选与名册，工作量在共享只读工作区", () => {
   const view = readSource("src", "views", "StreamersView.jsx");
 
   assert.doesNotMatch(view, /SummaryTile/);
@@ -80,7 +80,8 @@ test("主播首屏移除 KPI 行，计数进入筛选且宽屏进入三栏工作
   assert.match(view, /attentionCount/);
   assert.match(view, /archivedCount/);
   assert.match(view, /StreamerSelectionList/);
-  assert.match(view, /isWideScreen/);
+  assert.match(view, /StreamerHrDetail/);
+  assert.match(view, /streamer-hr-grid/);
   assert.match(view, /embedded/);
   assert.doesNotMatch(view, /ViewModeToggle/);
 });

@@ -24,6 +24,8 @@ import { useStreamerCreation, useStreamerRequest } from "@/streamers/hooks/useSt
 import { createLifecycleWriter, readLifecycleDetail, previewLifecycleEnd } from "@/streamers/lib/lifecycle-client";
 import { StreamerEditDrawer } from "@/streamers/components/StreamerEditDrawer";
 import { streamerDetailHref } from "@/streamers/lib/detail-link";
+import { StreamerHrDetail } from "@/streamers/components/StreamerHrDetail";
+import "@/streamers/hr-workspace.css";
 
 function identityIssueSummary(issue, streamers) {
   const candidates = (issue.candidateStreamerIds || [])
@@ -52,6 +54,7 @@ export function StreamersView() {
   const [dataMayBeStale, setDataMayBeStale] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const rosterHeadingRef = useRef(null);
+  const workspaceRef = useRef(null);
   const [productFilter, setProductFilter] = useState(
     () => restoredContext.get("productId") || ""
   );
@@ -65,9 +68,9 @@ export function StreamersView() {
   const [editingStreamerId, setEditingStreamerId] = useState(
     () => restoredContext.get("selected") || null
   );
-  const [isWideScreen, setIsWideScreen] = useState(
-    () => typeof window !== "undefined" && window.innerWidth >= 1280
-  );
+  const [editorOpen, setEditorOpen] = useState(() => restoredContext.get("edit") === "1");
+  const [hrSection, setHrSection] = useState('work');
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [draftIsDirty, setDraftIsDirty] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState(null);
   const [navigationPromptOpen, setNavigationPromptOpen] = useState(false);
@@ -76,11 +79,16 @@ export function StreamersView() {
   const restoredScrollY = Number(restoredContext.get("scrollY")) || 0;
 
   useEffect(() => {
-    if (createPending) setEditingStreamerId("new");
+    if (window.matchMedia('(min-width: 1024px)').matches) return;
+    if (mobileDetailOpen) workspaceRef.current?.focus();
+  }, [mobileDetailOpen, editingStreamerId]);
+
+  useEffect(() => {
+    if (createPending) { setEditingStreamerId("new"); setEditorOpen(true); }
   }, [createPending?.requestId, creation.ownerKey]);
 
   useEffect(() => {
-    if (lifecycle.pending && !createPending) setEditingStreamerId(String(lifecycle.pending.body.streamerId));
+    if (lifecycle.pending && !createPending) { setEditingStreamerId(String(lifecycle.pending.body.streamerId)); setEditorOpen(true); }
   }, [lifecycle.pending?.requestId, lifecycle.ownerKey, createPending?.requestId]);
 
   const load = async ({ preserveFeedback = false } = {}) => {
@@ -132,13 +140,6 @@ export function StreamersView() {
     return () => window.cancelAnimationFrame(frame);
   }, [hasLoaded, restoredScrollY]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return undefined;
-    const syncWideScreen = () => setIsWideScreen(window.innerWidth >= 1280);
-    syncWideScreen();
-    window.addEventListener("resize", syncWideScreen);
-    return () => window.removeEventListener("resize", syncWideScreen);
-  }, []);
 
   const { hiredCount, attentionCount, archivedCount } = useMemo(
     () => buildStreamerRosterStats(streamers, products),
@@ -185,7 +186,7 @@ export function StreamersView() {
   }, [streamers, products, productFilter, rosterFilter, stageFilter, query]);
 
   useEffect(() => {
-    if (!hasLoaded || lifecycle.pending || lifecycleEditing) return;
+    if (!hasLoaded || lifecycle.pending || lifecycleEditing || editorOpen) return;
     setEditingStreamerId((currentId) => {
       if (currentId === "new") return currentId;
       const currentVisible = sortedStreamers.some(
@@ -197,7 +198,7 @@ export function StreamersView() {
           ? streamerId(sortedStreamers[0])
           : null;
     });
-  }, [hasLoaded, sortedStreamers, lifecycle.pending, lifecycleEditing]);
+  }, [hasLoaded, sortedStreamers, lifecycle.pending, lifecycleEditing, editorOpen]);
 
   const editingStreamer = useMemo(
     () =>
@@ -208,6 +209,14 @@ export function StreamersView() {
   );
 
   const isCreatingStreamer = editingStreamerId === "new";
+  const selectedIndex = sortedStreamers.findIndex(streamer => streamerId(streamer) === String(editingStreamerId));
+  const openCreate = () => { setEditingStreamerId("new"); setEditorOpen(true); };
+  const closeEditor = () => {
+    setEditorOpen(false);
+    setEditingStreamerId(current => current === "new" ? null : current);
+    const next = new URLSearchParams(location.search); next.delete('edit');
+    navigate('/streamers?' + next, { replace: true });
+  };
 
   const detailHref = (streamer) => {
     const context = new URLSearchParams();
@@ -216,12 +225,21 @@ export function StreamersView() {
     if (stageFilter) context.set("stage", stageFilter);
     if (query) context.set("query", query);
     context.set("selected", streamerId(streamer));
+    for (const key of ['startDate', 'endDate', 'pendingOnly']) {
+      if (restoredContext.has(key)) context.set(key, restoredContext.get(key));
+    }
     if (typeof window !== "undefined" && window.scrollY > 0) {
       context.set("scrollY", String(Math.round(window.scrollY)));
     }
     const returnTo = `/streamers?${context.toString()}`;
     return streamerDetailHref(streamerId(streamer), returnTo);
   };
+  const openHr = (streamer, section = 'work') => guardDraftNavigation(() => {
+    setEditingStreamerId(streamerId(streamer)); setHrSection(section); setMobileDetailOpen(true);
+    setEditorOpen(false);
+    const target = new URLSearchParams(detailHref(streamer).split('?')[1]).get('returnTo');
+    navigate(target, { replace: true });
+  });
 
   const guardDraftNavigation = (next) => {
     if (lifecycle.pending || lifecycleEditing) {
@@ -381,15 +399,15 @@ export function StreamersView() {
         </div> : null}
       </section>
     ) : null}
-    <div className="mx-auto max-w-screen-2xl space-y-4 xl:h-[calc(100dvh-2.5rem)] xl:space-y-0 xl:overflow-hidden xl:rounded-[0.75rem] xl:border xl:border-ed-border xl:bg-ed-surface">
-        <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between xl:hidden">
+    <div className={`streamer-hr mx-auto max-w-screen-2xl space-y-4 ${mobileDetailOpen ? 'streamer-hr-open' : ''}`}>
+        <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="text-xs font-semibold text-ed-muted">
-              直播模块 · 人员字典
+              直播模块 · 人事工作台
             </p>
             <h1 className="mt-1 text-2xl font-bold text-ed-ink">主播管理</h1>
             <p className="mt-1 text-sm text-ed-ink-soft">
-              维护主播录用状态、合作阶段、归属品和试播记录；归档主播不会进入排班候选。
+              核对直播工作量，维护人员档案与合作历程。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -405,7 +423,7 @@ export function StreamersView() {
             </button>
             <button
               type="button"
-              onClick={() => guardDraftNavigation(() => setEditingStreamerId("new"))}
+              onClick={() => guardDraftNavigation(openCreate)}
               aria-expanded={isCreatingStreamer}
               disabled={!hasLoaded || dataMayBeStale || !creation.ready}
               className="inline-flex h-10 items-center gap-2 rounded-lg bg-ed-primary px-3 text-sm font-semibold text-ed-surface shadow-sm transition hover:opacity-90"
@@ -424,8 +442,8 @@ export function StreamersView() {
           </section>
         ) : null}
 
-        <div className="grid gap-4 xl:h-full xl:grid-cols-[12rem_minmax(0,1fr)_21rem] xl:gap-0">
-          <aside className="space-y-4 xl:h-full xl:space-y-0 xl:overflow-y-auto xl:border-r xl:border-ed-border xl:p-4">
+        <div className="streamer-hr-grid">
+          <aside className="streamer-hr-filters space-y-4">
           <section className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none">
           <div className="space-y-4">
             <label className="relative block xl:hidden">
@@ -442,7 +460,7 @@ export function StreamersView() {
               />
             </label>
             <div className="space-y-3">
-              <FilterGroup label="管理视角" verticalAtWide>
+              <FilterGroup label="管理视角">
                 {rosterFilterOptions.map((option) => (
                   <FilterButton
                     key={option.value}
@@ -454,7 +472,7 @@ export function StreamersView() {
                   />
                 ))}
               </FilterGroup>
-              <FilterGroup label="合作阶段" verticalAtWide>
+              <FilterGroup label="合作阶段">
                 <FilterSelect
                   value={stageFilter}
                       onChange={(value) =>
@@ -467,7 +485,7 @@ export function StreamersView() {
               {restoredContext.has("room") && !restoredContext.has("productId") ? (
                 <p role="status" className="text-xs text-ed-warning">直播间筛选不再使用，请按经营品重新选择。</p>
               ) : null}
-              <FilterGroup label="经营品" verticalAtWide>
+              <FilterGroup label="经营品">
                 <FilterButton
                   active={!productFilter}
                       onClick={() => guardDraftNavigation(() => setProductFilter(""))}
@@ -518,7 +536,7 @@ export function StreamersView() {
         ) : null}
           </aside>
 
-        <section className="space-y-2 xl:flex xl:min-h-0 xl:flex-col xl:space-y-0">
+        <section className="streamer-hr-roster space-y-2">
           <div className="xl:border-b xl:border-ed-border xl:p-4">
           <div className="hidden xl:flex items-center gap-2">
             <label className="relative min-w-0 flex-1">
@@ -546,7 +564,7 @@ export function StreamersView() {
             </button>
             <button
               type="button"
-              onClick={() => guardDraftNavigation(() => setEditingStreamerId("new"))}
+              onClick={() => guardDraftNavigation(openCreate)}
               aria-label="新增主播"
               aria-expanded={isCreatingStreamer}
               disabled={!hasLoaded || dataMayBeStale || !creation.ready}
@@ -554,18 +572,6 @@ export function StreamersView() {
             >
               <Plus className="h-4 w-4" />
             </button>
-          </div>
-          <div className="mt-3 hidden xl:flex flex-wrap gap-2">
-            {stageFilterOptions.map((option) => (
-              <FilterButton
-                key={option.value}
-                active={stageFilter === option.value}
-                onClick={() =>
-                  guardDraftNavigation(() => setStageFilter(option.value))
-                }
-                label={option.label}
-              />
-            ))}
           </div>
           <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between xl:mt-3">
             <div>
@@ -628,7 +634,7 @@ export function StreamersView() {
                 type="button"
                   disabled={dataMayBeStale || !creation.ready}
                   onClick={() =>
-                    guardDraftNavigation(() => setEditingStreamerId("new"))
+                    guardDraftNavigation(openCreate)
                     }
                 className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg bg-ed-primary px-3 font-semibold text-ed-surface shadow-sm transition hover:opacity-90"
               >
@@ -658,14 +664,29 @@ export function StreamersView() {
                   selectedId={editingStreamerId}
                   workbench
                   onSelect={(streamer) =>
-                    guardDraftNavigation(() => setEditingStreamerId(streamerId(streamer)))
+                    openHr(streamer)
                   }
+                  onOpenSection={openHr}
                 />
               )}
           </div>
             </section>
-            <section className="xl:min-h-0 xl:border-l xl:border-ed-border">
-              {editingStreamer || isCreatingStreamer ? (
+            <section ref={workspaceRef} tabIndex={-1} className="streamer-hr-workspace" aria-label="主播核对工作区">
+              <button type="button" className="streamer-hr-button streamer-hr-back" onClick={() => { setMobileDetailOpen(false); window.requestAnimationFrame(() => rosterHeadingRef.current?.focus()); }}>返回主播名册</button>
+              {editingStreamer && !isCreatingStreamer ? <StreamerHrDetail
+                key={editingStreamer.id} id={Number(editingStreamer.id)} embedded section={hrSection}
+                onSectionChange={setHrSection} revision={editingStreamer.revision}
+                returnTo={new URLSearchParams(detailHref(editingStreamer).split('?')[1]).get('returnTo')}
+                onEdit={() => guardDraftNavigation(() => setEditorOpen(true))}
+                navigation={<>
+                  <button type="button" className="streamer-hr-button" disabled={selectedIndex <= 0} onClick={() => openHr(sortedStreamers[selectedIndex - 1], hrSection)}>上一位</button>
+                  <button type="button" className="streamer-hr-button" disabled={selectedIndex < 0 || selectedIndex >= sortedStreamers.length - 1} onClick={() => openHr(sortedStreamers[selectedIndex + 1], hrSection)}>下一位</button>
+                </>}/>
+                : <p className="p-6 text-sm text-ed-muted">从人员清单选择一位主播，或新建一份完整档案。</p>}
+            </section>
+            </div>
+      </div>
+              {editorOpen && (editingStreamer || isCreatingStreamer) ? (
                 <StreamerEditDrawer
                   key={creation.ownerKey + ":" + lifecycle.ownerKey}
                   streamer={editingStreamer}
@@ -674,7 +695,7 @@ export function StreamersView() {
                   createBlocked={!creation.ready}
                   onRetryCreation={creation.refresh}
                   creationError={creation.error}
-                  onClose={() => setEditingStreamerId(null)}
+                  onClose={closeEditor}
                   isNew={isCreatingStreamer}
                   onCreate={handleCreate}
                   onUpdate={handleUpdate}
@@ -687,7 +708,7 @@ export function StreamersView() {
                   onResolveRoomInUse={handleResolveRoomInUse}
                   onRefresh={handleRecoveryRefresh}
                   fallbackFocusRef={rosterHeadingRef}
-                  embedded={isWideScreen}
+                  embedded={false}
                   detailHref={editingStreamer ? detailHref(editingStreamer) : ""}
                   onDirtyChange={setDraftIsDirty}
                   saveRequest={saveRequest}
@@ -695,14 +716,7 @@ export function StreamersView() {
                   onSaveComplete={completePendingNavigation}
                   writesBlocked={dataMayBeStale}
                 />
-              ) : (
-                <div className="flex h-full items-start p-6 text-sm text-ed-muted">
-                  从人员清单选择一位主播，或新建一份完整档案。
-                </div>
-              )}
-            </section>
-            </div>
-      </div>
+              ) : null}
           {navigationPromptOpen ? (
             <div className="fixed inset-0 z-[60] flex items-end bg-ed-ink/30 p-4 sm:items-center sm:justify-center">
               <section

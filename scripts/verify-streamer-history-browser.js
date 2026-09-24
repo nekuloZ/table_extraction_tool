@@ -57,7 +57,7 @@ async function verifyHistoryBrowser({app, createAppForOrigin, prepare, read, mut
       await page.setViewport({width,height:1000,deviceScaleFactor:width===320?2:1});
       await page.setCookie({url:baseUrl,name:'wb_employee_session',value:token});
       try {
-        await page.goto(baseUrl+'/streamers?scope=all&selected='+id);
+        await page.goto(baseUrl+'/streamers?scope=all&edit=1&selected='+id);
         await visible(page,'更正合作历史');await click(page,'更正合作历史');
         await page.waitForSelector('[aria-label="要更正的合作段"]');
         assert.equal(await page.$eval('[aria-label="要更正的合作段"]',el=>el.value),'','target is explicit');

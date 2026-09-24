@@ -513,7 +513,7 @@ export function StreamerEditDrawer({
                   to={detailHref}
                   className="mt-3 inline-flex text-xs font-medium text-ed-primary hover:underline"
                 >
-                  查看历史详情
+                  查看工作量
                 </Link>
               ) : null}
             </div>

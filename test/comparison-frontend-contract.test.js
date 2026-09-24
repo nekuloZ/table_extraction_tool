@@ -208,7 +208,8 @@ test("主播表现按单品自动加载团队并展开来源；保留稳定入�
   assert.doesNotMatch(router, /\/streamers\/:hostName/);
   assert.match(router, /\/streamer-comparison/);
   assert.match(detail, /stableStreamerId/);
-  assert.match(detail, /focusStreamerId/);
+  assert.match(detail, /StreamerHrDetail/);
+  assert.match(fs.readFileSync(path.join(root, "streamers", "components", "StreamerHrDetail.jsx"), "utf8"), /focusStreamerId/);
   assert.doesNotMatch(detail, /ComparisonApp/);
   assert.doesNotMatch(detail, /loadHostDetailData|hostName/);
   assert.match(api, /productId: required/);

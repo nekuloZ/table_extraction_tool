@@ -16,7 +16,7 @@ test('T4b2b actual management page restores original form across navigation, rel
       <Routes><Route path='/streamers' element={<StreamersView/>}/>
         <Route path='*' element={<Link data-test-return to='/streamers'>返回管理页</Link>}/></Routes></BrowserRouter>}
     createRoot(document.getElementById('root')).render(<React.StrictMode><App/></React.StrictMode>);
-  ` }, bundle: true, write: false, format: 'iife', jsx: 'automatic', alias: { '@': path.join(frontend, 'src') },
+  ` }, bundle: true, write: false, outfile:'create-recovery-test.js', format: 'iife', jsx: 'automatic', alias: { '@': path.join(frontend, 'src') },
     define: { 'process.env.NODE_ENV': '"development"', 'import.meta.env.VITE_API_BASE': '""', 'import.meta.env.VITE_DEMO_MODE': 'false' } });
   const css = fs.readdirSync(path.join(frontend, 'dist/assets')).filter(f => f.endsWith('.css'))
     .map(f => fs.readFileSync(path.join(frontend, 'dist/assets', f), 'utf8')).join('\n');

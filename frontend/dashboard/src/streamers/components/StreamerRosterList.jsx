@@ -122,6 +122,7 @@ export function StreamerSelectionList({
   products,
   selectedId,
   onSelect,
+  onOpenSection,
   workbench = false,
 }) {
   return (
@@ -132,7 +133,7 @@ export function StreamerSelectionList({
         workbench ? "rounded-none border-0 shadow-none" : "rounded-lg border border-ed-border shadow-sm"
       }`}
     >
-      {workbench ? (
+      {workbench && !onOpenSection ? (
         <div className="hidden grid-cols-[minmax(9rem,1fr)_5rem_minmax(9rem,1fr)_7rem_0.75rem] gap-3 border-b border-ed-border bg-ed-surface-soft px-3 py-2 text-xs font-medium text-ed-muted xl:grid">
           <span>主播</span>
           <span>阶段</span>
@@ -150,6 +151,19 @@ export function StreamerSelectionList({
         ]
           .filter(Boolean)
           .join(" · ");
+        if (onOpenSection) return <div key={streamer.id} role="listitem" className="streamer-hr-person" aria-current={current ? 'true' : undefined}>
+          <button type="button" className="streamer-hr-person-main" aria-label={`查看${streamer.name}工作量`} onClick={() => onSelect(streamer)}>
+            <span className="flex flex-wrap items-center gap-2"><strong className="break-words text-base text-ed-ink">{streamer.name}</strong><StatusBadge streamer={streamer}/></span>
+            <span className="mt-1 block text-sm text-ed-ink-soft">{productSummary(streamer, products)}</span>
+            {dateSummary && <span className="mt-1 block text-xs text-ed-muted">{dateSummary}</span>}
+          </button>
+          {reasons.length > 0 && <AttentionBadges reasons={reasons} compact/>}
+          <div className="streamer-hr-person-actions">
+            <button type="button" className="streamer-hr-button" onClick={() => onSelect(streamer)}>工作量</button>
+            <button type="button" className="streamer-hr-button" onClick={() => onOpenSection(streamer, 'history')}>合作历程</button>
+            <button type="button" className="streamer-hr-button" onClick={() => onOpenSection(streamer, 'profile')}>档案</button>
+          </div>
+        </div>;
         return (
           <div key={streamer.id} role="listitem" className="border-b border-ed-border last:border-b-0">
           <button

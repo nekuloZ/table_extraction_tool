@@ -4,6 +4,8 @@ import DataTable from '@/comparison/components/DataTable';
 import {SummaryTile} from './StreamerControls';
 import {useStreamerWorkload} from '../hooks/useStreamerWorkload';
 import {streamerSheetHref} from '../lib/detail-link';
+import {shanghaiDate} from '@/comparison/utils';
+import '../hr-workspace.css';
 
 export function durationText(value) {
   return value===null||value===undefined?'待核对':Math.floor(value/60)+' 小时 '+(value%60)+' 分钟';
@@ -37,16 +39,20 @@ export function StreamerWorkloadPanel({api,streamerId,params,range,onRangeChange
       <h2 id="streamer-workload-title" className="font-semibold text-ed-ink">直播工作量</h2>
       <button type="button" onClick={state.refresh} disabled={state.loading} className="min-h-11 rounded-md border border-ed-border px-3 text-sm disabled:opacity-50">{state.loading?'正在读取…':'刷新工作量'}</button>
     </div>
+    <div className="flex flex-wrap gap-2" aria-label="月份快捷选择">
+      <button type="button" className="streamer-hr-button" onClick={()=>onRangeChange({date:shanghaiDate(),dateRangeType:'naturalMonth'})}>本月</button>
+      <button type="button" className="streamer-hr-button" onClick={()=>onRangeChange({date:shanghaiDate(),dateRangeType:'lastMonth'})}>上月</button>
+    </div>
     <DateRangeFilter params={params} resolvedRange={range} onChange={onRangeChange}
       allowedTypeIds={['last7','last30','last90','custom']} visibleTypeIds={['last7','last30','custom']}/>
-    <p className="text-xs leading-6 text-ed-muted">按实际开播日计天，同日多场算 1 天；跨夜整段计入开播日。时长取直播数据单当前起止时间，不取排班，不计算工资。</p>
+    <details className="text-sm leading-6 text-ed-muted"><summary className="min-h-11 cursor-pointer">统计口径</summary><p>按实际开播日计天，同日多场算 1 天；跨夜整段计入开播日。时长取直播数据单当前起止时间，不取排班，不计算工资。</p></details>
     {state.error&&<div role="alert" className="rounded-md border border-ed-warning/40 bg-ed-warning-soft p-3 text-sm text-ed-warning">
       {state.error.code==='STREAMER_WORKLOAD_CHANGED'?'来源已变化，请刷新工作量。汇总与明细会一起回到首页。':state.error.message}
       {state.stale&&<p>下方保留上次结果，不代表最新数据；暂停翻页。</p>}
     </div>}
     {!data&&state.loading&&<p role="status" className="rounded-lg border border-ed-border p-6 text-ed-muted">正在读取实际数据单，尚未生成统计。</p>}
     {data&&<>
-      <div data-workload-summary className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div data-workload-summary className="streamer-workload-summary">
         <SummaryTile icon={CalendarDays} label="直播天数" value={data.summary.broadcastDays+' 天'} detail="按上海实际开播日期去重"/>
         <SummaryTile icon={Clock} label="可核对时长小计" value={durationText(data.summary.verifiedDurationMinutes)} detail={data.summary.partial?'部分汇总：异常时长不计入':'所选范围内有效实际时长'}/>
         <SummaryTile icon={FileText} label="实际数据单" value={data.summary.actualSheetCount+' 张'} detail="不要求指标已审核完成"/>

@@ -14,7 +14,7 @@ test('T4c3 original management drawer: lifecycle dates, conflicts, recovery, und
     import React from 'react'; import {createRoot} from 'react-dom/client';
     import {BrowserRouter} from 'react-router-dom'; import {StreamersView} from './src/views/StreamersView';
     createRoot(document.getElementById('root')).render(<React.StrictMode><BrowserRouter><StreamersView/></BrowserRouter></React.StrictMode>);
-  ` }, bundle:true, write:false, format:'iife', jsx:'automatic', alias:{'@':path.join(frontend,'src')},
+  ` }, bundle:true, write:false, outfile:'lifecycle-test.js', format:'iife', jsx:'automatic', alias:{'@':path.join(frontend,'src')},
     define:{'process.env.NODE_ENV':'"development"','import.meta.env.VITE_API_BASE':'""','import.meta.env.VITE_DEMO_MODE':'false'} });
   const css=fs.readdirSync(path.join(frontend,'dist/assets')).filter(file=>file.endsWith('.css')).map(file=>fs.readFileSync(path.join(frontend,'dist/assets',file),'utf8')).join('\n');
   const csrf='c'.repeat(43);
@@ -76,7 +76,7 @@ test('T4c3 original management drawer: lifecycle dates, conflicts, recovery, und
       const page=await browser.newPage();page.setDefaultTimeout(10000);await page.setViewport({width,height:1050});
       const errors=[];page.on('pageerror',error=>errors.push(error.message));page.on('dialog',dialog=>dialog.accept());
       try{
-        const url='http://127.0.0.1:'+server.address().port+'/streamers?scope=all&selected=7';
+        const url='http://127.0.0.1:'+server.address().port+'/streamers?scope=all&selected=7&edit=1';
         await page.goto(url);await click(page,'归档主播');
         await page.waitForSelector('[aria-label="最后合作日"]');
         assert.equal(await page.$eval('[aria-label="最后合作日"]',el=>el.value),'');
