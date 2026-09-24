@@ -446,7 +446,7 @@ export function StreamersView() {
           <aside className="streamer-hr-filters space-y-4">
           <section className="rounded-lg border border-ed-border bg-ed-surface p-3 shadow-sm md:p-4 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0 xl:shadow-none">
           <div className="space-y-4">
-            <label className="relative block xl:hidden">
+            <label className="streamer-hr-mobile-search relative block">
               <span className="sr-only">搜索主播、经营品、录用状态或备注</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ed-muted" />
               <input
@@ -538,7 +538,7 @@ export function StreamersView() {
 
         <section className="streamer-hr-roster space-y-2">
           <div className="xl:border-b xl:border-ed-border xl:p-4">
-          <div className="hidden xl:flex items-center gap-2">
+          <div className="streamer-hr-roster-search items-center gap-2">
             <label className="relative min-w-0 flex-1">
               <span className="sr-only">搜索主播、经营品、录用状态或备注</span>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ed-muted" />
@@ -552,26 +552,6 @@ export function StreamersView() {
                 className="h-10 w-full rounded-lg border border-ed-border bg-ed-surface pl-9 pr-3 text-sm text-ed-ink outline-none transition focus:border-ed-primary focus:ring-2 focus:ring-ed-primary/10"
               />
             </label>
-            <button
-              type="button"
-              onClick={() => guardDraftNavigation(() => load())}
-              disabled={loading}
-              title={draftIsDirty ? "先保存或放弃当前草稿后刷新" : "刷新主播列表"}
-              aria-label="刷新主播列表"
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-ed-border bg-ed-surface text-ed-ink shadow-sm transition hover:bg-ed-surface-soft disabled:cursor-not-allowed disabled:text-ed-muted"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-            </button>
-            <button
-              type="button"
-              onClick={() => guardDraftNavigation(openCreate)}
-              aria-label="新增主播"
-              aria-expanded={isCreatingStreamer}
-              disabled={!hasLoaded || dataMayBeStale || !creation.ready}
-              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-ed-primary text-ed-surface shadow-sm transition hover:opacity-90 disabled:cursor-not-allowed disabled:bg-ed-muted"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
           </div>
           <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between xl:mt-3">
             <div>
@@ -583,7 +563,7 @@ export function StreamersView() {
                 {rosterFilterOptions.find((option) => option.value === rosterFilter)?.label || "主播花名册"}
               </h2>
               <p className="text-xs text-ed-muted">
-                显示 {sortedStreamers.length} / {streamers.length} 位
+                显示 {sortedStreamers.length} / {streamers.length} 位 · 点姓名核对工作量
               </p>
             </div>
               <div className="flex flex-wrap gap-2">

@@ -34,18 +34,17 @@ const columns=[
 ];
 export function StreamerWorkloadPanel({api,streamerId,params,range,onRangeChange,pendingOnly,onPendingChange}) {
   const state=useStreamerWorkload(api,streamerId,range,pendingOnly),data=state.data;
-  return <section aria-labelledby="streamer-workload-title" className="min-w-0 space-y-4" aria-busy={state.loading}>
-    <div className="flex flex-wrap items-center justify-between gap-3">
+  return <section aria-labelledby="streamer-workload-title" className="streamer-workload min-w-0 space-y-4" aria-busy={state.loading}>
+    <div className="streamer-workload-heading">
       <h2 id="streamer-workload-title" className="font-semibold text-ed-ink">直播工作量</h2>
+      <div className="streamer-workload-months" aria-label="月份快捷选择">
+        <button type="button" className="streamer-hr-button" onClick={()=>onRangeChange({date:shanghaiDate(),dateRangeType:'naturalMonth'})}>本月</button>
+        <button type="button" className="streamer-hr-button" onClick={()=>onRangeChange({date:shanghaiDate(),dateRangeType:'lastMonth'})}>上月</button>
+      </div>
       <button type="button" onClick={state.refresh} disabled={state.loading} className="min-h-11 rounded-md border border-ed-border px-3 text-sm disabled:opacity-50">{state.loading?'正在读取…':'刷新工作量'}</button>
-    </div>
-    <div className="flex flex-wrap gap-2" aria-label="月份快捷选择">
-      <button type="button" className="streamer-hr-button" onClick={()=>onRangeChange({date:shanghaiDate(),dateRangeType:'naturalMonth'})}>本月</button>
-      <button type="button" className="streamer-hr-button" onClick={()=>onRangeChange({date:shanghaiDate(),dateRangeType:'lastMonth'})}>上月</button>
     </div>
     <DateRangeFilter params={params} resolvedRange={range} onChange={onRangeChange}
       allowedTypeIds={['last7','last30','last90','custom']} visibleTypeIds={['last7','last30','custom']}/>
-    <details className="text-sm leading-6 text-ed-muted"><summary className="min-h-11 cursor-pointer">统计口径</summary><p>按实际开播日计天，同日多场算 1 天；跨夜整段计入开播日。时长取直播数据单当前起止时间，不取排班，不计算工资。</p></details>
     {state.error&&<div role="alert" className="rounded-md border border-ed-warning/40 bg-ed-warning-soft p-3 text-sm text-ed-warning">
       {state.error.code==='STREAMER_WORKLOAD_CHANGED'?'来源已变化，请刷新工作量。汇总与明细会一起回到首页。':state.error.message}
       {state.stale&&<p>下方保留上次结果，不代表最新数据；暂停翻页。</p>}
@@ -74,5 +73,6 @@ export function StreamerWorkloadPanel({api,streamerId,params,range,onRangeChange
         <button className="min-h-11 rounded-md border border-ed-border px-3 disabled:opacity-50" disabled={state.loading||state.stale||data.page*data.pageSize>=data.filteredTotal} onClick={()=>state.goToPage(data.page+1)}>下一页</button>
       </nav>
     </>}
+    <details className="streamer-workload-definition text-sm leading-6 text-ed-muted"><summary className="min-h-11 cursor-pointer">统计口径</summary><p>按实际开播日计天，同日多场算 1 天；跨夜整段计入开播日。时长取直播数据单当前起止时间，不取排班，不计算工资。</p></details>
   </section>;
 }

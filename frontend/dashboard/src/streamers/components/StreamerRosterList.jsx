@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { FileText, Pencil } from "lucide-react";
+import { ChevronRight, FileText, Pencil } from "lucide-react";
 import { streamerStatusLabel, streamerStatusTone } from "@/lib/streamer-status";
 import {
   attentionReasons,
@@ -153,16 +153,14 @@ export function StreamerSelectionList({
           .join(" · ");
         if (onOpenSection) return <div key={streamer.id} role="listitem" className="streamer-hr-person" aria-current={current ? 'true' : undefined}>
           <button type="button" className="streamer-hr-person-main" aria-label={`查看${streamer.name}工作量`} onClick={() => onSelect(streamer)}>
+            <span className="streamer-hr-person-copy">
             <span className="flex flex-wrap items-center gap-2"><strong className="break-words text-base text-ed-ink">{streamer.name}</strong><StatusBadge streamer={streamer}/></span>
             <span className="mt-1 block text-sm text-ed-ink-soft">{productSummary(streamer, products)}</span>
             {dateSummary && <span className="mt-1 block text-xs text-ed-muted">{dateSummary}</span>}
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-ed-muted" aria-hidden="true"/>
           </button>
           {reasons.length > 0 && <AttentionBadges reasons={reasons} compact/>}
-          <div className="streamer-hr-person-actions">
-            <button type="button" className="streamer-hr-button" onClick={() => onSelect(streamer)}>工作量</button>
-            <button type="button" className="streamer-hr-button" onClick={() => onOpenSection(streamer, 'history')}>合作历程</button>
-            <button type="button" className="streamer-hr-button" onClick={() => onOpenSection(streamer, 'profile')}>档案</button>
-          </div>
         </div>;
         return (
           <div key={streamer.id} role="listitem" className="border-b border-ed-border last:border-b-0">

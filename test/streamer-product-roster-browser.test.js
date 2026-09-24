@@ -6,7 +6,7 @@ const express = require('express');
 const puppeteer = require('puppeteer-core');
 const {createScheduleService}=require('../src/services/schedule-service');
 
-test('T4b3 actual roster uses product IDs, protects drafts and retains missing filter scope', {timeout:90000}, async t => {
+test('T4b3 actual roster uses product IDs, protects drafts and retains missing filter scope', {timeout:180000}, async t => {
   const frontend = path.resolve(__dirname, '../frontend/dashboard');
   const esbuild = require(require.resolve('esbuild', {paths:[frontend]}));
   const bundle = await esbuild.build({stdin:{resolveDir:frontend,loader:'jsx',contents:`
@@ -58,7 +58,7 @@ test('T4b3 actual roster uses product IDs, protects drafts and retains missing f
   const base='http://127.0.0.1:'+server.address().port;
   const browser=await puppeteer.launch({executablePath:process.env.PROFILE_TEST_BROWSER||'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
   try {
-    for(const width of [1440,390]) await t.test('viewport '+width,async()=>{
+    for(const width of [1440,1024,390,320]) await t.test('viewport '+width,async()=>{
       products=catalog; roomReads=0; writes=[]; workloadReads=[];
       const page=await browser.newPage();page.setDefaultTimeout(7000);await page.setViewport({width,height:1000});
       const waitForFacts = trackFactRequests(page);
@@ -129,10 +129,27 @@ test('T4b3 actual roster uses product IDs, protects drafts and retains missing f
         assert.equal(new URL(page.url()).searchParams.get('startDate'),
           previous.getFullYear()+'-'+String(previous.getMonth()+1).padStart(2,'0')+'-01');
         await button(page,'本月');await page.waitForSelector('[data-workload-summary]');
-        await page.evaluate(()=>document.documentElement.classList.add('dark'));
         const hrOutput=path.resolve(__dirname,'../output/playwright/streamer-hr');fs.mkdirSync(hrOutput,{recursive:true});
-        await page.screenshot({path:path.join(hrOutput,'workspace-'+width+'.png'),fullPage:true});
-        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);
+        for(const theme of ['light','dark']){
+          await page.evaluate(theme=>{
+            document.documentElement.classList.toggle('dark',theme==='dark');
+            document.documentElement.dataset.theme=theme;
+          },theme);
+          await checkLayout(page,width);
+          await page.screenshot({path:path.join(hrOutput,'workspace-'+width+'-'+theme+'.png'),fullPage:true});
+        }
+        // The original date picker must remain operable and inside the viewport.
+        await button(page,'自定义');await page.waitForSelector('[aria-label="自定义日期范围"]');
+        assert.equal(await page.$eval('[aria-label="自定义日期范围"]',el=>{
+          const box=el.getBoundingClientRect();return box.left>=0&&box.right<=innerWidth+1;
+        }),true,'date popup stays within the viewport');
+        await button(page,'自定义');
+        if(width===1440){
+          await page.setViewport({width:720,height:500,deviceScaleFactor:2});
+          await checkLayout(page,720);
+          await page.screenshot({path:path.join(hrOutput,'workspace-reflow-200.png'),fullPage:true});
+          await page.setViewport({width,height:1000,deviceScaleFactor:1});
+        }
         if(width<1024)await button(page,'返回主播名册');
         await names(page,['甲单品','乙多品']);
         holdFirst=true;held=[];
@@ -154,6 +171,32 @@ test('T4b3 actual roster uses product IDs, protects drafts and retains missing f
     });
   }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+async function checkLayout(page,width){
+  const geometry=await page.evaluate(()=>{
+    const bounds=selector=>{const box=document.querySelector(selector).getBoundingClientRect();return {width:box.width,top:box.top,left:box.left,right:box.right};};
+    const visible=selector=>!!document.querySelector(selector)?.getClientRects().length;
+    return {overflow:document.documentElement.scrollWidth>innerWidth+1,
+      roster:bounds('.streamer-hr-roster'),workspace:bounds('.streamer-hr-workspace'),table:bounds('[data-workload-table]'),
+      tabs:[...document.querySelectorAll('[aria-label="主播详情分区"] button')].map(el=>({height:el.getBoundingClientRect().height,text:el.textContent})),
+      back:visible('.streamer-hr-back'),rosterVisible:visible('.streamer-hr-roster'),
+      searches:[...document.querySelectorAll('input[type=search]')].filter(el=>el.getClientRects().length).length,
+      rowActions:document.querySelectorAll('.streamer-hr-person button').length,
+      rowCount:document.querySelectorAll('.streamer-hr-person').length};
+  });
+  assert.equal(geometry.overflow,false,'page must not overflow horizontally');
+  assert.deepEqual(geometry.tabs.map(tab=>tab.text),['工作量','合作历程','档案资料']);
+  assert.ok(geometry.tabs.every(tab=>tab.height>=44),'section touch targets remain at least 44px');
+  assert.equal(geometry.rowActions,geometry.rowCount,'one clear workload entry per roster row');
+  if(width>=1024){
+    assert.ok(geometry.workspace.width>geometry.roster.width,'facts receive more space than the directory');
+    assert.ok(geometry.workspace.left>=geometry.roster.right-1,'panes do not overlap');
+    assert.equal(geometry.searches,1,'one visible search at every desktop breakpoint');
+    if(width===1440)assert.ok(geometry.table.top<760,'source table starts in the first desktop screen');
+  }else{
+    assert.equal(geometry.back,true,'mobile keeps an explicit return-to-roster action');
+    assert.equal(geometry.rosterVisible,false,'mobile concentrates on the selected person');
+  }
+}
 function trackFactRequests(page){
   const pending=new Set();
   page.on('request',request=>{
