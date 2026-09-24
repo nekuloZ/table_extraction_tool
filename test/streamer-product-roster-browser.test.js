@@ -157,6 +157,10 @@ test('T4b3 actual roster uses product IDs, protects drafts and retains missing f
 function trackFactRequests(page){
   const pending=new Set();
   page.on('request',request=>{
+    // A new main document cannot deliver old fetch results into its React tree.
+    // Chrome may omit terminal events for requests discarded during reload.
+    // SPA person/range changes and iframe navigations must retain their requests.
+    if(request.isNavigationRequest() && request.frame()===page.mainFrame()) pending.clear();
     if (/^\/api\/schedules\/streamers\/\d+(?:\/workload)?$/.test(new URL(request.url()).pathname)) pending.add(request);
   });
   page.on('requestfinished',request=>pending.delete(request));
@@ -164,11 +168,33 @@ function trackFactRequests(page){
   return async()=>{
     const deadline=Date.now()+7000;
     while(pending.size && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,10));
-    assert.equal(pending.size,0,'profile/workload requests must finish or be cancelled before checking late responses');
+    assert.equal(pending.size,0,'profile/workload requests must finish or be cancelled before checking late responses: '+
+      [...pending].map(request=>new URL(request.url()).pathname+new URL(request.url()).search).join(', '));
     // Let completed fetch handlers and React rendering settle, not unrelated networking.
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   };
 }
+test('fact barrier drops only replaced documents, retaining SPA and iframe pending facts',async()=>{
+  const {EventEmitter}=require('node:events');
+  const page=new EventEmitter(),main={},child={};
+  page.mainFrame=()=>main;page.evaluate=async()=>{};
+  const waitForFacts=trackFactRequests(page);
+  const request=(pathname,navigation=false,frame=main)=>({url:()=> 'http://127.0.0.1'+pathname,
+    isNavigationRequest:()=>navigation,frame:()=>frame});
+  page.emit('request',request('/api/schedules/streamers/1'));
+  // Reproduce a full reload with no terminal event for the discarded document.
+  page.emit('request',request('/streamers?selected=2',true));
+  await waitForFacts();
+  const current=request('/api/schedules/streamers/2/workload');
+  page.emit('request',current);
+  page.emit('framenavigated',main); // history.pushState, not a new document
+  page.emit('request',request('/iframe',true,child));
+  let settled=false;const waiting=waitForFacts().then(()=>{settled=true;});
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(settled,false);
+  page.emit('requestfinished',current);await waiting;
+  const cancelled=request('/api/schedules/streamers/1');
+  page.emit('request',cancelled);page.emit('requestfailed',cancelled);await waitForFacts();
+});
 async function names(page,expected){
   await page.waitForFunction(expected=>{
     const actual=[...document.querySelectorAll('[aria-label="主播人员清单"] [role=listitem] strong')].map(el=>el.textContent).sort();
