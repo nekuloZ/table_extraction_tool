@@ -51,6 +51,8 @@ test('T4b3 actual roster uses product IDs, protects drafts and retains missing f
     if(holdFirst&&req.params.id==='1'){held.push(send);return;}send();
   });
   app.get('/api/events',(req,res)=>{res.set('Content-Type','text/event-stream');res.write(': ready\n\n');req.on('close',()=>res.end());});
+  // Unrelated background activity must not decide when profile assertions run.
+  app.get('/gate/background',(_req,_res)=>{});
   app.get('/api/{*path}',(req,res)=>res.json({data:[]}));
   const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
   const base='http://127.0.0.1:'+server.address().port;
@@ -59,6 +61,7 @@ test('T4b3 actual roster uses product IDs, protects drafts and retains missing f
     for(const width of [1440,390]) await t.test('viewport '+width,async()=>{
       products=catalog; roomReads=0; writes=[]; workloadReads=[];
       const page=await browser.newPage();page.setDefaultTimeout(7000);await page.setViewport({width,height:1000});
+      const waitForFacts = trackFactRequests(page);
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
       try{
         await page.goto(base+'/streamers');
@@ -139,7 +142,10 @@ test('T4b3 actual roster uses product IDs, protects drafts and retains missing f
         await page.evaluate(()=>document.querySelector('[role=listitem] button').click());
         await button(page,'下一位');await summary(page,'2 小时 0 分钟');
         holdFirst=false;held.splice(0).forEach(send=>send());
-        await page.waitForNetworkIdle({idleTime:100});await summary(page,'2 小时 0 分钟');
+        const backgroundStarted=page.waitForRequest(req=>req.url().endsWith('/gate/background'));
+        await page.evaluate(()=>{void fetch('/gate/background').catch(()=>{});});
+        await backgroundStarted;
+        await waitForFacts();await summary(page,'2 小时 0 分钟');
         assert.match(await page.$eval('.streamer-hr-detail h1',el=>el.textContent),/乙多品/,'late first-person profile cannot replace current person');
         await page.goto(base+'/streamers?room='+encodeURIComponent('水泵旧房间'));
         await text(page,'请按经营品重新选择');await names(page,['甲单品','乙多品','丙未分品','戊待核对']);
@@ -148,6 +154,21 @@ test('T4b3 actual roster uses product IDs, protects drafts and retains missing f
     });
   }finally{await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+function trackFactRequests(page){
+  const pending=new Set();
+  page.on('request',request=>{
+    if (/^\/api\/schedules\/streamers\/\d+(?:\/workload)?$/.test(new URL(request.url()).pathname)) pending.add(request);
+  });
+  page.on('requestfinished',request=>pending.delete(request));
+  page.on('requestfailed',request=>pending.delete(request));
+  return async()=>{
+    const deadline=Date.now()+7000;
+    while(pending.size && Date.now()<deadline) await new Promise(resolve=>setTimeout(resolve,10));
+    assert.equal(pending.size,0,'profile/workload requests must finish or be cancelled before checking late responses');
+    // Let completed fetch handlers and React rendering settle, not unrelated networking.
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  };
+}
 async function names(page,expected){
   await page.waitForFunction(expected=>{
     const actual=[...document.querySelectorAll('[aria-label="主播人员清单"] [role=listitem] strong')].map(el=>el.textContent).sort();
